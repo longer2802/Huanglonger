@@ -40,6 +40,7 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
   const set = (patch: Partial<ProjectConfig>) => onChange({ ...c, ...patch });
   const v = validateConfig(c);
   const [pendingTemplate, setPendingTemplate] = useState<IndustryKey | null>(null);
+  const [tab, setTab] = useState<"basic" | "advanced">("basic");
   const totalOrders = c.demand.reduce((n, d) => n + (d.orders || 0), 0) + (c.arrivalMode === "burst" ? c.burst.count || 0 : 0);
 
   const setStation = (i: number, patch: Partial<Station>) => {
@@ -53,7 +54,7 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
     const ids = new Set(stations.map((s) => s.id));
     let staff = c.staff.map((p) => (p.homeStationId && !ids.has(p.homeStationId) ? { ...p, homeStationId: null } : p)).map((p) => ({ ...p, supportStationIds: p.supportStationIds.filter((x) => ids.has(x)) }));
     for (const s of stations) if (!staff.some((p) => p.homeStationId === s.id)) staff = [...staff, { id: nextStaffId(staff), name: `${s.name}人員`, homeStationId: s.id, supportStationIds: [] }];
-    set({ stations, staff, totalStaff: Math.max(c.totalStaff, staff.length), materialStationId: ids.has(c.materialStationId) ? c.materialStationId : stations[0].id });
+    set({ stations, staff, totalStaff: c.totalStaff === c.staff.length ? staff.length : Math.max(c.totalStaff, staff.length), materialStationId: ids.has(c.materialStationId) ? c.materialStationId : stations[0].id });
   };
   const move = (i: number, d: -1 | 1) => {
     const j = i + d;
@@ -75,6 +76,12 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
     const staff = [...c.staff, { id: nextStaffId(c.staff), name: `${s.name}人員`, homeStationId: s.id, supportStationIds: [] }];
     set({ stations: [...c.stations, s], staff, totalStaff: Math.max(c.totalStaff, staff.length) });
   };
+  /** 基本設定只填標準秒數：最短／最長跟著調整，避免出現「最短大於標準」的錯誤。 */
+  const setStdSec = (i: number, stdSec: number) => {
+    const st = c.stations[i];
+    if (c.timeVariation === "fixed" || !Number.isFinite(stdSec)) return setStation(i, { stdSec, minSec: c.timeVariation === "fixed" ? stdSec : st.minSec, maxSec: c.timeVariation === "fixed" ? stdSec : st.maxSec });
+    setStation(i, { stdSec, minSec: Math.min(st.minSec, stdSec), maxSec: Math.max(st.maxSec, stdSec) });
+  };
   const stationStaffCount = (id: string) => c.staff.filter((p) => p.homeStationId === id).length;
   const setStationStaff = (id: string, n: number) => {
     const want = Math.max(0, Math.min(20, Math.round(n || 0)));
@@ -86,14 +93,29 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
       const drop = new Set(mine.slice(want).map((p) => p.id));
       staff = staff.filter((p) => !drop.has(p.id));
     }
-    set({ staff, totalStaff: Math.max(c.totalStaff, staff.length) });
+    // 總人數原本就等於已配置人數時（基本設定的情況），跟著一起變
+    set({ staff, totalStaff: c.totalStaff === c.staff.length ? staff.length : Math.max(c.totalStaff, staff.length) });
   };
   const setStaff = (i: number, patch: Partial<StaffMember>) => set({ staff: c.staff.map((p, k) => (k === i ? { ...p, ...patch } : p)) });
   const setSlot = (i: number, patch: Partial<DemandSlot>) => set({ demand: c.demand.map((d, k) => (k === i ? { ...d, ...patch } : d)) });
 
   return (
     <div className="space-y-4">
-      <Section title="範本與基本營運參數" icon={<Settings2 className="h-5 w-5" />}>
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "basic", label: "基本設定" },
+            { value: "advanced", label: "進階設定" },
+          ]}
+        />
+        <span className="text-xs text-slate-500">{tab === "basic" ? "填店的類別、營業時間和每站的人力與時間就能開始模擬；其他參數先用範本的預設值。" : "成本、客流量、設備、排隊容量、人員細節等。"}</span>
+      </div>
+
+      {tab === "basic" ? (
+        <>
+      <Section title="店家基本資料" icon={<Settings2 className="h-5 w-5" />}>
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <label className="block">
             <span className="label">產業類型（套用範本會換掉目前所有參數）</span>
@@ -117,13 +139,42 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
           ) : null}
         </div>
         <p className="mb-3 rounded-lg bg-cream-100 px-3 py-2 text-xs text-slate-500">範本數字都是示範用，可以自由修改，不代表真實店家的營運數據。</p>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="col-span-2">
             <TextField label="模擬專案名稱" value={c.name} onChange={(name) => set({ name })} />
           </div>
           <TextField label="營業開始時間" type="time" value={c.openTime} onChange={(openTime) => set({ openTime })} />
           <TextField label="營業結束時間" type="time" value={c.closeTime} onChange={(closeTime) => set({ closeTime })} />
           <NumField label="工作站數量（1～10 站）" value={c.stations.length} min={1} onChange={setStationCount} />
+        </div>
+      </Section>
+
+      <Section title={`各工作站（${c.stations.length} 站）`} icon={<Workflow className="h-5 w-5" />}>
+        <p className="mb-3 text-xs text-slate-500">每張訂單依序經過每一站。這裡只要填每站做什麼、幾個人、每張單要做多久；設備、排隊容量等細節在「進階設定」。</p>
+        <div className="space-y-3">
+          {c.stations.map((s, i) => (
+            <div key={s.id} className="rounded-xl border border-cream-200 bg-cream-50 p-3">
+              <div className="mb-2 flex items-center gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-forest-600 text-sm font-bold text-white">{i + 1}</span>
+                <StationIcon name={s.icon} className="h-5 w-5 shrink-0 text-forest-600" />
+                <input className="field h-9 min-w-0 flex-1 font-semibold" aria-label={`第 ${i + 1} 站名稱`} value={s.name} onChange={(e) => setStation(i, { name: e.target.value })} />
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className="col-span-2">
+                  <TextField label="工作內容" value={s.task} onChange={(task) => setStation(i, { task })} />
+                </div>
+                <NumField label="配置人員數量" value={stationStaffCount(s.id)} min={0} suffix="人" onChange={(n) => setStationStaff(s.id, n)} />
+                <NumField label="每張單作業時間" value={s.stdSec} min={1} suffix="秒" onChange={(v) => setStdSec(i, v)} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </Section>
+        </>
+      ) : (
+        <>
+      <Section title="成本、目標與模擬方式" icon={<Settings2 className="h-5 w-5" />}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           <NumField label="總工作人員數量" value={c.totalStaff} min={1} suffix="人" onChange={(totalStaff) => set({ totalStaff })} />
           <NumField label="平均每張訂單金額" value={c.avgTicket} min={0} suffix="元" onChange={(avgTicket) => set({ avgTicket })} />
           <NumField label="原物料成本率" value={c.materialRate} min={0} suffix="%" onChange={(materialRate) => set({ materialRate })} />
@@ -154,7 +205,7 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
       </Section>
 
       <Section
-        title={`工作站設定（${c.stations.length} 站）`}
+        title={`工作站細節（${c.stations.length} 站）`}
         icon={<Workflow className="h-5 w-5" />}
         right={
           <button type="button" className="btn-ghost" onClick={addStation} disabled={c.stations.length >= 10}>
@@ -163,14 +214,14 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
           </button>
         }
       >
-        <p className="mb-3 text-xs text-slate-500">每張訂單依序經過每一站。實際同時處理量＝設備數與人員數的較小值，例如 2 人但只有 1 組設備，產能不會變 2 倍。</p>
+        <p className="mb-3 text-xs text-slate-500">可調整順序、刪除或新增工作站。實際同時處理量＝設備數與人員數的較小值，例如 2 人但只有 1 組設備，產能不會變 2 倍。</p>
         <div className="space-y-3">
           {c.stations.map((s, i) => (
             <div key={s.id} className="rounded-xl border border-cream-200 bg-cream-50 p-3">
               <div className="mb-2 flex flex-wrap items-center gap-2">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-forest-600 text-sm font-bold text-white">{i + 1}</span>
                 <StationIcon name={s.icon} className="h-5 w-5 text-forest-600" />
-                <input className="field h-9 min-w-0 flex-1 font-semibold" aria-label={`第 ${i + 1} 站名稱`} value={s.name} onChange={(e) => setStation(i, { name: e.target.value })} />
+                <span className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
                 <div className="flex gap-1">
                   <button type="button" className="btn-ghost px-2" aria-label="往前移" onClick={() => move(i, -1)} disabled={i === 0}>
                     <ArrowUp className="h-4 w-4" />
@@ -184,9 +235,6 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-                <div className="col-span-2">
-                  <TextField label="工作內容" value={s.task} onChange={(task) => setStation(i, { task })} />
-                </div>
                 <label className="block">
                   <span className="label">圖示</span>
                   <select className="field" value={s.icon} onChange={(e) => setStation(i, { icon: e.target.value })}>
@@ -197,10 +245,12 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
                     ))}
                   </select>
                 </label>
-                <NumField label="標準作業秒數" value={s.stdSec} min={1} suffix="秒" onChange={(stdSec) => setStation(i, c.timeVariation === "fixed" ? { stdSec, minSec: stdSec, maxSec: stdSec } : { stdSec })} />
-                <NumField label="最短作業秒數" value={s.minSec} min={1} suffix="秒" onChange={(minSec) => setStation(i, { minSec })} />
-                <NumField label="最長作業秒數" value={s.maxSec} min={1} suffix="秒" onChange={(maxSec) => setStation(i, { maxSec })} />
-                <NumField label="配置人員數量" value={stationStaffCount(s.id)} min={0} suffix="人" onChange={(n) => setStationStaff(s.id, n)} />
+                {c.timeVariation === "triangular" ? (
+                  <>
+                    <NumField label="最短作業秒數" value={s.minSec} min={1} suffix="秒" onChange={(minSec) => setStation(i, { minSec })} />
+                    <NumField label="最長作業秒數" value={s.maxSec} min={1} suffix="秒" onChange={(maxSec) => setStation(i, { maxSec })} />
+                  </>
+                ) : null}
                 <NumField label="設備可同時處理數量" value={s.equipment} min={1} suffix="組" onChange={(equipment) => setStation(i, { equipment })} />
                 <NumField label="每筆訂單所需人員" value={s.staffPerOrder} min={1} suffix="人" onChange={(staffPerOrder) => setStation(i, { staffPerOrder })} />
                 <NumField label="等候區容量" value={s.queueCapacity} min={0} suffix="單" hint="0＝不限" onChange={(queueCapacity) => setStation(i, { queueCapacity })} />
@@ -332,6 +382,9 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
         </div>
       </Section>
 
+        </>
+      )}
+
       <section className="card sticky bottom-2 z-10 border-forest-200 shadow-lg">
         {v.errors.length ? (
           <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">
@@ -339,6 +392,11 @@ export default function SettingsPage({ config: c, onChange, onRun }: Props) {
               <AlertTriangle className="h-4 w-4" />
               請先修正 {v.errors.length} 個問題才能開始模擬
             </p>
+            {tab === "basic" ? (
+              <button type="button" className="mb-1 text-xs font-semibold underline" onClick={() => setTab("advanced")}>
+                有些項目在「進階設定」，點這裡切換
+              </button>
+            ) : null}
             <ul className="list-disc space-y-0.5 pl-5">
               {v.errors.slice(0, 6).map((e) => (
                 <li key={e}>{e}</li>

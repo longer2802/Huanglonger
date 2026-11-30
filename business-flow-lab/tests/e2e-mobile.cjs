@@ -40,9 +40,14 @@ async function noHorizontalScroll(page, label) {
   await page.screenshot({ path: `${OUT}/m01-settings-full.png`, fullPage: true });
 
   // 錯誤檢查：人數超過
+  check("預設顯示基本設定（店家、營業時間、各站人力與時間）", (await page.getByLabel("每張單作業時間").count()) === 5 && (await page.getByLabel("總工作人員數量").count()) === 0);
+  await page.screenshot({ path: `${OUT}/m01-basic.png`, fullPage: true });
+  await page.getByRole("radio", { name: "進階設定" }).click();
+  await page.screenshot({ path: `${OUT}/m01-advanced.png`, fullPage: true });
   await page.getByLabel("總工作人員數量").fill("3");
   check("人員超出總人數會擋下開始模擬", await page.getByText(/請先修正 \d+ 個問題/).isVisible());
   await page.getByLabel("總工作人員數量").fill("5");
+  await page.getByRole("radio", { name: "基本設定" }).click();
 
   await page.getByRole("button", { name: "開始模擬" }).click();
   await page.getByRole("img", { name: "環形工作流程圖" }).waitFor();
@@ -93,8 +98,9 @@ async function noHorizontalScroll(page, label) {
 
   // 改善方案：複製 → 餐點製作 +1 人 +1 設備
   await page.getByRole("button", { name: "複製目前方案並調整參數" }).click();
-  await page.getByLabel("總工作人員數量").fill("6");
   await page.getByLabel("配置人員數量").nth(2).fill("2");
+  await page.getByRole("radio", { name: "進階設定" }).click();
+  check("基本設定加人後總人數自動變 6", (await page.getByLabel("總工作人員數量").inputValue()) === "6");
   await page.getByLabel("設備可同時處理數量").nth(2).fill("2");
   await page.getByRole("button", { name: "開始模擬" }).click();
   await page.getByRole("button", { name: "快速完成" }).click();
