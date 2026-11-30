@@ -1,0 +1,15 @@
+/* 訂單編輯頁：頁首與步驟列固定在上方（含 iPhone 安全區域），捲動時內容不會跑到狀態列底下 */
+.editor-head {
+  position: sticky; top: 0; z-index: 15;
+  background: var(--bg);
+  margin: calc(-1 * max(12px, env(safe-area-inset-top))) -16px 0;
+  padding: max(8px, env(safe-area-inset-top)) 16px 2px;
+  box-shadow: 0 6px 10px -10px rgba(0, 0, 0, .25);
+}
+.editor-head .topbar { padding: 2px 0 8px; }
+.editor-head .steps { margin-bottom: 6px; }
+/* 圖片或寬表格不會撐出橫向捲動 */
+/* 用 clip 而不是 hidden：body 設 hidden 會變成捲動容器，頁首的 sticky 就失效 */
+html { overflow-x: hidden; }
+@supports (overflow-x: clip) { html, body { overflow-x: clip; } }
+img { max-width: 100%; }

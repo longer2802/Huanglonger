@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { deletePhoto, getPhoto, listTemplates, putPhoto, putTemplate } from "../lib/db";
+import { getPhoto, listTemplates, putTemplate } from "../lib/db";
 import { uid } from "../lib/id";
 import { FLAG, parseMenuText } from "../lib/menuParser";
 import { cloneMenu, menuProblems, newItem } from "../lib/orders";
 import { isValidPrice } from "../lib/pricing";
-import { KIND_LABEL, type Kind, type Menu, type MenuItem, type StoredPhoto, type VendorTemplate } from "../lib/types";
+import { KIND_LABEL, type Kind, type Menu, type MenuItem, type VendorTemplate } from "../lib/types";
+import VoiceMenuBuilder from "./VoiceMenuBuilder";
 import type { StepProps } from "./OrderEditor";
 import { Modal, PriceInput, useObjectUrl, useToast } from "./ui";
 
@@ -37,11 +38,6 @@ export default function MenuEditor({ order, update, goStep }: StepProps) {
 
       {(["meal", "drink"] as Kind[]).map((k) => (order[k].enabled ? <VendorPanel key={k} kind={k} order={order} update={update} goStep={goStep} /> : null))}
 
-      {!noneEnabled ? (
-        <button type="button" className="btn primary block" onClick={() => goStep("people")}>
-          菜單好了，下一步：建立名單 →
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -59,8 +55,7 @@ function VendorPanel({ kind, order, update }: StepProps & { kind: Kind }) {
   const [templates, setTemplates] = useState<VendorTemplate[]>([]);
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
-  const [ocr, setOcr] = useState<{ stage: string; progress: number; index: number; total: number } | null>(null);
-  const [ocrError, setOcrError] = useState("");
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [showMenu, setShowMenu] = useState(true);
   const label = KIND_LABEL[kind];
 
@@ -72,52 +67,6 @@ function VendorPanel({ kind, order, update }: StepProps & { kind: Kind }) {
 
   const setMenu = (fn: (m: Menu) => void) => update((o) => fn(o[kind].menu));
   const problems = menuProblems(section.menu);
-
-  const addPhotos = async (files: FileList | null) => {
-    if (!files?.length) return;
-    const added: string[] = [];
-    for (const f of Array.from(files)) {
-      if (!/^image\/(jpeg|png|jpg)$/i.test(f.type) && !/\.(jpe?g|png)$/i.test(f.name)) {
-        toast(`「${f.name}」不是 JPG／PNG，已略過`, "error");
-        continue;
-      }
-      const p: StoredPhoto = { id: uid("ph"), orderId: order.id, kind, name: f.name || "菜單.jpg", blob: f };
-      await putPhoto(p);
-      added.push(p.id);
-    }
-    if (added.length) {
-      update((o) => void (o[kind].photoIds = [...o[kind].photoIds, ...added]));
-      toast(`已加入 ${added.length} 張${label}菜單照片，按「辨識」轉成品項`);
-    }
-  };
-
-  const runOcr = async (photoIds: string[]) => {
-    setOcrError("");
-    setOcr({ stage: "載入辨識工具", progress: 0, index: 0, total: photoIds.length });
-    try {
-      const { recognizeImage } = await import("../lib/ocr");
-      const texts: string[] = [];
-      const raws: string[] = [];
-      for (let i = 0; i < photoIds.length; i++) {
-        const photo = await getPhoto(photoIds[i]);
-        if (!photo) continue;
-        const r = await recognizeImage(photo.blob, (p) => setOcr({ stage: p.stage, progress: p.progress, index: i, total: photoIds.length }));
-        texts.push(r.text);
-        raws.push(r.raw);
-      }
-      const parsed = parseMenuText(texts.join("\n"), kind);
-      const rawText = `【整理後：只留中文品名與價格】\n${texts.join("\n")}\n\n【辨識引擎原文】\n${raws.join("\n")}`;
-      if (!parsed.items.length && !parsed.addons.length) {
-        setOcrError("照片裡沒有辨識出品項。可以換一張更清楚、正面拍攝的照片，或改用「貼上文字」「手動新增」。");
-      }
-      setCandidate({ menu: { items: parsed.items, addons: parsed.addons }, skipped: parsed.skipped, rawText, photoIds });
-    } catch (e) {
-      console.error(e);
-      setOcrError(`辨識失敗：${(e as Error)?.message || "未知錯誤"}。可以重試，或改用「貼上文字」「手動新增」。`);
-    } finally {
-      setOcr(null);
-    }
-  };
 
   const applyCandidate = (mode: "append" | "replace") => {
     if (!candidate) return;
@@ -184,15 +133,10 @@ function VendorPanel({ kind, order, update }: StepProps & { kind: Kind }) {
         </label>
       ) : null}
 
+      <button type="button" className="btn voice-main" onClick={() => setVoiceOpen(true)}>
+        🎙️ 看圖語音建立菜單
+      </button>
       <div className="row">
-        <label className="btn file-btn">
-          📷 拍照
-          <input type="file" accept="image/jpeg,image/png" capture="environment" aria-label={`拍${label}菜單`} onChange={(e) => (addPhotos(e.target.files), (e.target.value = ""))} />
-        </label>
-        <label className="btn file-btn">
-          🖼 上傳照片
-          <input type="file" accept="image/jpeg,image/png" multiple aria-label={`上傳${label}菜單照片`} onChange={(e) => (addPhotos(e.target.files), (e.target.value = ""))} />
-        </label>
         <button type="button" className="btn" onClick={() => setPasteOpen(true)}>
           📋 貼上文字
         </button>
@@ -207,43 +151,6 @@ function VendorPanel({ kind, order, update }: StepProps & { kind: Kind }) {
           ＋ 手動新增品項
         </button>
       </div>
-
-      {section.photoIds.length ? (
-        <div className="stack">
-          <div className="photo-strip">
-            {section.photoIds.map((id) => (
-              <PhotoThumb
-                key={id}
-                id={id}
-                disabled={Boolean(ocr)}
-                onOcr={() => runOcr([id])}
-                onRemove={async () => {
-                  await deletePhoto(id);
-                  update((o) => void (o[kind].photoIds = o[kind].photoIds.filter((x) => x !== id)));
-                }}
-              />
-            ))}
-          </div>
-          {section.photoIds.length > 1 ? (
-            <button type="button" className="btn sm" disabled={Boolean(ocr)} onClick={() => runOcr(section.photoIds)}>
-              全部照片一起辨識
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {ocr ? (
-        <div className="stack" role="status" aria-live="polite">
-          <div className="small">
-            辨識中（第 {ocr.index + 1}／{ocr.total} 張）：{ocr.stage} {Math.round(ocr.progress * 100)}%
-          </div>
-          <div className="progress">
-            <div style={{ width: `${Math.round(((ocr.index + ocr.progress) / ocr.total) * 100)}%` }} />
-          </div>
-          <p className="hint">第一次辨識需要下載約 5 MB 的辨識資料，之後會快很多。辨識全部在這台裝置上進行。</p>
-        </div>
-      ) : null}
-      {ocrError ? <div className="banner bad">{ocrError}</div> : null}
 
       {section.menu.items.length || section.menu.addons.length ? (
         <div className="stack">
@@ -260,7 +167,7 @@ function VendorPanel({ kind, order, update }: StepProps & { kind: Kind }) {
           </button>
         </div>
       ) : (
-        <p className="hint">還沒有品項。可以拍照或上傳菜單照片辨識、貼上菜單文字，或手動新增；也可以完全手動建立整份菜單。</p>
+        <p className="hint">還沒有品項。可以用「看圖語音建立菜單」一邊看菜單照片一邊唸品名和價格、貼上菜單文字，或手動新增。</p>
       )}
 
       {pasteOpen ? (
@@ -277,26 +184,22 @@ function VendorPanel({ kind, order, update }: StepProps & { kind: Kind }) {
       ) : null}
 
       {candidate ? <ProofreadModal kind={kind} candidate={candidate} setCandidate={setCandidate} onApply={applyCandidate} hasMenu={section.menu.items.length > 0} /> : null}
-    </section>
-  );
-}
 
-function PhotoThumb({ id, onOcr, onRemove, disabled }: { id: string; onOcr: () => void; onRemove: () => void; disabled: boolean }) {
-  const [blob, setBlob] = useState<Blob | null>(null);
-  useEffect(() => {
-    getPhoto(id).then((p) => setBlob(p?.blob ?? null));
-  }, [id]);
-  const url = useObjectUrl(blob);
-  return (
-    <div className="thumb">
-      {url ? <img src={url} alt="菜單照片" /> : <div style={{ width: 92, height: 92 }} />}
-      <button type="button" className="x" aria-label="刪除照片" onClick={onRemove}>
-        ✕
-      </button>
-      <button type="button" className="btn sm ocr" disabled={disabled} onClick={onOcr}>
-        辨識
-      </button>
-    </div>
+      {voiceOpen ? (
+        <VoiceMenuBuilder
+          kind={kind}
+          order={order}
+          update={update}
+          onClose={(n) => {
+            setVoiceOpen(false);
+            if (n) {
+              setShowMenu(true);
+              toast(`已匯入 ${n} 個${label}品項`);
+            }
+          }}
+        />
+      ) : null}
+    </section>
   );
 }
 

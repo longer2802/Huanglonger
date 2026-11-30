@@ -1,0 +1,90 @@
+/* 看圖語音建立菜單：全螢幕。高度跟著可視區域（--vb-vh，鍵盤開啟時會變小） */
+.vb {
+  position: fixed; inset: 0; z-index: 80;
+  height: var(--vb-vh, 100dvh);
+  display: flex; flex-direction: column;
+  background: var(--bg);
+  padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  overflow: hidden;
+}
+.vb-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+  background: #fff; border-bottom: 1px solid var(--line);
+}
+.vb-head h2 { font-size: 16px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vb-body {
+  flex: 1; min-height: 0;
+  display: grid;
+  grid-template-rows: 7fr 3fr; /* 手機直式：上 70% 圖片、下 30% 語音 */
+  grid-template-columns: 100%;
+}
+.vb-typing .vb-body { grid-template-rows: 4fr 6fr; } /* 打字時讓出空間給輸入區 */
+
+/* 圖片區 */
+.vb-image { position: relative; min-height: 0; background: #2b2622; overflow: hidden; }
+.vb-viewer, .vb-canvas { position: absolute; inset: 0; }
+.vb-canvas { overflow: hidden; touch-action: none; cursor: grab; display: flex; align-items: center; justify-content: center; }
+.vb-canvas img {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain;
+  transform-origin: 0 0; user-select: none; -webkit-user-drag: none;
+  will-change: transform;
+}
+.vb-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 6px; align-items: center; }
+.vb-zoom button, .vb-photos button {
+  min-width: 40px; height: 40px; border-radius: 12px; border: none; cursor: pointer;
+  background: rgba(255, 255, 255, .92); color: var(--ink); font-size: 18px; font-weight: 700;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+.vb-zoom-level { background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 99px; }
+.vb-photos { position: absolute; left: 10px; top: 10px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 20px); }
+.vb-photos button { font-size: 14px; }
+.vb-photos button.wide { padding: 0 12px; }
+.vb-photos button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.vb-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; text-align: center; background: var(--bg); }
+
+/* 語音與品項區 */
+.vb-panel { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px 12px; background: var(--bg); border-top: 1px solid var(--line); }
+.vb-panel > * + * { margin-top: 8px; }
+.vb-mic-row { display: flex; gap: 10px; align-items: center; }
+.vb-mic {
+  flex-shrink: 0; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  width: 76px; height: 76px; border-radius: 50%; border: none; cursor: pointer;
+  background: var(--accent); color: #fff; font-weight: 800; font-size: 14px;
+  box-shadow: 0 6px 16px rgba(194, 65, 12, .35);
+}
+.vb-mic span { font-size: 24px; line-height: 1; }
+.vb-mic.on { background: #7c2d12; animation: vb-pulse 1.2s ease-in-out infinite; }
+@keyframes vb-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, .45); } 50% { box-shadow: 0 0 0 12px rgba(194, 65, 12, 0); } }
+.vb-state { font-weight: 800; font-size: 14px; color: var(--muted); }
+.vb-state.live { color: var(--accent); }
+.vb-interim { font-size: 15px; line-height: 1.5; color: var(--ink); min-height: 1.5em; overflow-wrap: anywhere; }
+.vb-type { display: flex; gap: 8px; align-items: stretch; }
+.vb-type textarea { min-height: 48px; flex: 1; }
+.vb-log summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 700; padding: 4px 0; }
+.vb-utter { display: flex; gap: 6px; margin-top: 6px; }
+.vb-list-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.vb-items { list-style: none; margin: 0; padding: 0; }
+.vb-item { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-top: 6px; }
+.vb-item.warn { border-color: #fcd34d; background: #fffdf5; }
+.vb-item.bad { border-color: #fca5a5; background: #fffafa; }
+.vb-item-view { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+.vb-item-edit { display: grid; grid-template-columns: 1fr 96px 40px; gap: 6px; align-items: start; }
+.vb-privacy { line-height: 1.5; }
+.vb-foot { padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); }
+.vb-foot .btn { min-height: 50px; font-size: 16px; }
+
+/* 平板、電腦、手機橫式：左 30% 語音、右 70% 圖片，兩邊各自捲動 */
+@media (orientation: landscape), (min-width: 900px) {
+  .vb-body, .vb-typing .vb-body { grid-template-rows: 100%; grid-template-columns: minmax(280px, 3fr) 7fr; }
+  .vb-image { grid-column: 2; grid-row: 1; }
+  .vb-panel { grid-column: 1; grid-row: 1; border-top: none; border-right: 1px solid var(--line); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .vb-mic { width: 60px; height: 60px; }
+  .vb-head { padding-top: calc(2px + env(safe-area-inset-top)); padding-bottom: 2px; }
+  .vb-foot .btn { min-height: 42px; }
+}
+
+/* 菜單區的新主按鈕 */
+.btn.voice-main { width: 100%; min-height: 56px; font-size: 17px; border-radius: 14px; background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(194, 65, 12, .25); }

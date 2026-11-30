@@ -14,20 +14,24 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); log('  ✓',
   p.on('dialog', (d) => d.accept());
   await p.goto(BASE, { waitUntil: 'networkidle' });
 
-  log('1. 建立訂單＋上傳菜單辨識');
+  log('1. 建立訂單＋看圖語音建立菜單（用輸入框）');
   await p.getByRole('button', { name: '＋ 開新訂單' }).click();
   await p.getByLabel('餐點店家').fill('幸福便當');
-  await p.getByLabel('上傳餐點菜單照片').setInputFiles('e2e/fixtures/menu-bento.jpg');
-  await p.getByRole('button', { name: '辨識', exact: true }).click();
-  const dlg = p.getByRole('dialog', { name: '校對餐點候選清單' });
-  await dlg.waitFor({ timeout: 120000 });
-  // 校對：店名、電話不會進入候選清單；分類照原圖
-  assert(await dlg.getByRole('button', { name: '刪除幸福便當' }).count() === 0, '店名不會被當成品項');
-  assert((await dlg.getByPlaceholder('分類').first().inputValue()) === '便當類', '分類讀到「便當類」');
-  await p.screenshot({ path: OUT + 'm-proofread.png' });
-  await dlg.getByRole('button', { name: '套用到菜單' }).click();
   const meal = p.getByRole('region', { name: '餐點菜單' });
-  assert(await meal.getByText('1 項缺價').count() > 0, '套用後顯示滷肉飯缺價');
+  await meal.getByRole('button', { name: '🎙️ 看圖語音建立菜單' }).click();
+  const vb = p.getByRole('dialog', { name: '看圖語音建立餐點菜單' });
+  await vb.getByLabel('從相簿選菜單圖片').setInputFiles('e2e/fixtures/menu-bento.jpg');
+  await vb.getByTestId('menu-image').waitFor();
+  await vb.getByLabel('輸入或聽寫菜單文字').fill('雞腿便當一百一十元，排骨便當九十五元，控肉便當100，魚排便當105，素食便當九十，牛肉麵150，炸醬麵80');
+  await vb.getByRole('button', { name: '加入', exact: true }).click();
+  assert((await vb.getByTestId('item-count').innerText()) === '7 項', '看著圖片輸入 7 項');
+  await p.screenshot({ path: OUT + 'm-proofread.png' });
+  await vb.getByTestId('import-btn').click();
+  await vb.waitFor({ state: 'detached' });
+  // 缺價品項：用原本的「手動新增品項」加一個沒有價格的滷肉飯
+  await meal.getByRole('button', { name: '＋ 手動新增品項' }).click();
+  await meal.getByLabel('第8項品名').fill('滷肉飯');
+  assert(await meal.getByText('1 項缺價').count() > 0, '顯示滷肉飯缺價');
   await meal.getByRole('button', { name: /存成店家模板/ }).click();
   assert(await p.getByText(/還有 1 項缺價/).waitFor().then(() => true), '缺價時不能存模板');
 

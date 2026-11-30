@@ -8,6 +8,7 @@ import OrderingStep from "./OrderingStep";
 import TotalsStep from "./TotalsStep";
 import ExportStep from "./ExportStep";
 import { useToast } from "./ui";
+import "../layout.css";
 
 export const STEPS = [
   { key: "menu", label: "訂單與菜單" },
@@ -109,6 +110,7 @@ export default function OrderEditor({ orderId, step, onStep, onHome }: { orderId
 
   return (
     <div>
+      <div className="editor-head">
       <header className="topbar">
         <button type="button" className="icon-btn" aria-label="回首頁" onClick={onHome}>
           ←
@@ -133,6 +135,7 @@ export default function OrderEditor({ orderId, step, onStep, onHome }: { orderId
           </button>
         ))}
       </nav>
+      </div>
 
       {order.status === "draft" && order.confirmedAt ? (
         <div className="banner warn" style={{ marginBottom: 12 }}>
