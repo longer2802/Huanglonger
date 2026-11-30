@@ -1,28 +1,31 @@
 /**
- * 離散事件模擬（Discrete Event Simulation）引擎。
+ * 離散事件模擬引擎（第 2 版：人員在工作區裡實際走動）。
  *
- * - 事件優先佇列＋虛擬模擬時鐘：每次取出時間最早的事件處理，時鐘直接跳到那個時間。
- * - 模擬一次跑完全天，結果是每張訂單在每一站的時間紀錄；畫面動畫只是「讀」這份紀錄，
- *   所以播放速度、暫停、拖時間軸都不會改變結果。
- * - 相同設定＋相同亂數種子 → 完全相同的結果。
+ * - 事件佇列＋虛擬時鐘；一次跑完全天，畫面只讀紀錄，播放速度不影響結果。
+ * - 相同設定＋相同種子 → 完全相同的結果；進單、通路、作業秒數各用獨立亂數串流。
  *
  * 流程規則：
- * - 訂單依序經過每一站；這站做完才能去下一站；同一張單不會同時在兩站。
- * - 開始作業必須同時拿到「一組設備」和「每筆所需人數」的人員。
- * - 作業完成後，若下一站等候區已滿，訂單留在本站（佔著設備、人員先放開）＝阻塞，直到下一站有空位。
- * - 第一站的等候區不限（客人在門口排隊），訂單不會消失。
+ * - 訂單依通路（內用／外帶／外送）走它會經過的工作站，依序處理。
+ * - 一站同時處理量＝工作區裡屬於這站的機具台數；開工要有一台空機具＋一位可用人員。
+ * - 人員要先走到機具旁才能開工（支援別站、上一張送完回來都要走）。
+ * - 這站做完，由同一位人員端到下一站的機具旁放下，下一站接手；走路時間算進流程。
+ * - 最後一站做完：外帶、外送在櫃檯交付；內用由這位人員送到桌位（桌位隨機）。
+ * - 人員沒事時走回自己的崗位。走路路線會繞過機具，畫面與碰撞偵測都用同一條路線。
  */
 import { clockToSec } from "../lib/time";
+import { detectCollisions } from "./collisions";
+import { isTable, rectOf, stationItems, type LayoutItem } from "./layout";
+import { PathFinder, buildGrid, isFree, markOccupied, nearestFree, workSpot, type FloorGrid } from "./path";
 import { stream, triangular } from "./rng";
-import type { OrderRecord, ProjectConfig, SimEvent, SimResult, StaffInterval, StepRecord } from "./types";
+import { CHANNELS, type Channel, type OrderRecord, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
 
 type Ev =
   | { kind: "arrival"; t: number; seq: number }
   | { kind: "done"; t: number; seq: number; order: number; station: number }
-  | { kind: "moved"; t: number; seq: number; order: number; station: number }
+  | { kind: "reach"; t: number; seq: number; order: number; station: number }
+  | { kind: "free"; t: number; seq: number; staff: string; returning: boolean }
   | { kind: "close"; t: number; seq: number };
 
-/** 最小堆：依時間排序；同時間時「打烊」排在其他事件之後，同類依加入順序。 */
 class EventQueue {
   private heap: Ev[] = [];
   private less(a: Ev, b: Ev) {
@@ -31,9 +34,6 @@ class EventQueue {
     const bc = b.kind === "close" ? 1 : 0;
     if (ac !== bc) return ac < bc;
     return a.seq < b.seq;
-  }
-  get size() {
-    return this.heap.length;
   }
   push(ev: Ev) {
     const h = this.heap;
@@ -69,15 +69,11 @@ class EventQueue {
   }
 }
 
-/** 營業時間長度（秒）。 */
 export function businessSeconds(config: ProjectConfig) {
   return clockToSec(config.closeTime) - clockToSec(config.openTime);
 }
 
-/**
- * 依分時段客流量產生進單時間（營業開始後的秒數，由小到大）。
- * 只用「種子＋客流設定」決定，調整人員或工作站不會改變訂單序列。
- */
+/** 依分時段客流量產生進單時間（秒，由小到大）。只由種子與客流設定決定。 */
 export function generateArrivals(config: ProjectConfig): number[] {
   const open = clockToSec(config.openTime);
   const T = businessSeconds(config);
@@ -88,10 +84,7 @@ export function generateArrivals(config: ProjectConfig): number[] {
     const e = clockToSec(slot.end) - open;
     const n = Math.max(0, Math.floor(slot.orders));
     if (!(e > s) || n === 0) continue;
-    for (let k = 0; k < n; k++) {
-      const t = config.arrivalMode === "random" ? s + rng() * (e - s) : s + ((k + 0.5) * (e - s)) / n;
-      times.push(t);
-    }
+    for (let k = 0; k < n; k++) times.push(config.arrivalMode === "random" ? s + rng() * (e - s) : s + ((k + 0.5) * (e - s)) / n);
   }
   if (config.arrivalMode === "burst" && config.burst.count > 0) {
     const bt = clockToSec(config.burst.time) - open;
@@ -103,7 +96,18 @@ export function generateArrivals(config: ProjectConfig): number[] {
     .sort((a, b) => a - b);
 }
 
-/** 第 k 張訂單在第 j 站的作業秒數（固定或三角分配），只由種子決定。 */
+/** 第 k 張訂單的通路（依比例抽，只由種子決定）。 */
+export function orderChannel(config: ProjectConfig, index: number): Channel {
+  const total = CHANNELS.reduce((n, c) => n + Math.max(0, config.channelMix[c] || 0), 0);
+  if (total <= 0) return "takeout";
+  let u = stream(config.seed, "channel", index)() * total;
+  for (const c of CHANNELS) {
+    u -= Math.max(0, config.channelMix[c] || 0);
+    if (u < 0) return c;
+  }
+  return "takeout";
+}
+
 export function workSeconds(config: ProjectConfig, orderIndex: number, stationIndex: number) {
   const st = config.stations[stationIndex];
   if (config.timeVariation === "fixed") return st.stdSec;
@@ -115,41 +119,114 @@ export function orderId(index: number) {
   return `A${String(index + 1).padStart(3, "0")}`;
 }
 
-/** 每一站可以用的人員：先自己站的固定人員，機動模式再加上可支援這站的人。 */
+export function routeFor(config: ProjectConfig, channel: Channel) {
+  return config.stations.map((s, j) => (s.channels[channel] ? j : -1)).filter((j) => j >= 0);
+}
+
+/** 每一站可以用的人員：自己站的固定人員優先，機動模式再加上可支援的人與機動人員。 */
 export function eligibleStaff(config: ProjectConfig, stationIndex: number) {
   const id = config.stations[stationIndex].id;
   const home = config.staff.filter((p) => p.homeStationId === id).map((p) => p.id);
-  const support =
-    config.staffMode === "flex"
-      ? config.staff.filter((p) => p.homeStationId !== id && p.supportStationIds.includes(id)).map((p) => p.id)
-      : [];
+  const support = config.staffMode === "flex" ? config.staff.filter((p) => p.homeStationId !== id && p.supportStationIds.includes(id)).map((p) => p.id) : [];
   return { home, support };
 }
 
-export interface SimulateOptions {
-  /** 測試用：直接指定進單時間（秒），不用客流設定。 */
-  arrivals?: number[];
-  /** 完成剩餘訂單模式的保險上限：打烊後最多再跑幾秒。 */
-  overtimeLimitSec?: number;
+/** 工作區的走路資料：格子、每台機具的站位、每位人員的崗位、桌位。跑多次模擬時可共用。 */
+export interface Prepared {
+  grid: FloorGrid;
+  pf: PathFinder;
+  spots: Map<string, Pt>;
+  /** 交接點：放在機具旁、離作業人員一個身位，端餐的人不會直接撞上正在作業的人 */
+  drops: Map<string, Pt[]>;
+  stationItems: LayoutItem[][];
+  tables: { id: string; spot: Pt }[];
+  homes: Map<string, Pt>;
 }
+
+export function prepare(config: ProjectConfig): Prepared {
+  const grid = buildGrid(config.layout, config.body);
+  const spots = new Map<string, Pt>();
+  // 站位朝向：各工作站機具的中心（櫃檯、出餐檯的人員會站在廚房那一側）
+  const stationOwned = config.layout.items.filter((it) => it.stationId);
+  const target = stationOwned.length
+    ? stationOwned.reduce((a, it) => { const c = itemCenter(it); return { x: a.x + c.x / stationOwned.length, y: a.y + c.y / stationOwned.length }; }, { x: 0, y: 0 })
+    : { x: config.layout.widthCm / 2, y: config.layout.depthCm / 2 };
+  for (const it of config.layout.items) {
+    const p = workSpot(it, grid, config.body, target);
+    if (p) spots.set(it.id, p);
+  }
+  // 有人作業的位置（屬於工作站的機具站位）：走路會盡量繞開
+  const occupied = config.layout.items.filter((it) => it.stationId && spots.has(it.id)).map((it) => ({ id: it.id, p: spots.get(it.id)! }));
+  markOccupied(grid, occupied.map((o) => o.p));
+  const drops = new Map<string, Pt[]>();
+  const keep = config.body.shoulderCm + 15;
+  for (const it of config.layout.items) {
+    const sp = spots.get(it.id);
+    if (!sp) continue;
+    const r = rectOf(it);
+    // 沿著站位那一側找交接點：離自己站位一個身位以上，也不要站到別人的站位旁
+    const alongX = sp.y <= r.y1 || sp.y >= r.y2;
+    const cands: Pt[] = [];
+    for (const k of [1, -1, 1.5, -1.5, 2, -2]) {
+      const d = k * keep;
+      const p = alongX ? { x: sp.x + d, y: sp.y } : { x: sp.x, y: sp.y + d };
+      if (isFree(grid, p)) cands.push(p);
+    }
+    const clearance = (p: Pt) => Math.min(Infinity, ...occupied.map((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y)));
+    const good = cands.filter((p) => clearance(p) >= keep);
+    drops.set(it.id, good.length ? good.slice(0, 2) : cands.length ? [cands.sort((a, b) => clearance(b) - clearance(a))[0]] : [sp]);
+  }
+  const pf = new PathFinder(grid);
+  const items = config.stations.map((s) => stationItems(config.layout, s.id).filter((it) => spots.has(it.id)));
+  const tables = config.layout.items.filter((it) => isTable(it) && spots.has(it.id)).map((it) => ({ id: it.id, spot: spots.get(it.id)! }));
+  const homes = new Map<string, Pt>();
+  const perStation = new Map<string, number>();
+  const center = nearestFree(grid, { x: config.layout.widthCm / 2, y: config.layout.depthCm / 2 }) ?? { x: config.layout.widthCm / 2, y: config.layout.depthCm / 2 };
+  for (const p of config.staff) {
+    const j = config.stations.findIndex((s) => s.id === p.homeStationId);
+    const list = j >= 0 ? items[j] : [];
+    if (!list.length) {
+      homes.set(p.id, center);
+      continue;
+    }
+    const k = perStation.get(p.homeStationId!) ?? 0;
+    perStation.set(p.homeStationId!, k + 1);
+    const base = spots.get(list[k % list.length].id)!;
+    // 同一台機具第二個人：往旁邊站半公尺
+    const extra = Math.floor(k / list.length);
+    const want = extra ? { x: base.x + extra * config.body.shoulderCm * 1.2, y: base.y } : base;
+    homes.set(p.id, extra ? nearestFree(grid, want) ?? base : base);
+  }
+  return { grid, pf, spots, drops, stationItems: items, tables, homes };
+}
+
+export interface SimulateOptions {
+  /** 測試或產能測試用：直接指定進單時間 */
+  arrivals?: number[];
+  overtimeLimitSec?: number;
+  prepared?: Prepared;
+  /** 預設 true；產能測試時關掉以加快速度 */
+  detectCollisions?: boolean;
+}
+
+const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function simulate(config: ProjectConfig, options: SimulateOptions = {}): SimResult {
   const T = businessSeconds(config);
   const S = config.stations.length;
   const arrivals = options.arrivals ?? generateArrivals(config);
   const overtimeLimit = options.overtimeLimitSec ?? 12 * 3600;
-
-  const events: SimEvent[] = [];
-  const log = (e: SimEvent) => events.push(e);
-  const orders: OrderRecord[] = [];
-  const staffIntervals: StaffInterval[] = [];
-
-  const queue: number[][] = config.stations.map(() => []);
-  const blocked: number[][] = config.stations.map(() => []);
-  const incoming = new Array(S).fill(0);
-  const busyEquip = new Array(S).fill(0);
-  const staffBusy = new Map(config.staff.map((p) => [p.id, false]));
+  const P = options.prepared ?? prepare(config);
+  const speed = Math.max(10, config.body.walkCmPerSec);
+  const routes = Object.fromEntries(CHANNELS.map((c) => [c, routeFor(config, c)])) as Record<Channel, number[]>;
   const eligible = config.stations.map((_, j) => eligibleStaff(config, j));
+
+  const orders: OrderRecord[] = [];
+  const works: StaffWork[] = [];
+  const moves: StaffMove[] = [];
+  const queue: number[][] = config.stations.map(() => []);
+  const itemBusy = new Set<string>();
+  const staff = new Map(config.staff.map((p) => [p.id, { pos: P.homes.get(p.id)!, busy: false }]));
 
   const eq = new EventQueue();
   let seq = 0;
@@ -160,91 +237,72 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
   scheduleArrival();
   eq.push({ kind: "close", t: T, seq: seq++ });
 
-  const newStep = (): StepRecord => ({ arrive: Infinity, start: Infinity, end: Infinity, depart: Infinity, workSec: 0, staffIds: [], support: false });
+  const newStep = (): StepRecord => ({ arrive: Infinity, start: Infinity, end: Infinity, workSec: 0, staffId: "", itemId: "", support: false });
 
-  const hasSpace = (j: number) => {
-    const cap = config.stations[j].queueCapacity;
-    if (j === 0 || !cap) return true;
-    return queue[j].length + incoming[j] < cap;
-  };
-
-  const depart = (o: number, j: number, t: number) => {
-    const order = orders[o];
-    order.steps[j].depart = t;
-    busyEquip[j]--;
-    log({ t, type: "equipment-release", orderId: order.id, station: j });
-    if (j === S - 1) {
-      order.finish = t;
-      log({ t, type: "order-complete", orderId: order.id, station: j });
-      return;
-    }
-    incoming[j + 1]++;
-    log({ t, type: "move", orderId: order.id, station: j });
-    eq.push({ kind: "moved", t: t + config.stations[j].moveSec, seq: seq++, order: o, station: j + 1 });
-  };
-
-  const takeStaff = (j: number, need: number) => {
-    const picked: string[] = [];
-    let support = false;
-    for (const id of eligible[j].home) {
-      if (picked.length >= need) break;
-      if (!staffBusy.get(id)) picked.push(id);
-    }
-    for (const id of eligible[j].support) {
-      if (picked.length >= need) break;
-      if (!staffBusy.get(id)) {
-        picked.push(id);
-        support = true;
-      }
-    }
-    return picked.length >= need ? { picked, support } : null;
+  /** 讓人員走到 to；回傳抵達時間。 */
+  const walk = (id: string, to: Pt, t: number, purpose: StaffMove["purpose"], order: OrderRecord | null) => {
+    const s = staff.get(id)!;
+    const path = P.pf.get(s.pos, to);
+    const sec = path.lengthCm / speed;
+    if (sec > 0.05) moves.push({ staffId: id, start: t, end: t + sec, path: path.points, lengthCm: path.lengthCm, purpose, orderId: order?.id ?? null });
+    s.pos = to;
+    return t + (sec > 0.05 ? sec : 0);
   };
 
   const dispatch = (j: number, t: number) => {
     let changed = false;
-    const st = config.stations[j];
-    while (queue[j].length && busyEquip[j] < st.equipment) {
-      const staff = takeStaff(j, st.staffPerOrder);
-      if (!staff) break;
+    const items = P.stationItems[j];
+    while (queue[j].length) {
+      const freeItems = items.filter((it) => !itemBusy.has(it.id));
+      if (!freeItems.length) break;
+      // 先找自己站的人，再找支援的人；同一組裡挑離機具最近的
+      let pick = null as { id: string; item: LayoutItem; support: boolean } | null;
+      for (const [group, support] of [[eligible[j].home, false], [eligible[j].support, true]] as const) {
+        let best = Infinity;
+        for (const id of group) {
+          const s = staff.get(id)!;
+          if (s.busy) continue;
+          for (const it of freeItems) {
+            const d = dist(s.pos, P.spots.get(it.id)!);
+            if (d < best) {
+              best = d;
+              pick = { id, item: it, support };
+            }
+          }
+        }
+        if (pick) break;
+      }
+      if (!pick) break;
       const o = queue[j].shift()!;
       const order = orders[o];
-      const step = order.steps[j];
+      const s = staff.get(pick.id)!;
+      s.busy = true;
+      itemBusy.add(pick.item.id);
+      const start = walk(pick.id, P.spots.get(pick.item.id)!, t, "goto", order);
       const work = workSeconds(config, o, j);
-      step.start = t;
+      const step = order.steps[j];
+      step.start = start;
+      step.end = start + work;
       step.workSec = work;
-      step.end = t + work;
-      step.staffIds = staff.picked;
-      step.support = staff.support;
-      busyEquip[j]++;
-      for (const id of staff.picked) {
-        staffBusy.set(id, true);
-        staffIntervals.push({ staffId: id, stationIndex: j, orderId: order.id, start: t, end: t + work, support: !eligible[j].home.includes(id) });
-      }
-      log({ t, type: "equipment-acquire", orderId: order.id, station: j });
-      log({ t, type: "staff-acquire", orderId: order.id, station: j, staffIds: staff.picked });
-      log({ t, type: "start", orderId: order.id, station: j });
-      eq.push({ kind: "done", t: t + work, seq: seq++, order: o, station: j });
+      step.staffId = pick.id;
+      step.itemId = pick.item.id;
+      step.support = pick.support;
+      works.push({ staffId: pick.id, stationIndex: j, itemId: pick.item.id, orderId: order.id, start, end: start + work, support: pick.support });
+      eq.push({ kind: "done", t: start + work, seq: seq++, order: o, station: j });
       changed = true;
     }
     return changed;
   };
 
-  /** 放開資源後，下游優先：先讓阻塞的單往下走，再讓各站開工，直到沒有變化。 */
   const relax = (t: number) => {
     for (let guard = 0; guard < 10000; guard++) {
       let changed = false;
-      for (let j = S - 2; j >= 0; j--) {
-        while (blocked[j].length && hasSpace(j + 1)) {
-          const o = blocked[j].shift()!;
-          log({ t, type: "unblock", orderId: orders[o].id, station: j });
-          depart(o, j, t);
-          changed = true;
-        }
-      }
       for (let j = S - 1; j >= 0; j--) if (dispatch(j, t)) changed = true;
       if (!changed) return;
     }
   };
+
+  const freeAt = (id: string, t: number, returning = false) => eq.push({ kind: "free", t, seq: seq++, staff: id, returning });
 
   let endSec = T;
   let anomaly: string | null = null;
@@ -261,7 +319,6 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
     }
     if (ev.kind === "close") {
       closed = true;
-      log({ t, type: "close" });
       if (config.endMode === "stopAtClose") {
         endSec = T;
         break;
@@ -270,14 +327,23 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
     }
     if (ev.kind === "arrival") {
       const index = orders.length;
-      const order: OrderRecord = { id: orderId(index), index, amount: config.avgTicket, arrival: t, steps: config.stations.map(newStep), finish: null };
+      const channel = orderChannel(config, index);
+      const route = routes[channel];
+      const order: OrderRecord = { id: orderId(index), index, channel, arrival: t, route, steps: config.stations.map(newStep), tableId: null, finish: null };
       orders.push(order);
-      order.steps[0].arrive = t;
-      queue[0].push(index);
-      log({ t, type: "arrival", orderId: order.id, station: 0 });
-      log({ t, type: "queue", orderId: order.id, station: 0 });
       nextArrival++;
       scheduleArrival();
+      if (!route.length) order.finish = t;
+      else {
+        order.steps[route[0]].arrive = t;
+        queue[route[0]].push(index);
+        relax(t);
+      }
+      continue;
+    }
+    if (ev.kind === "reach") {
+      orders[ev.order].steps[ev.station].arrive = t;
+      queue[ev.station].push(ev.order);
       relax(t);
       continue;
     }
@@ -285,35 +351,56 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
       const order = orders[ev.order];
       const j = ev.station;
       const step = order.steps[j];
-      for (const id of step.staffIds) staffBusy.set(id, false);
-      log({ t, type: "complete-step", orderId: order.id, station: j });
-      log({ t, type: "staff-release", orderId: order.id, station: j, staffIds: step.staffIds });
-      if (j === S - 1 || (blocked[j].length === 0 && hasSpace(j + 1))) depart(ev.order, j, t);
-      else {
-        blocked[j].push(ev.order);
-        log({ t, type: "block", orderId: order.id, station: j });
+      itemBusy.delete(step.itemId);
+      const id = step.staffId;
+      const s = staff.get(id)!;
+      const k = order.route[order.route.indexOf(j) + 1];
+      if (k !== undefined) {
+        // 端到下一站離自己最近的那台機具的交接點
+        const targets = P.stationItems[k].flatMap((it) => P.drops.get(it.id)!);
+        const drop = targets.reduce((a, b) => (dist(s.pos, a) <= dist(s.pos, b) ? a : b), targets[0] ?? s.pos);
+        const arriveAt = walk(id, drop, t, "carry", order);
+        eq.push({ kind: "reach", t: arriveAt, seq: seq++, order: ev.order, station: k });
+        freeAt(id, arriveAt);
+      } else if (order.channel === "dineIn" && P.tables.length) {
+        const table = P.tables[Math.floor(stream(config.seed, "table", order.index)() * P.tables.length)];
+        order.tableId = table.id;
+        const served = walk(id, table.spot, t, "serve", order);
+        order.finish = served;
+        freeAt(id, served);
+      } else {
+        order.finish = t;
+        freeAt(id, t);
       }
-      relax(t);
       continue;
     }
-    if (ev.kind === "moved") {
-      const order = orders[ev.order];
-      const j = ev.station;
-      incoming[j]--;
-      order.steps[j].arrive = t;
-      queue[j].push(ev.order);
-      log({ t, type: "queue", orderId: order.id, station: j });
+    if (ev.kind === "free") {
+      const s = staff.get(ev.staff)!;
+      s.busy = false;
       relax(t);
+      // 還是沒事做就走回崗位
+      const home = P.homes.get(ev.staff)!;
+      if (!s.busy && !ev.returning && dist(s.pos, home) > 5) {
+        s.busy = true;
+        freeAt(ev.staff, walk(ev.staff, home, t, "return", null), true);
+      }
     }
   }
 
   if (config.endMode === "finishRemaining" && !anomaly) {
     const unfinished = orders.filter((o) => o.finish === null).length;
-    const lastFinish = orders.reduce((m, o) => (o.finish !== null ? Math.max(m, o.finish) : m), T);
-    endSec = Math.max(T, lastFinish);
-    if (unfinished > 0) anomaly = `還有 ${unfinished} 張訂單無法完成：某些工作站沒有可用的人員或設備，請檢查人員配置。`;
+    endSec = Math.max(T, orders.reduce((m, o) => (o.finish !== null ? Math.max(m, o.finish) : m), T));
+    if (unfinished > 0) anomaly = `還有 ${unfinished} 張訂單無法完成：某些工作站沒有機具或可用人員，請檢查工作區與人員配置。`;
   }
-  log({ t: endSec, type: "end" });
 
-  return { config, closeSec: T, endSec, orders, staffIntervals, events, anomaly };
+  const homes = Object.fromEntries(P.homes);
+  const spots = Object.fromEntries(P.spots);
+  const collisions = options.detectCollisions === false ? [] : detectCollisions(config.staff.map((p) => p.id), homes, moves, config.body, endSec);
+  return { config, closeSec: T, endSec, orders, works, moves, homes, spots, collisions, anomaly };
+}
+
+/** 給畫面用：機具中心點。 */
+export function itemCenter(it: LayoutItem): Pt {
+  const r = rectOf(it);
+  return { x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 };
 }

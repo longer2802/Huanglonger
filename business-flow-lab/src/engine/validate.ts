@@ -1,79 +1,85 @@
 import { clockToSec } from "../lib/time";
-import { eligibleStaff } from "./simulate";
-import type { ProjectConfig } from "./types";
+import { checkLayout, isTable, stationItems } from "./layout";
+import { eligibleStaff, routeFor } from "./simulate";
+import { CHANNELS, CHANNEL_LABELS, type ProjectConfig } from "./types";
 
 export interface ValidationResult {
   errors: string[];
   warnings: string[];
+  /** 錯誤屬於哪一步，方便畫面引導：1 工作區、2 人員、3 參數 */
+  step: 1 | 2 | 3 | null;
 }
 
 const isInt = (n: number) => Number.isFinite(n) && Math.floor(n) === n;
 
 /** 參數檢查：有 errors 就不能開始模擬。 */
 export function validateConfig(c: ProjectConfig): ValidationResult {
-  const errors: string[] = [];
+  const layoutErr: string[] = [];
+  const staffErr: string[] = [];
+  const paramErr: string[] = [];
   const warnings: string[] = [];
+
+  // ① 工作區
+  const L = c.layout;
+  if (!(L.widthCm >= 100 && L.depthCm >= 100)) layoutErr.push("場地寬、深至少 100 公分。");
+  if (c.stations.length < 1 || c.stations.length > 10) layoutErr.push("工作站數量必須是 1～10 站。");
+  c.stations.forEach((s, j) => {
+    if (!s.name.trim()) layoutErr.push(`第 ${j + 1} 站沒有名稱。`);
+    if (!stationItems(L, s.id).length) layoutErr.push(`第 ${j + 1} 站「${s.name}」在工作區沒有機具：請放一台機具並指定給這站。`);
+  });
+  const lc = checkLayout(L);
+  for (const x of lc.issues.filter((i) => i.kind === "overlap" || i.kind === "outside").slice(0, 3)) warnings.push(`工作區：${x.text}（人員會無法正常通行）。`);
+
+  // ② 人員
+  const ids = c.staff.map((p) => p.id.trim());
+  if (!c.staff.length) staffErr.push("至少要有 1 位人員。");
+  if (ids.some((id) => !id)) staffErr.push("每位人員都要有 ID。");
+  const dup = ids.filter((id, i) => id && ids.indexOf(id) !== i);
+  if (dup.length) staffErr.push(`人員 ID 重複：${Array.from(new Set(dup)).join("、")}。`);
+  c.stations.forEach((s, j) => {
+    const e = eligibleStaff(c, j);
+    if (!e.home.length && !e.support.length) staffErr.push(`第 ${j + 1} 站「${s.name}」沒有可以作業的人員。`);
+  });
+  const b = c.body;
+  if (!(b.shoulderCm >= 30 && b.shoulderCm <= 70)) staffErr.push("肩寬請設定在 30～70 公分。");
+  if (!(b.depthCm >= 15 && b.depthCm <= 50)) staffErr.push("身體厚度請設定在 15～50 公分。");
+  if (!(b.walkCmPerSec >= 30 && b.walkCmPerSec <= 200)) staffErr.push("行走速度請設定在每秒 0.3～2 公尺。");
+
+  // ③ 參數
   const open = clockToSec(c.openTime);
   const close = clockToSec(c.closeTime);
-
-  if (!Number.isFinite(open) || !Number.isFinite(close)) errors.push("營業時間格式不正確，請用 06:00 這種格式。");
-  else if (close <= open) errors.push("營業結束時間必須晚於營業開始時間。");
-
-  if (c.stations.length < 1 || c.stations.length > 10) errors.push("工作站數量必須是 1～10 站。");
-  if (!(c.avgTicket >= 0)) errors.push("平均每張訂單金額不可為負數。");
-  if (!(c.materialRate >= 0 && c.materialRate <= 100)) errors.push("原物料成本率必須在 0%～100% 之間。");
-  if (!(c.hourlyWage >= 0)) errors.push("每小時人事成本不可為負數。");
-  if (!(c.fixedDailyCost >= 0)) errors.push("每日固定營運成本不可為負數。");
-  if (!(c.targetSec > 0)) errors.push("目標出單時間必須大於 0 秒。");
-  if (!isInt(c.seed)) errors.push("模擬亂數種子必須是整數。");
-  if (!isInt(c.totalStaff) || c.totalStaff < 1) errors.push("總工作人員數量至少 1 人。");
-
-  c.stations.forEach((s, i) => {
-    const label = `第 ${i + 1} 站「${s.name || "未命名"}」`;
-    if (!s.name.trim()) errors.push(`${label}：請填工作站名稱。`);
-    if (!(s.stdSec > 0)) errors.push(`${label}：標準作業秒數必須大於 0。`);
-    if (!(s.minSec > 0)) errors.push(`${label}：最短作業秒數必須大於 0。`);
-    if (!(s.maxSec > 0)) errors.push(`${label}：最長作業秒數必須大於 0。`);
-    if (s.minSec > s.stdSec || s.stdSec > s.maxSec) errors.push(`${label}：秒數必須是 最短 ≤ 標準 ≤ 最長。`);
-    if (!isInt(s.equipment) || s.equipment < 1) errors.push(`${label}：設備可同時處理數量至少 1（不可為 0）。`);
-    if (!isInt(s.staffPerOrder) || s.staffPerOrder < 1) errors.push(`${label}：每筆訂單所需人員至少 1 人。`);
-    if (!isInt(s.queueCapacity) || s.queueCapacity < 0) errors.push(`${label}：等候區容量必須是 0 以上的整數（0＝不限）。`);
-    if (!(s.moveSec >= 0)) errors.push(`${label}：移動秒數不可為負數。`);
-    if (!isInt(s.alertQueue) || s.alertQueue < 1) errors.push(`${label}：積單警戒數量至少 1。`);
-    const el = eligibleStaff(c, i);
-    const available = el.home.length + el.support.length;
-    if (available < s.staffPerOrder) errors.push(`${label}：可用人員 ${available} 人，少於每筆訂單所需的 ${s.staffPerOrder} 人，這站永遠無法開工。`);
-    else if (Math.floor(available / s.staffPerOrder) < s.equipment) warnings.push(`${label}：有 ${s.equipment} 組設備，但人員只夠同時做 ${Math.floor(available / s.staffPerOrder)} 筆，部分設備會閒置。`);
-    else if (Math.floor(el.home.length / s.staffPerOrder) > s.equipment) warnings.push(`${label}：固定人員 ${el.home.length} 人，但只有 ${s.equipment} 組設備，多的人員無法增加產能。`);
+  if (!Number.isFinite(open) || !Number.isFinite(close)) paramErr.push("營業時間格式不正確。");
+  else if (close <= open) paramErr.push("營業結束時間必須晚於開始時間。");
+  if (!(c.targetSec > 0)) paramErr.push("目標出單時間必須大於 0。");
+  if (!isInt(c.seed)) paramErr.push("亂數種子必須是整數。");
+  c.stations.forEach((s, j) => {
+    const n = `第 ${j + 1} 站「${s.name}」`;
+    if (!(s.stdSec > 0)) paramErr.push(`${n}作業時間必須大於 0 秒。`);
+    if (c.timeVariation === "triangular" && !(s.minSec > 0 && s.minSec <= s.stdSec && s.stdSec <= s.maxSec)) paramErr.push(`${n}的秒數必須符合：最短 ≤ 標準 ≤ 最長。`);
+    if (!(isInt(s.alertQueue) && s.alertQueue >= 1)) paramErr.push(`${n}積單警戒數量至少 1。`);
   });
+  const mix = CHANNELS.reduce((n, ch) => n + (c.channelMix[ch] || 0), 0);
+  if (CHANNELS.some((ch) => !(c.channelMix[ch] >= 0))) paramErr.push("內用、外帶、外送比例不可為負數。");
+  else if (Math.abs(mix - 100) > 0.01) paramErr.push(`內用、外帶、外送比例合計要 100%（目前 ${mix}%）。`);
+  for (const ch of CHANNELS) if (c.channelMix[ch] > 0 && !routeFor(c, ch).length) paramErr.push(`${CHANNEL_LABELS[ch]}訂單沒有經過任何工作站，請在進階設定勾選。`);
+  if (c.channelMix.dineIn > 0 && !L.items.some(isTable)) warnings.push("工作區沒有桌位：內用訂單會在出餐檯交給客人，不會模擬送餐到桌。");
 
-  const ids = new Set<string>();
-  for (const p of c.staff) {
-    if (!p.id.trim()) errors.push("每位人員都需要 ID。");
-    else if (ids.has(p.id)) errors.push(`人員 ID「${p.id}」重複，同一個人不能重複配置。`);
-    ids.add(p.id);
-    if (p.homeStationId && !c.stations.some((s) => s.id === p.homeStationId)) errors.push(`人員 ${p.id} 指定的工作站不存在。`);
-  }
-  if (c.staff.length > c.totalStaff) errors.push(`已配置 ${c.staff.length} 位人員，超過總工作人員數量 ${c.totalStaff} 人。`);
-  else if (c.staff.length < c.totalStaff) warnings.push(`總人數 ${c.totalStaff} 人，只配置了 ${c.staff.length} 人；沒配置的人仍計入人事成本。`);
-
-  const slotTimes: [number, number][] = [];
+  let total = 0;
   c.demand.forEach((d, i) => {
     const s = clockToSec(d.start);
     const e = clockToSec(d.end);
-    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) errors.push(`第 ${i + 1} 個客流時段時間不正確。`);
-    else if (s < open || e > close) errors.push(`客流時段 ${d.start}～${d.end} 超出營業時間。`);
-    else slotTimes.push([s, e]);
-    if (!isInt(d.orders) || d.orders < 0) errors.push(`客流時段 ${d.start}～${d.end} 的進單量必須是 0 以上的整數。`);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) paramErr.push(`第 ${i + 1} 個時段的時間不正確。`);
+    else if (s < open || e > close) warnings.push(`第 ${i + 1} 個時段（${d.start}～${d.end}）超出營業時間，超出的訂單不會進來。`);
+    if (!(isInt(d.orders) && d.orders >= 0)) paramErr.push(`第 ${i + 1} 個時段的單量必須是 0 以上的整數。`);
+    else total += d.orders;
   });
-  slotTimes.sort((a, b) => a[0] - b[0]);
-  for (let i = 1; i < slotTimes.length; i++) if (slotTimes[i][0] < slotTimes[i - 1][1]) errors.push("客流時段之間有重疊。");
   if (c.arrivalMode === "burst") {
-    const b = clockToSec(c.burst.time);
-    if (!Number.isFinite(b) || b < open || b >= close) errors.push("瞬間爆單時間必須在營業時間內。");
-    if (!isInt(c.burst.count) || c.burst.count < 1) errors.push("瞬間爆單數量至少 1 張。");
+    const bt = clockToSec(c.burst.time);
+    if (!Number.isFinite(bt) || bt < open || bt >= close) paramErr.push("爆單時間必須在營業時間內。");
+    if (!(isInt(c.burst.count) && c.burst.count >= 1)) paramErr.push("爆單張數至少 1 張。");
   }
-  if (!c.stations.some((s) => s.id === c.materialStationId)) errors.push("請指定原物料成本認列的工作站。");
+  if (total === 0 && c.arrivalMode !== "burst") warnings.push("目前沒有任何訂單，模擬不會有東西跑。");
 
-  return { errors: [...new Set(errors)], warnings };
+  const errors = [...layoutErr, ...staffErr, ...paramErr];
+  return { errors, warnings, step: layoutErr.length ? 1 : staffErr.length ? 2 : paramErr.length ? 3 : null };
 }

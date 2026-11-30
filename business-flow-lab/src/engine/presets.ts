@@ -1,19 +1,14 @@
 /**
- * 產業模板。所有數字都是示範用，可以自由修改，不代表真實店家的營運數據。
+ * 餐飲業示範範本。所有數字都是示範用，可以自由修改，不代表真實店家的營運數據。
  */
-import type { IndustryKey, ProjectConfig, Station, StaffMember } from "./types";
+import { findSpec, type FloorLayout, type LayoutItem } from "./layout";
+import type { BodySpec, Channel, ProjectConfig, Station, StaffMember } from "./types";
 
-export const INDUSTRY_LABELS: Record<IndustryKey, string> = {
-  breakfast: "早餐店",
-  restaurant: "餐飲店",
-  drinks: "飲料店",
-  retail: "零售業",
-  ecommerce: "電商出貨",
-  manufacturing: "小型製造業",
-  custom: "自訂產業",
-};
+/** 工作站可選的圖示（和 components/ui.tsx 的 ICONS 一致）。 */
+export const STATION_ICONS = ["ClipboardList", "Receipt", "Package", "ChefHat", "Flame", "ShoppingBag", "CupSoda", "Coffee", "Utensils", "Bike"] as const;
 
-export const STATION_ICONS = ["ClipboardList", "Package", "ChefHat", "ShieldCheck", "Receipt", "CupSoda", "ShoppingBag", "Truck", "Wrench", "Boxes", "Scale", "Store"] as const;
+/** 一般成年人：肩寬 45 公分、身體厚度 25 公分、端餐行走每秒 1 公尺。 */
+export const ADULT_BODY: BodySpec = { shoulderCm: 45, depthCm: 25, walkCmPerSec: 100 };
 
 let counter = 0;
 export function uid(prefix = "st") {
@@ -21,153 +16,89 @@ export function uid(prefix = "st") {
   return `${prefix}-${Date.now().toString(36)}-${counter.toString(36)}`;
 }
 
-type StationSeed = [name: string, task: string, icon: string, stdSec: number];
+const ALL: Record<Channel, boolean> = { dineIn: true, takeout: true, delivery: true };
 
-function makeStations(seeds: StationSeed[]): Station[] {
-  return seeds.map(([name, task, icon, stdSec], i) => ({
-    id: `s${i + 1}`,
-    name,
-    task,
-    icon,
-    stdSec,
-    minSec: stdSec,
-    maxSec: stdSec,
-    equipment: 1,
-    staffPerOrder: 1,
-    queueCapacity: 0,
-    moveSec: 0,
-    alertQueue: 5,
-  }));
-}
-
-/** 每站依人數產生人員，ID 依序 P01、P02…（全專案唯一）。 */
-export function makeStaff(stations: Station[], perStation: number[]): StaffMember[] {
-  const staff: StaffMember[] = [];
-  stations.forEach((s, i) => {
-    for (let k = 0; k < (perStation[i] ?? 1); k++) {
-      const n = staff.length + 1;
-      staff.push({ id: `P${String(n).padStart(2, "0")}`, name: `員工${n}`, homeStationId: s.id, supportStationIds: [] });
-    }
-  });
-  return staff;
-}
-
-function base(industry: IndustryKey, name: string, seeds: StationSeed[], extra: Partial<ProjectConfig>): ProjectConfig {
-  const stations = makeStations(seeds);
-  const staff = makeStaff(stations, stations.map(() => 1));
-  return {
-    name,
-    industry,
-    openTime: "09:00",
-    closeTime: "17:00",
-    totalStaff: staff.length,
-    avgTicket: 100,
-    materialRate: 40,
-    hourlyWage: 200,
-    fixedDailyCost: 500,
-    targetSec: 600,
-    seed: 20261130,
-    stations,
-    staff,
-    staffMode: "fixed",
-    demand: [],
-    slotMinutes: 60,
-    arrivalMode: "uniform",
-    burst: { time: "08:00", count: 15 },
-    timeVariation: "fixed",
-    endMode: "finishRemaining",
-    materialStationId: stations[Math.min(1, stations.length - 1)].id,
-    ...extra,
-  };
-}
-
-function hourly(open: number, counts: number[]) {
-  return counts.map((orders, i) => {
-    const h = (x: number) => `${String(x).padStart(2, "0")}:00`;
-    return { start: h(open + i), end: h(open + i + 1), orders };
-  });
-}
-
-export function preset(industry: IndustryKey): ProjectConfig {
-  switch (industry) {
-    case "breakfast":
-      return base(
-        "breakfast",
-        "早餐店五站示範",
-        [
-          ["接單與分單", "點餐、確認品項、分單", "ClipboardList", 15],
-          ["原物料準備", "取料、備料", "Package", 30],
-          ["餐點製作", "煎台、烤台製作餐點", "ChefHat", 90],
-          ["品管與包裝", "核對餐點、包裝", "ShieldCheck", 25],
-          ["結帳與出餐", "收款、交付餐點", "Receipt", 15],
-        ],
-        { openTime: "06:00", closeTime: "11:00", demand: hourly(6, [20, 60, 90, 40, 20]), targetSec: 600, materialStationId: "s2" },
-      );
-    case "restaurant":
-      return base(
-        "restaurant",
-        "餐飲店示範",
-        [
-          ["點餐", "帶位、點餐", "ClipboardList", 60],
-          ["備料", "取料、切配", "Package", 90],
-          ["烹調", "熱炒、燉煮", "ChefHat", 240],
-          ["出菜", "擺盤、送餐", "ShieldCheck", 45],
-          ["結帳", "收款", "Receipt", 40],
-        ],
-        { openTime: "11:00", closeTime: "14:00", demand: hourly(11, [25, 45, 20]), avgTicket: 280, materialRate: 35, targetSec: 1200, fixedDailyCost: 1500, materialStationId: "s2" },
-      );
-    case "drinks":
-      return base(
-        "drinks",
-        "飲料店示範",
-        [
-          ["點單", "點單、收款", "ClipboardList", 20],
-          ["調製", "加料、搖製", "CupSoda", 45],
-          ["封膜出杯", "封膜、裝袋、叫號", "ShoppingBag", 15],
-        ],
-        { openTime: "12:00", closeTime: "18:00", demand: hourly(12, [30, 40, 35, 45, 50, 40]), avgTicket: 65, materialRate: 30, targetSec: 300, fixedDailyCost: 800, materialStationId: "s2" },
-      );
-    case "retail":
-      return base(
-        "retail",
-        "零售業示範",
-        [
-          ["結帳掃碼", "掃描商品", "Scale", 40],
-          ["收款", "收款、發票", "Receipt", 25],
-          ["包裝", "裝袋、交付", "ShoppingBag", 20],
-        ],
-        { openTime: "10:00", closeTime: "16:00", demand: hourly(10, [20, 30, 40, 40, 35, 25]), avgTicket: 350, materialRate: 60, targetSec: 300, fixedDailyCost: 1200, materialStationId: "s1" },
-      );
-    case "ecommerce":
-      return base(
-        "ecommerce",
-        "電商出貨示範",
-        [
-          ["接單審核", "確認訂單", "ClipboardList", 30],
-          ["揀貨", "到貨架取貨", "Boxes", 120],
-          ["包裝", "裝箱、填充", "Package", 90],
-          ["貼單出貨", "列印託運單", "Truck", 30],
-        ],
-        { openTime: "09:00", closeTime: "15:00", demand: hourly(9, [40, 30, 25, 20, 25, 30]), avgTicket: 600, materialRate: 55, targetSec: 3600, fixedDailyCost: 2000, materialStationId: "s2" },
-      );
-    case "manufacturing":
-      return base(
-        "manufacturing",
-        "小型製造業示範",
-        [
-          ["領料", "領取原料", "Package", 120],
-          ["加工", "機台加工", "Wrench", 420],
-          ["組裝", "組裝零件", "Boxes", 300],
-          ["檢驗", "品質檢驗", "ShieldCheck", 180],
-          ["包裝入庫", "包裝、入庫", "Truck", 120],
-        ],
-        { openTime: "08:00", closeTime: "17:00", demand: hourly(8, [6, 6, 6, 6, 6, 6, 6, 6, 6]), avgTicket: 1500, materialRate: 45, targetSec: 7200, hourlyWage: 220, fixedDailyCost: 3000, materialStationId: "s1" },
-      );
-    default:
-      return base("custom", "自訂專案", [["第一站", "", "ClipboardList", 60], ["第二站", "", "Package", 60], ["第三站", "", "Receipt", 60]], { demand: hourly(9, [10, 10, 10, 10, 10, 10, 10, 10]) });
-  }
+function station(id: string, name: string, task: string, icon: string, std: number, min: number, max: number, channels = ALL): Station {
+  return { id, name, task, icon, stdSec: std, minSec: min, maxSec: max, channels: { ...channels }, alertQueue: 5 };
 }
 
 export function newStation(index: number): Station {
-  return { id: uid("st"), name: `第${index + 1}站`, task: "", icon: STATION_ICONS[index % STATION_ICONS.length], stdSec: 60, minSec: 60, maxSec: 60, equipment: 1, staffPerOrder: 1, queueCapacity: 0, moveSec: 0, alertQueue: 5 };
+  return station(uid("st"), `第${index + 1}站`, "", STATION_ICONS[index % STATION_ICONS.length], 30, 20, 45);
+}
+
+export function nextStaffId(staff: StaffMember[]) {
+  let n = staff.length + 1;
+  const used = new Set(staff.map((p) => p.id));
+  while (used.has(`P${String(n).padStart(2, "0")}`)) n++;
+  return `P${String(n).padStart(2, "0")}`;
+}
+
+function item(id: string, key: string, x: number, y: number, stationId: string | null, rot: 0 | 90 = 0, name?: string): LayoutItem {
+  const s = findSpec(key)!;
+  return { id, type: key, name: name ?? s.name, w: s.w, d: s.d, x, y, rot, stationId };
+}
+
+/** 早午餐店示範：8 公尺 × 6 公尺（廚房走道 120 公分），上方廚房、中間備料島、前方櫃檯與出餐檯、下方用餐區。 */
+export function preset(): ProjectConfig {
+  const stations = [
+    station("s1", "接單結帳", "點餐、結帳、外送平台接單", "ClipboardList", 40, 25, 70),
+    station("s2", "分單備料", "看單分配、備好食材", "Package", 25, 15, 40),
+    station("s3", "餐點製作", "煎台、爐台製作餐點", "ChefHat", 150, 110, 210),
+    station("s4", "包裝", "外帶、外送裝袋封口", "ShoppingBag", 35, 25, 50, { dineIn: false, takeout: true, delivery: true }),
+    station("s5", "出餐送餐", "出餐、核對、內用送到桌", "Utensils", 15, 10, 25),
+  ];
+  const layout: FloorLayout = {
+    widthCm: 800,
+    depthCm: 600,
+    aisleCm: 90,
+    items: [
+      item("i-fridge", "fridge2", 0, 0, null),
+      item("i-griddle", "griddle", 140, 0, "s3"),
+      item("i-stove", "stove", 250, 0, "s3"),
+      item("i-pack", "packing", 390, 0, "s4"),
+      item("i-sink", "sink", 740, 0, null, 90),
+      item("i-prep", "prep", 150, 195, "s2"),
+      item("i-counter", "counter", 60, 355, "s1"),
+      item("i-pass", "pass", 520, 355, "s5"),
+      item("i-t1", "table4", 60, 510, null, 0, "四人桌1"),
+      item("i-t2", "table4", 260, 510, null, 0, "四人桌2"),
+      item("i-t3", "table4", 460, 510, null, 0, "四人桌3"),
+      item("i-t4", "table2", 660, 512, null, 0, "兩人桌"),
+    ],
+  };
+  const staff: StaffMember[] = [
+    { id: "P01", name: "櫃檯", homeStationId: "s1", supportStationIds: [] },
+    { id: "P02", name: "備料", homeStationId: "s2", supportStationIds: [] },
+    { id: "P03", name: "廚師A", homeStationId: "s3", supportStationIds: [] },
+    { id: "P04", name: "廚師B", homeStationId: "s3", supportStationIds: [] },
+    { id: "P05", name: "包裝", homeStationId: "s4", supportStationIds: [] },
+    { id: "P06", name: "外場", homeStationId: "s5", supportStationIds: [] },
+  ];
+  return {
+    version: 2,
+    name: "早午餐店示範",
+    openTime: "07:00",
+    closeTime: "13:00",
+    targetSec: 600,
+    seed: 20261130,
+    layout,
+    stations,
+    staff,
+    staffMode: "fixed",
+    body: { ...ADULT_BODY },
+    demand: [
+      { start: "07:00", end: "08:00", orders: 20 },
+      { start: "08:00", end: "09:00", orders: 45 },
+      { start: "09:00", end: "10:00", orders: 35 },
+      { start: "10:00", end: "11:00", orders: 25 },
+      { start: "11:00", end: "12:00", orders: 55 },
+      { start: "12:00", end: "13:00", orders: 50 },
+    ],
+    slotMinutes: 60,
+    arrivalMode: "random",
+    burst: { time: "12:00", count: 15 },
+    channelMix: { dineIn: 40, takeout: 40, delivery: 20 },
+    timeVariation: "triangular",
+    endMode: "finishRemaining",
+  };
 }

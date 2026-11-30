@@ -1,6 +1,6 @@
 /**
  * 本機儲存（LocalStorage）：模擬專案、方案、每次模擬的摘要。
- * 第一版不需要登入；資料只存在這個瀏覽器。
+ * 不需要登入；資料只存在這個瀏覽器（每位使用者各自一份）。
  */
 import type { RunSummary } from "../engine/metrics";
 import { preset, uid } from "../engine/presets";
@@ -27,9 +27,9 @@ export interface StoreData {
   activeProjectId: string;
 }
 
-const KEY = "business-flow-lab:v1";
+const KEY = "business-flow-lab:v2";
 
-export function newProject(config: ProjectConfig = preset("breakfast")): Project {
+export function newProject(config: ProjectConfig = preset()): Project {
   const scenario: Scenario = { id: uid("sc"), label: "方案A", config };
   return { id: uid("pj"), name: config.name, updatedAt: new Date().toISOString(), scenarios: [scenario], activeScenarioId: scenario.id };
 }
@@ -39,7 +39,8 @@ export function loadStore(): StoreData {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const data = JSON.parse(raw) as StoreData;
-      if (Array.isArray(data.projects) && data.projects.length) return data;
+      // 只接受第 2 版（工作區＋人員走動）的資料
+      if (Array.isArray(data.projects) && data.projects.length && data.projects.every((p) => p.scenarios?.length && p.scenarios.every((s) => s.config?.version === 2))) return data;
     }
   } catch {
     /* 讀不到就用示範專案 */

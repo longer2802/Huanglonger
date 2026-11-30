@@ -1,35 +1,31 @@
 /**
- * 創業營運流程模擬器的資料結構。
- * 時間單位一律是「秒」，以營業開始時間為 0。
- * 第一版每張訂單是一個完整製作單位；OrderRecord 以「站別步驟」記錄，
- * 未來要擴充多產品、分單、平行製作與合流包裝時，可在 steps 加上路線與子單資訊。
+ * 餐飲營運流程模擬器的資料結構（第 2 版）。
+ * 時間單位是「秒」（以營業開始為 0），距離單位是「公分」。
+ * 流程：工作區（機具）→ 人員 → 參數 → 動態模擬 → 分析。
  */
-
 import type { FloorLayout } from "./layout";
 
-export type IndustryKey = "breakfast" | "restaurant" | "drinks" | "retail" | "ecommerce" | "manufacturing" | "custom";
+export type Channel = "dineIn" | "takeout" | "delivery";
+export const CHANNELS: Channel[] = ["dineIn", "takeout", "delivery"];
+export const CHANNEL_LABELS: Record<Channel, string> = { dineIn: "內用", takeout: "外帶", delivery: "外送" };
+
 export type ArrivalMode = "uniform" | "random" | "burst";
 export type StaffMode = "fixed" | "flex";
 export type EndMode = "stopAtClose" | "finishRemaining";
 export type TimeVariation = "fixed" | "triangular";
 
+/** 流程工作站（一個步驟）。同時處理量＝工作區裡屬於這站的機具台數。 */
 export interface Station {
   id: string;
   name: string;
   task: string;
   icon: string;
-  /** 標準作業秒數（每張訂單在這站的處理時間） */
+  /** 每張單的標準作業秒數 */
   stdSec: number;
   minSec: number;
   maxSec: number;
-  /** 設備可同時處理數量（獨立作業設備數） */
-  equipment: number;
-  /** 每筆訂單所需人員數量 */
-  staffPerOrder: number;
-  /** 等候區容量，0 代表不限 */
-  queueCapacity: number;
-  /** 移動至下一站所需秒數 */
-  moveSec: number;
+  /** 哪些通路的訂單會經過這站（例如包裝站只有外帶、外送） */
+  channels: Record<Channel, boolean>;
   /** 積單警戒數量 */
   alertQueue: number;
 }
@@ -38,118 +34,125 @@ export interface StaffMember {
   /** 唯一 ID，例如 P01 */
   id: string;
   name: string;
-  /** 固定工作站；null 代表機動人員（沒有固定站） */
+  /** 固定工作站；null 代表機動人員 */
   homeStationId: string | null;
   /** 機動支援模式下，可以支援的其他工作站 */
   supportStationIds: string[];
 }
 
+/** 人員體型與行走：預設為一般成年人。 */
+export interface BodySpec {
+  /** 肩寬（公分），兩人中心距離小於肩寬視為碰撞 */
+  shoulderCm: number;
+  /** 身體前後厚度（公分），用來決定站位離機具多遠 */
+  depthCm: number;
+  /** 端餐行走速度（公分／秒） */
+  walkCmPerSec: number;
+}
+
 export interface DemandSlot {
-  start: string; // "06:00"
-  end: string; // "07:00"
+  start: string; // "07:00"
+  end: string; // "08:00"
   orders: number;
 }
 
 export interface ProjectConfig {
+  version: 2;
   name: string;
-  industry: IndustryKey;
   openTime: string;
   closeTime: string;
-  totalStaff: number;
-  avgTicket: number;
-  /** 原物料成本率（%） */
-  materialRate: number;
-  hourlyWage: number;
-  fixedDailyCost: number;
-  /** 目標出單時間（秒） */
+  /** 目標出單時間（秒）：從接單到交給客人 */
   targetSec: number;
   seed: number;
+  layout: FloorLayout;
   stations: Station[];
   staff: StaffMember[];
   staffMode: StaffMode;
+  body: BodySpec;
   demand: DemandSlot[];
   slotMinutes: 30 | 60;
   arrivalMode: ArrivalMode;
   burst: { time: string; count: number };
+  /** 內用／外帶／外送比例（%），合計 100 */
+  channelMix: Record<Channel, number>;
   timeVariation: TimeVariation;
   endMode: EndMode;
-  /** 原物料成本在訂單進入這一站時認列 */
-  materialStationId: string;
-  /** 工作區平面配置（不影響模擬計算） */
-  layout?: FloorLayout;
 }
 
-export type OrderStatus = "pending" | "waiting" | "processing" | "blocked" | "moving" | "done";
+export interface Pt {
+  x: number;
+  y: number;
+}
 
 export interface StepRecord {
-  /** 抵達（進入等候區）時間 */
+  /** 訂單送到這站排隊的時間；沒經過這站為 Infinity */
   arrive: number;
-  /** 開始作業時間 */
+  /** 人員走到機具旁、開始作業的時間 */
   start: number;
-  /** 作業完成時間 */
   end: number;
-  /** 離開這站的時間（下一站等候區滿時，會晚於 end，中間是阻塞時間） */
-  depart: number;
-  /** 作業秒數（實際抽到的） */
   workSec: number;
-  /** 這站做這張單的人員 */
-  staffIds: string[];
-  /** 是否由機動支援人員處理 */
+  staffId: string;
+  itemId: string;
   support: boolean;
 }
 
 export interface OrderRecord {
   id: string;
   index: number;
-  amount: number;
+  channel: Channel;
   arrival: number;
+  /** 依序經過的工作站索引 */
+  route: number[];
   steps: StepRecord[];
-  /** 出單時間（最後一站完成），沒完成是 null */
+  /** 內用送到哪一桌（item id） */
+  tableId: string | null;
+  /** 交到客人手上（內用＝送到桌、外帶外送＝出餐完成） */
   finish: number | null;
 }
 
-export interface StaffInterval {
+/** 人員一段走路：端餐到下一站、送餐到桌、走去支援或回自己的崗位。 */
+export interface StaffMove {
+  staffId: string;
+  start: number;
+  end: number;
+  path: Pt[];
+  lengthCm: number;
+  purpose: "carry" | "serve" | "goto" | "return";
+  orderId: string | null;
+}
+
+export interface StaffWork {
   staffId: string;
   stationIndex: number;
+  itemId: string;
   orderId: string;
   start: number;
   end: number;
   support: boolean;
 }
 
-export type SimEventType =
-  | "arrival"
-  | "queue"
-  | "start"
-  | "staff-acquire"
-  | "equipment-acquire"
-  | "complete-step"
-  | "staff-release"
-  | "equipment-release"
-  | "block"
-  | "unblock"
-  | "move"
-  | "order-complete"
-  | "close"
-  | "end";
-
-export interface SimEvent {
+export interface Collision {
   t: number;
-  type: SimEventType;
-  orderId?: string;
-  station?: number;
-  staffIds?: string[];
+  /** 持續秒數 */
+  durationSec: number;
+  at: Pt;
+  staffIds: [string, string];
+  /** 最近距離（公分） */
+  minDistCm: number;
+  kind: "collision" | "nearMiss";
 }
 
 export interface SimResult {
   config: ProjectConfig;
-  /** 營業時間長度（秒） */
   closeSec: number;
-  /** 模擬實際結束時間（秒）。打烊即停止＝closeSec；完成剩餘訂單＝最後出單時間 */
   endSec: number;
   orders: OrderRecord[];
-  staffIntervals: StaffInterval[];
-  events: SimEvent[];
-  /** 無法清空訂單時的原因 */
+  works: StaffWork[];
+  moves: StaffMove[];
+  /** 每位人員的崗位位置（閒置時站的地方） */
+  homes: Record<string, Pt>;
+  /** 每台機具的作業站位 */
+  spots: Record<string, Pt>;
+  collisions: Collision[];
   anomaly: string | null;
 }

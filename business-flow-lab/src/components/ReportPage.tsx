@@ -1,21 +1,24 @@
 /**
- * 03 全天營運分析報表：結果、診斷（含數據證據）、方案比較、CSV 匯出、列印。
+ * 步驟 5｜營運分析：流程順暢度、最大接單量、瓶頸、碰撞熱點，以及方案比較。
  */
-import { AlertTriangle, CheckCircle2, Copy, Download, Info, Lightbulb, Printer, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Gauge, Info, Lightbulb, XCircle } from "lucide-react";
+import type { CapacityResult } from "../engine/capacity";
+import { peakHourlyDemand } from "../engine/capacity";
 import type { Finding } from "../engine/diagnose";
-import type { Finance, Report, RunSummary, SeriesPoint } from "../engine/metrics";
-import type { SimResult } from "../engine/types";
-import { csvEscape, downloadText, type Project } from "../lib/store";
-import { duration, int, money, pct, simClock } from "../lib/time";
-import Charts from "./Charts";
-import { Section, Stat } from "./ui";
+import { slotStats, type Report, type RunSummary, type SeriesPoint } from "../engine/metrics";
+import { CHANNEL_LABELS, type SimResult } from "../engine/types";
+import type { Project } from "../lib/store";
+import { duration, simClock } from "../lib/time";
+import { CumulativeChart, QueueChart, SlotChart, StaffTimeline, UtilChart } from "./Charts";
+import FloorPlan from "./FloorPlan";
+import { Section, Stat, stationColor } from "./ui";
 
 interface Props {
   result: SimResult;
   report: Report;
+  capacity: CapacityResult | null;
   findings: Finding[];
   series: SeriesPoint[];
-  financeSeries: (Finance & { t: number })[];
   project: Project;
   activeScenarioId: string;
   onDuplicate: () => void;
@@ -29,108 +32,113 @@ const LEVEL = {
   good: { icon: CheckCircle2, cls: "border-forest-200 bg-forest-50 text-forest-800", label: "良好" },
 } as const;
 
-export default function ReportPage({ result, report: r, findings, series, financeSeries, project, activeScenarioId, onDuplicate, onSelectScenario }: Props) {
+const GRADE_COLOR: Record<string, string> = { 順暢: "#2F6B4F", 尚可: "#CA8A04", 卡頓: "#EA580C", 嚴重卡頓: "#DC2626" };
+
+export default function ReportPage({ result, report: r, capacity, findings, series, project, activeScenarioId, onDuplicate, onSelectScenario }: Props) {
   const c = result.config;
-  const f = r.finance;
-  const fileBase = `business-flow-${new Date().toISOString().slice(0, 10)}`;
-
-  const exportOrders = () => {
-    const head = ["訂單編號", "金額", "進單時間", "完成時間", "出單時間(秒)", ...c.stations.flatMap((s, j) => [`${j + 1}.${s.name} 開始`, `${j + 1}.${s.name} 等待(秒)`, `${j + 1}.${s.name} 作業(秒)`, `${j + 1}.${s.name} 人員`])];
-    const rows = result.orders.map((o) => [
-      o.id,
-      o.amount,
-      simClock(c.openTime, o.arrival, true),
-      o.finish !== null ? simClock(c.openTime, o.finish, true) : "未完成",
-      o.finish !== null ? Math.round(o.finish - o.arrival) : "",
-      ...o.steps.flatMap((s) => (Number.isFinite(s.start) ? [simClock(c.openTime, s.start, true), Math.round(s.start - s.arrive), Math.round(s.workSec), s.staffIds.join(" ")] : ["", "", "", ""])),
-    ]);
-    downloadText(`${fileBase}-orders.csv`, "﻿" + [head, ...rows].map((row) => row.map(csvEscape).join(",")).join("\n"), "text/csv");
-  };
-
-  const exportReport = () => {
-    const lines: unknown[][] = [
-      ["項目", "數值"],
-      ["專案", c.name],
-      ["營業時間", r.businessHours],
-      ["總訂單", r.totalOrders],
-      ["完成訂單", r.completed],
-      ["打烊時未完成", r.unfinishedAtClose],
-      ["打烊後延長(秒)", Math.round(r.overtimeSec)],
-      ["平均出單(秒)", Math.round(r.avgCycle)],
-      ["P50(秒)", Math.round(r.p50)],
-      ["P90(秒)", Math.round(r.p90)],
-      ["P95(秒)", Math.round(r.p95)],
-      ["目標內達成率", pct(r.onTargetRate, 1)],
-      ["最大積單", r.maxWip],
-      ["最忙工作站", r.busiestStation],
-      ["瓶頸工作站", r.bottleneckStation],
-      ["營業額", Math.round(f.revenue)],
-      ["原物料成本", Math.round(f.material)],
-      ["人事成本", Math.round(f.labor)],
-      ["固定成本", Math.round(f.fixed)],
-      ["營運利益", Math.round(f.profit)],
-      [],
-      ["工作站", "完成", "平均等待(秒)", "最大排隊", "利用率", "理論產能/時", "實際產能/時", "阻塞(秒)"],
-      ...r.stations.map((s) => [`${s.index + 1}.${s.name}`, s.processed, Math.round(s.avgWait || 0), s.maxQueue, pct(s.utilization, 1), Math.floor(s.theoreticalPerHour), s.actualPerHour.toFixed(1), Math.round(s.blockedSec)]),
-      [],
-      ["人員", "崗位", "忙碌(秒)", "閒置(秒)", "支援(秒)", "利用率"],
-      ...r.staff.map((s) => [`${s.id} ${s.name}`, s.home, Math.round(s.busySec), Math.round(s.idleSec), Math.round(s.supportSec), pct(s.utilization, 1)]),
-      [],
-      ["診斷", "證據", "建議"],
-      ...findings.map((x) => [x.title, x.evidence.join("；"), x.suggestions.join("；")]),
-    ];
-    downloadText(`${fileBase}-report.csv`, "﻿" + lines.map((row) => row.map(csvEscape).join(",")).join("\n"), "text/csv");
-  };
+  const sm = r.smoothness;
+  const peak = peakHourlyDemand(c);
+  const enough = capacity ? capacity.perHour >= peak : null;
 
   return (
     <div className="space-y-4">
-      <div className="no-print flex flex-wrap gap-2">
-        <button className="btn btn-primary" onClick={onDuplicate}>
-          <Copy size={16} /> 複製目前方案並調整參數
-        </button>
-        <button className="btn btn-ghost" onClick={exportReport}>
-          <Download size={16} /> 匯出報表 CSV
-        </button>
-        <button className="btn btn-ghost" onClick={exportOrders}>
-          <Download size={16} /> 匯出訂單明細 CSV
-        </button>
-        <button className="btn btn-ghost" onClick={() => window.print()}>
-          <Printer size={16} /> 列印／存成 PDF
-        </button>
-      </div>
-
       {r.anomaly ? <div className="card border-red-300 bg-red-50 text-sm text-red-700">⚠ {r.anomaly}</div> : null}
 
-      <Section title={`全天營運結果｜${c.name}`}>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          <Stat label="營業時間" value={<span className="text-base">{r.businessHours}</span>} />
-          <Stat label="總訂單" value={`${int(r.totalOrders)} 單`} />
-          <Stat label="完成訂單" value={`${int(r.completed)} 單`} tone="good" />
-          <Stat label="打烊時未完成" value={`${int(r.unfinishedAtClose)} 單`} tone={r.unfinishedAtClose ? "bad" : "good"} />
-          <Stat label="打烊後延長" value={r.overtimeSec > 0 ? duration(r.overtimeSec) : "無"} tone={r.overtimeSec > 0 ? "warn" : "good"} />
-          <Stat label="最大積單" value={`${r.maxWip} 單`} sub={r.maxWip ? `於 ${simClock(c.openTime, r.maxWipAt)}` : undefined} />
-          <Stat label="平均出單時間" value={duration(r.avgCycle)} tone={r.avgCycle > c.targetSec ? "bad" : "good"} sub={`目標 ${duration(c.targetSec)}`} />
-          <Stat label="P50／P90" value={<span className="text-base">{duration(r.p50)}／{duration(r.p90)}</span>} />
-          <Stat label="P95" value={duration(r.p95)} />
-          <Stat label="最短／最長" value={<span className="text-base">{duration(r.minCycle)}／{duration(r.maxCycle)}</span>} />
-          <Stat label="目標內出單" value={pct(r.onTargetRate)} tone={r.onTargetRate >= 0.9 ? "good" : "warn"} />
-          <Stat label="人員平均利用率" value={pct(r.staffUtilization)} />
-          <Stat label="最忙工作站" value={<span className="text-base">{r.busiestStation}</span>} />
-          <Stat label="瓶頸工作站" value={<span className="text-base">{r.bottleneckStation}</span>} tone="bad" sub="理論產能最低" />
-          <Stat label="營業額" value={money(f.revenue)} tone="good" />
-          <Stat label="原物料成本" value={money(f.material)} />
-          <Stat label="人事成本" value={money(f.labor)} />
-          <Stat label="固定成本" value={money(f.fixed)} />
-          <Stat label="營運利益" value={money(f.profit)} tone={f.profit >= 0 ? "good" : "bad"} sub={`利益率 ${pct(r.profitRate, 1)}`} />
-          <Stat label="每單利益" value={Number.isFinite(f.profitPerOrder) ? money(f.profitPerOrder) : "—"} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Section title="流程順暢度" icon={<Gauge className="h-5 w-5" />}>
+          <div className="flex items-center gap-4">
+            <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-full border-[6px]" style={{ borderColor: GRADE_COLOR[sm.grade] }}>
+              <span className="num text-3xl font-extrabold" aria-label="順暢度分數" style={{ color: GRADE_COLOR[sm.grade] }}>
+                {sm.score}
+              </span>
+              <span className="text-xs font-bold" style={{ color: GRADE_COLOR[sm.grade] }}>
+                {sm.grade}
+              </span>
+            </div>
+            <ul className="min-w-0 flex-1 space-y-1.5">
+              {sm.parts.map((p) => (
+                <li key={p.label}>
+                  <div className="flex justify-between text-xs">
+                    <span className="font-semibold">
+                      {p.label}
+                      <span className="ml-1 font-normal text-slate-400">({p.weight}%)</span>
+                    </span>
+                    <span className="num">{Math.round(p.value * 100)}%</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-cream-200">
+                    <div className="h-1.5 rounded-full bg-forest-600" style={{ width: `${Math.round(p.value * 100)}%` }} />
+                  </div>
+                  <div className="truncate text-[11px] text-slate-500">{p.note}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <p className="mt-2 text-[11px] text-slate-400">85 分以上順暢、70 分以上尚可、50 分以上卡頓，50 分以下嚴重卡頓。</p>
+        </Section>
+
+        <Section title="最大接單量">
+          {capacity ? (
+            <>
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <div className="num text-4xl font-extrabold text-forest-800">{capacity.perHour}</div>
+                  <div className="text-xs text-slate-500">單／小時（90% 在 {duration(c.targetSec)} 內出餐）</div>
+                </div>
+                <div className={`chip ${enough ? "bg-forest-50 text-forest-700" : "bg-red-50 text-red-700"}`}>
+                  {enough ? "可以應付" : "應付不了"}尖峰每小時 {Math.round(peak)} 單
+                </div>
+              </div>
+              <ul className="mt-3 space-y-1 text-xs text-slate-600">
+                <li>只看作業時間的理論上限：每小時 {capacity.theoretical.toFixed(0)} 單，卡在「{c.stations[capacity.limitingStation].name}」。實際比理論少，差的是走路、交接與等待。</li>
+                <li>
+                  測試方式：同一個工作區與人員，連續 {Math.round(capacity.windowSec / 60)} 分鐘固定速度進單，實際跑了 {capacity.trials.length} 次模擬（
+                  {capacity.trials.map((tr) => `${tr.perHour}單${tr.ok ? "✓" : "✕"}`).join("、")}）。
+                </li>
+              </ul>
+            </>
+          ) : (
+            <p className="text-sm text-slate-500">計算中…</p>
+          )}
+        </Section>
+      </div>
+
+      <Section title={`全天結果｜${c.name}`}>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+          <Stat label="總訂單" value={`${r.totalOrders} 單`} />
+          <Stat label="準時出餐" value={`${Math.round(r.onTargetRate * 100)}%`} tone={r.onTargetRate >= 0.9 ? "good" : "warn"} sub={`目標 ${duration(c.targetSec)}`} />
+          <Stat label="平均出餐" value={duration(r.avgCycle)} tone={r.avgCycle > c.targetSec ? "bad" : "good"} />
+          <Stat label="90% 在…內" value={duration(r.p90)} />
+          <Stat label="最多同時未出" value={`${r.maxWip} 單`} sub={r.maxWip ? `於 ${simClock(c.openTime, r.maxWipAt)}` : undefined} />
+          <Stat label="打烊後延長" value={r.overtimeSec > 0 ? duration(r.overtimeSec) : "無"} tone={r.overtimeSec > c.targetSec ? "bad" : "default"} />
+          <Stat label="碰撞／擦身" value={`${r.collisions}／${r.nearMisses}`} tone={r.collisions ? "bad" : "good"} />
+          <Stat label="全員走路" value={`${(r.walkM / 1000).toFixed(1)} 公里`} />
         </div>
-        <p className="mt-2 text-[11px] text-slate-400">
-          財務口徑：營業額只計已出單；原物料在訂單到達「{c.stations.find((s) => s.id === c.materialStationId)?.name ?? "—"}」時計入；人事成本＝{c.totalStaff} 人 × 全部營業時數（含打烊後延長）× 時薪 {money(c.hourlyWage)}；固定成本每天 {money(c.fixedDailyCost)}。
-        </p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[360px] text-xs">
+            <thead className="text-left text-slate-500">
+              <tr>
+                <th className="py-1">通路</th>
+                <th className="text-right">單量</th>
+                <th className="text-right">平均出餐</th>
+                <th className="text-right">90% 在…內</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.channels.map((ch) => (
+                <tr key={ch.channel} className="border-t border-cream-200">
+                  <td className="py-1 font-semibold">{CHANNEL_LABELS[ch.channel]}</td>
+                  <td className="num text-right">{ch.orders}</td>
+                  <td className="num text-right">{Number.isFinite(ch.avgCycle) ? duration(ch.avgCycle) : "—"}</td>
+                  <td className="num text-right">{Number.isFinite(ch.p90) ? duration(ch.p90) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </Section>
 
-      <Section title="營運診斷與改善建議" icon={<Lightbulb size={18} />}>
-        <p className="mb-3 text-xs text-slate-500">以下為依模擬數據套用固定規則產生的判斷（不使用 AI），每一條都附上數據證據。</p>
+      <Section title="診斷與改善建議" icon={<Lightbulb className="h-5 w-5" />}>
+        <p className="mb-3 text-xs text-slate-500">依模擬數據套用固定規則（不使用 AI），每一條都附數據。改好後按「複製目前方案並調整」再跑一次比較。</p>
         <div className="space-y-3">
           {findings.map((x, i) => {
             const L = LEVEL[x.level];
@@ -155,87 +163,116 @@ export default function ReportPage({ result, report: r, findings, series, financ
             );
           })}
         </div>
+        <button className="btn-primary mt-3" onClick={onDuplicate}>
+          <Copy size={16} /> 複製目前方案並調整
+        </button>
       </Section>
 
-      <Section title="工作站與人員明細">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-xs">
-            <thead className="text-left text-slate-500">
-              <tr>
-                <th className="py-1">工作站</th>
-                <th className="text-right">完成</th>
-                <th className="text-right">平均等待</th>
-                <th className="text-right">最大排隊</th>
-                <th className="text-right">同時處理</th>
-                <th className="text-right">理論產能/時</th>
-                <th className="text-right">實際/時</th>
-                <th className="text-right">阻塞</th>
-                <th className="text-right">利用率</th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.stations.map((s) => (
-                <tr key={s.index} className="border-t border-cream-200">
-                  <td className="py-1 font-semibold">{s.index + 1}. {s.name}</td>
-                  <td className="num text-right">{s.processed}</td>
-                  <td className="num text-right">{Number.isFinite(s.avgWait) ? duration(s.avgWait) : "—"}</td>
-                  <td className="num text-right">{s.maxQueue}</td>
-                  <td className="num text-right">{s.servers}</td>
-                  <td className="num text-right">{Math.floor(s.theoreticalPerHour)}</td>
-                  <td className="num text-right">{s.actualPerHour.toFixed(1)}</td>
-                  <td className="num text-right">{s.blockedSec ? duration(s.blockedSec) : "—"}</td>
-                  <td className={`num text-right ${s.utilization >= 0.85 ? "font-bold text-red-600" : ""}`}>{pct(s.utilization)}</td>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Section title={`碰撞與擦身地點（${r.collisions + r.nearMisses} 次）`}>
+          <div className="overflow-hidden rounded-xl border border-cream-200 bg-cream-50">
+            <FloorPlan layout={c.layout} stations={c.stations} dim label="碰撞熱點圖" maxHeight="50vh">
+              {({ fs }) =>
+                result.collisions.map((x, k) => (
+                  <circle key={k} cx={x.at.x} cy={x.at.y} r={x.kind === "collision" ? fs * 0.7 : fs * 0.45} fill={x.kind === "collision" ? "#DC2626" : "#F59E0B"} opacity={x.kind === "collision" ? 0.7 : 0.35} />
+                ))
+              }
+            </FloorPlan>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">紅點＝碰撞（側身也會撞到），橘點＝擦身（要側身讓路）。點越密的地方，走道越需要加寬或調整機具位置。</p>
+        </Section>
+
+        <Section title="人員">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-xs">
+              <thead className="text-left text-slate-500">
+                <tr>
+                  <th className="py-1">人員</th>
+                  <th>崗位</th>
+                  <th className="text-right">作業</th>
+                  <th className="text-right">走路</th>
+                  <th className="text-right">距離</th>
+                  <th className="text-right">忙碌</th>
+                  <th className="text-right">碰撞</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[480px] text-xs">
-            <thead className="text-left text-slate-500">
-              <tr>
-                <th className="py-1">人員</th>
-                <th>崗位</th>
-                <th className="text-right">忙碌</th>
-                <th className="text-right">閒置</th>
-                <th className="text-right">支援他站</th>
-                <th className="text-right">利用率</th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.staff.map((s) => (
-                <tr key={s.id} className="border-t border-cream-200">
-                  <td className="num py-1 font-semibold">{s.id} {s.name}</td>
-                  <td>{s.home}</td>
-                  <td className="num text-right">{duration(s.busySec)}</td>
-                  <td className="num text-right">{duration(s.idleSec)}</td>
-                  <td className="num text-right">{s.supportSec ? duration(s.supportSec) : "—"}</td>
-                  <td className="num text-right">{pct(s.utilization)}</td>
+              </thead>
+              <tbody>
+                {r.staff.map((s) => (
+                  <tr key={s.id} className="border-t border-cream-200">
+                    <td className="num py-1 font-semibold">
+                      {s.id} {s.name}
+                    </td>
+                    <td>{s.home}</td>
+                    <td className="num text-right">{duration(s.workSec)}</td>
+                    <td className="num text-right">{duration(s.walkSec)}</td>
+                    <td className="num text-right">{s.walkM.toFixed(0)} m</td>
+                    <td className={`num text-right ${s.utilization >= 0.85 ? "font-bold text-red-600" : ""}`}>{Math.round(s.utilization * 100)}%</td>
+                    <td className={`num text-right ${s.collisions ? "text-red-600" : ""}`}>{s.collisions}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <h3 className="mb-1 mt-4 text-sm font-bold text-forest-800">工作站</h3>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-xs">
+              <thead className="text-left text-slate-500">
+                <tr>
+                  <th className="py-1">工作站</th>
+                  <th className="text-right">機具</th>
+                  <th className="text-right">處理</th>
+                  <th className="text-right">平均等</th>
+                  <th className="text-right">最多排隊</th>
+                  <th className="text-right">使用率</th>
+                  <th className="text-right">上限/時</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Section>
+              </thead>
+              <tbody>
+                {r.stations.map((s) => (
+                  <tr key={s.index} className="border-t border-cream-200">
+                    <td className="py-1 font-semibold">
+                      <i className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: stationColor(s.index) }} />
+                      {s.index + 1}. {s.name}
+                      {s.index === r.bottleneck ? <span className="chip ml-1 bg-red-50 text-red-700">瓶頸</span> : null}
+                    </td>
+                    <td className="num text-right">{s.items}</td>
+                    <td className="num text-right">{s.processed}</td>
+                    <td className="num text-right">{Number.isFinite(s.avgWait) ? duration(s.avgWait) : "—"}</td>
+                    <td className="num text-right">{s.maxQueue}</td>
+                    <td className={`num text-right ${s.utilization >= 0.85 ? "font-bold text-red-600" : ""}`}>{Math.round(s.utilization * 100)}%</td>
+                    <td className="num text-right">{Number.isFinite(s.theoreticalPerHour) ? Math.floor(s.theoreticalPerHour) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      </div>
 
       <Compare project={project} activeScenarioId={activeScenarioId} onSelect={onSelectScenario} />
 
-      <Charts result={result} series={series} financeSeries={financeSeries} t={result.endSec} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SlotChart slots={slotStats(result)} targetSec={c.targetSec} />
+        <UtilChart stations={r.stations} />
+        <QueueChart result={result} series={series} t={result.endSec} />
+        <CumulativeChart result={result} series={series} t={result.endSec} />
+        <StaffTimeline result={result} t={result.endSec} />
+      </div>
     </div>
   );
 }
 
 const METRICS: { key: keyof RunSummary; label: string; fmt: (v: number) => string; better: "low" | "high" }[] = [
-  { key: "completed", label: "完成訂單", fmt: (v) => `${int(v)} 單`, better: "high" },
-  { key: "avgCycle", label: "平均出單時間", fmt: duration, better: "low" },
-  { key: "p90", label: "P90 出單時間", fmt: duration, better: "low" },
-  { key: "maxWip", label: "最大積單", fmt: (v) => `${v} 單`, better: "low" },
-  { key: "unfinishedAtClose", label: "打烊時未完成", fmt: (v) => `${v} 單`, better: "low" },
-  { key: "overtimeSec", label: "打烊後延長", fmt: (v) => (v > 0 ? duration(v) : "無"), better: "low" },
-  { key: "totalStaff", label: "總人數", fmt: (v) => `${v} 人`, better: "low" },
-  { key: "labor", label: "人事成本", fmt: money, better: "low" },
-  { key: "revenue", label: "營業額", fmt: money, better: "high" },
-  { key: "profit", label: "營運利益", fmt: money, better: "high" },
+  { key: "smoothness", label: "流程順暢度", fmt: (v) => `${v} 分`, better: "high" },
+  { key: "maxPerHour", label: "最大接單量", fmt: (v) => `${v} 單/時`, better: "high" },
+  { key: "onTargetRate", label: "準時出餐", fmt: (v) => `${Math.round(v * 100)}%`, better: "high" },
+  { key: "avgCycle", label: "平均出餐", fmt: duration, better: "low" },
+  { key: "p90", label: "90% 在…內", fmt: duration, better: "low" },
+  { key: "maxWip", label: "最多同時未出", fmt: (v) => `${v} 單`, better: "low" },
+  { key: "collisions", label: "碰撞", fmt: (v) => `${v} 次`, better: "low" },
+  { key: "nearMisses", label: "擦身", fmt: (v) => `${v} 次`, better: "low" },
+  { key: "walkM", label: "全員走路", fmt: (v) => `${(v / 1000).toFixed(1)} 公里`, better: "low" },
+  { key: "staffCount", label: "人數", fmt: (v) => `${v} 人`, better: "low" },
 ];
 
 function Compare({ project, activeScenarioId, onSelect }: { project: Project; activeScenarioId: string; onSelect: (id: string) => void }) {
@@ -243,9 +280,7 @@ function Compare({ project, activeScenarioId, onSelect }: { project: Project; ac
   if (ran.length < 2) {
     return (
       <Section title="方案比較">
-        <p className="text-sm text-slate-500">
-          目前只有 {ran.length} 個方案跑過模擬。按上方「複製目前方案並調整參數」，改人力、設備或流程後再跑一次，就能在這裡比較。同一專案的方案使用相同的隨機種子與進單序列，差異只來自你改的參數。
-        </p>
+        <p className="text-sm text-slate-500">按「複製目前方案並調整」，改工作區、人員或參數後再模擬一次，就能在這裡比較。同一個專案的方案用相同的訂單序列，差異只來自你改的地方。</p>
       </Section>
     );
   }
@@ -271,14 +306,14 @@ function Compare({ project, activeScenarioId, onSelect }: { project: Project; ac
               <tr key={m.key} className="border-t border-cream-200">
                 <td className="py-1 font-semibold">{m.label}</td>
                 {ran.map((s, i) => {
-                  const v = s.summary![m.key];
-                  const b = base.summary![m.key];
+                  const v = s.summary![m.key] as number | null;
+                  const b = base.summary![m.key] as number | null;
+                  if (v === null || v === undefined) return <td key={s.id} className="num text-right">—</td>;
                   let delta: string | null = null;
                   let good = false;
-                  if (i > 0 && v !== b) {
-                    const change = b !== 0 ? ((v - b) / Math.abs(b)) * 100 : null;
+                  if (i > 0 && b !== null && b !== undefined && v !== b) {
                     good = m.better === "low" ? v < b : v > b;
-                    delta = change === null ? (good ? "改善" : "變差") : `${change > 0 ? "+" : ""}${change.toFixed(1)}%`;
+                    delta = b !== 0 ? `${v > b ? "+" : ""}${(((v - b) / Math.abs(b)) * 100).toFixed(0)}%` : good ? "改善" : "變差";
                   }
                   return (
                     <td key={s.id} className="num text-right">
@@ -292,7 +327,7 @@ function Compare({ project, activeScenarioId, onSelect }: { project: Project; ac
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-slate-400">綠色＝比基準好，紅色＝比基準差。點方案名稱可切換目前檢視的方案。</p>
+      <p className="mt-2 text-[11px] text-slate-400">綠色＝比基準好，紅色＝比基準差。點方案名稱切換檢視。</p>
     </Section>
   );
 }

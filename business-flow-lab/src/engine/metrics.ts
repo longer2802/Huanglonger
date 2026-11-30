@@ -1,87 +1,149 @@
 /**
- * 從模擬紀錄算出「任一時間點」的狀態與數據。
- * 全部由訂單時間紀錄推導，拖時間軸、改播放速度都不會重新產生亂數。
+ * 從模擬紀錄算出任何時間點的狀態與全天統計。畫面只讀這些結果，不參與模擬運算。
  */
-import { clockToSec } from "../lib/time";
+import { positionAt } from "./collisions";
+import { rectOf, stationItems } from "./layout";
 import { eligibleStaff } from "./simulate";
-import type { ProjectConfig, SimResult } from "./types";
+import { CHANNELS, type Channel, type Collision, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork } from "./types";
 
-/** 這站同時能做幾筆：同時受設備數與人員數限制。 */
+export function percentile(sorted: number[], p: number) {
+  if (!sorted.length) return NaN;
+  const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[i];
+}
+
+/** 每站實際能同時作業的數量＝機具台數與可用人數的較小值。 */
 export function effectiveServers(config: ProjectConfig, j: number) {
-  const st = config.stations[j];
-  const el = eligibleStaff(config, j);
-  return Math.max(0, Math.min(st.equipment, Math.floor((el.home.length + el.support.length) / st.staffPerOrder)));
+  const items = stationItems(config.layout, config.stations[j].id).length;
+  const e = eligibleStaff(config, j);
+  return Math.min(items, e.home.length + e.support.length);
 }
 
-/** 理論每小時產能＝同時處理數 × 3600 ÷ 標準作業秒數。 */
-export function theoreticalCapacityPerHour(config: ProjectConfig, j: number) {
-  const st = config.stations[j];
-  return (effectiveServers(config, j) * 3600) / st.stdSec;
+/** 經過這一站的訂單比例（依通路比例）。 */
+export function stationShare(config: ProjectConfig, j: number) {
+  const s = config.stations[j];
+  const total = CHANNELS.reduce((n, c) => n + (config.channelMix[c] || 0), 0) || 1;
+  return CHANNELS.reduce((n, c) => n + (s.channels[c] ? config.channelMix[c] || 0 : 0), 0) / total;
 }
 
-export interface StationLive {
-  processing: { id: string; remaining: number; progress: number; staffIds: string[] }[];
-  waiting: string[];
-  blocked: string[];
-  doneCount: number;
+/** 只看作業時間的理論產能（每小時單量，已換算成「總單量」）。 */
+export function theoreticalPerHour(config: ProjectConfig, j: number) {
+  const st = config.stations[j];
+  const share = stationShare(config, j);
+  if (!share) return Infinity;
+  return (effectiveServers(config, j) * 3600) / st.stdSec / share;
+}
+
+// ---- 依人員整理的走路與作業紀錄（快取在結果物件上） ----
+interface StaffIndex {
+  moves: Map<string, StaffMove[]>;
+  works: Map<string, StaffWork[]>;
+}
+const indexCache = new WeakMap<SimResult, StaffIndex>();
+export function staffIndex(r: SimResult): StaffIndex {
+  let x = indexCache.get(r);
+  if (!x) {
+    const moves = new Map(r.config.staff.map((p) => [p.id, [] as StaffMove[]]));
+    const works = new Map(r.config.staff.map((p) => [p.id, [] as StaffWork[]]));
+    for (const m of r.moves) moves.get(m.staffId)?.push(m);
+    for (const w of r.works) works.get(w.staffId)?.push(w);
+    for (const l of moves.values()) l.sort((a, b) => a.start - b.start);
+    for (const l of works.values()) l.sort((a, b) => a.start - b.start);
+    x = { moves, works };
+    indexCache.set(r, x);
+  }
+  return x;
+}
+
+export type StaffStatus = "idle" | "working" | "walking" | "carrying";
+
+export interface LiveStaff {
+  id: string;
+  p: Pt;
+  status: StaffStatus;
+  stationIndex: number | null;
+  orderId: string | null;
 }
 
 export interface LiveState {
   t: number;
   arrived: number;
   completed: number;
-  processing: number;
-  waiting: number;
-  blocked: number;
-  moving: number;
   wip: number;
-  stations: StationLive[];
-  movingOrders: { id: string; from: number; frac: number }[];
-  busyStaff: Map<string, number>;
+  waiting: number;
+  processing: number;
+  carrying: number;
+  stations: { waiting: string[]; processing: { id: string; itemId: string; staffId: string; progress: number; remaining: number }[]; doneCount: number }[];
+  staff: LiveStaff[];
+  /** 正在發生的碰撞／擦身 */
+  collisions: Collision[];
+  /** 到目前為止的碰撞次數 */
+  collisionCount: number;
+  nearMissCount: number;
 }
 
-const clipOverlap = (a: number, b: number, lo: number, hi: number) => Math.max(0, Math.min(b, hi) - Math.max(a, lo));
-
-/** 時間 t 的完整狀態：每張單在哪一站、在做／在等／阻塞／移動中。 */
 export function stateAt(result: SimResult, tRaw: number): LiveState {
-  const t = Math.min(tRaw, result.endSec);
-  const S = result.config.stations.length;
-  const stations: StationLive[] = Array.from({ length: S }, () => ({ processing: [], waiting: [], blocked: [], doneCount: 0 }));
-  const movingOrders: LiveState["movingOrders"] = [];
+  const t = Math.min(Math.max(0, tRaw), result.endSec);
+  const c = result.config;
+  const S = c.stations.length;
+  const stations: LiveState["stations"] = c.stations.map(() => ({ waiting: [], processing: [], doneCount: 0 }));
   let arrived = 0;
   let completed = 0;
   for (const o of result.orders) {
     if (o.arrival > t) break;
     arrived++;
-    for (let j = 0; j < S; j++) if (o.steps[j].end <= t && o.steps[j].start <= t) stations[j].doneCount++;
-    if (o.finish !== null && o.finish <= t) {
-      completed++;
-      continue;
-    }
-    let j = 0;
-    for (let k = S - 1; k >= 0; k--) {
-      if (o.steps[k].arrive <= t) {
-        j = k;
-        break;
-      }
-    }
-    const s = o.steps[j];
-    if (t < s.start) stations[j].waiting.push(o.id);
-    else if (t < s.end) stations[j].processing.push({ id: o.id, remaining: s.end - t, progress: (t - s.start) / Math.max(1e-9, s.workSec), staffIds: s.staffIds });
-    else if (t < s.depart) stations[j].blocked.push(o.id);
-    else {
-      const next = o.steps[j + 1];
-      const arriveNext = next && Number.isFinite(next.arrive) ? next.arrive : s.depart + result.config.stations[j].moveSec;
-      const span = arriveNext - s.depart;
-      movingOrders.push({ id: o.id, from: j, frac: span > 0 ? Math.min(1, (t - s.depart) / span) : 1 });
+    if (o.finish !== null && o.finish <= t) completed++;
+    for (const j of o.route) {
+      const s = o.steps[j];
+      if (s.end <= t) stations[j].doneCount++;
+      else if (s.start <= t) stations[j].processing.push({ id: o.id, itemId: s.itemId, staffId: s.staffId, progress: s.workSec ? (t - s.start) / s.workSec : 1, remaining: s.end - t });
+      else if (s.arrive <= t) stations[j].waiting.push(o.id);
     }
   }
-  const busyStaff = new Map<string, number>();
-  for (const iv of result.staffIntervals) if (iv.start <= t && t < iv.end) busyStaff.set(iv.staffId, iv.stationIndex);
-  const processing = stations.reduce((n, s) => n + s.processing.length, 0);
-  const waiting = stations.reduce((n, s) => n + s.waiting.length, 0);
-  const blocked = stations.reduce((n, s) => n + s.blocked.length, 0);
-  return { t, arrived, completed, processing, waiting, blocked, moving: movingOrders.length, wip: arrived - completed, stations, movingOrders, busyStaff };
+  const idx = staffIndex(result);
+  let carrying = 0;
+  const staff: LiveStaff[] = c.staff.map((p) => {
+    const pos = positionAt(idx.moves.get(p.id)!, result.homes[p.id], t);
+    if (pos.moving) {
+      const carry = pos.moving.purpose === "carry" || pos.moving.purpose === "serve";
+      if (carry) carrying++;
+      return { id: p.id, p: pos.p, status: carry ? "carrying" : "walking", stationIndex: null, orderId: pos.moving.orderId };
+    }
+    const ws = idx.works.get(p.id)!;
+    let lo = 0;
+    let hi = ws.length - 1;
+    let k = -1;
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1;
+      if (ws[m].start <= t) {
+        k = m;
+        lo = m + 1;
+      } else hi = m - 1;
+    }
+    if (k >= 0 && t < ws[k].end) return { id: p.id, p: pos.p, status: "working", stationIndex: ws[k].stationIndex, orderId: ws[k].orderId };
+    return { id: p.id, p: pos.p, status: "idle", stationIndex: null, orderId: null };
+  });
+  let waiting = 0;
+  let processing = 0;
+  for (let j = 0; j < S; j++) {
+    waiting += stations[j].waiting.length;
+    processing += stations[j].processing.length;
+  }
+  const past = result.collisions.filter((x) => x.t <= t);
+  return {
+    t,
+    arrived,
+    completed,
+    wip: arrived - completed,
+    waiting,
+    processing,
+    carrying,
+    stations,
+    staff,
+    collisions: past.filter((x) => t < x.t + Math.max(1, x.durationSec)),
+    collisionCount: past.filter((x) => x.kind === "collision").length,
+    nearMissCount: past.filter((x) => x.kind === "nearMiss").length,
+  };
 }
 
 export interface SeriesPoint {
@@ -92,35 +154,17 @@ export interface SeriesPoint {
   queues: number[];
 }
 
-/** 每 step 秒取樣一次：累計接單、累計出單、未完成數、各站等待數。 */
 export function buildSeries(result: SimResult, step = 60): SeriesPoint[] {
-  const S = result.config.stations.length;
-  const points: SeriesPoint[] = [];
-  const arrivals = result.orders.map((o) => o.arrival);
-  const finishes = result.orders.filter((o) => o.finish !== null).map((o) => o.finish as number).sort((a, b) => a - b);
-  let ai = 0;
-  let fi = 0;
-  for (let t = 0; ; t = Math.min(t + step, result.endSec)) {
-    while (ai < arrivals.length && arrivals[ai] <= t) ai++;
-    while (fi < finishes.length && finishes[fi] <= t) fi++;
-    const queues = new Array(S).fill(0);
-    for (const o of result.orders) {
-      if (o.arrival > t) break;
-      for (let j = 0; j < S; j++) {
-        const s = o.steps[j];
-        if (s.arrive <= t && t < s.start) queues[j]++;
-      }
-    }
-    points.push({ t, arrived: ai, completed: fi, wip: ai - fi, queues });
-    if (t >= result.endSec) break;
+  const out: SeriesPoint[] = [];
+  for (let t = 0; t <= result.endSec + 1e-9; t += step) {
+    const s = stateAt(result, t);
+    out.push({ t, arrived: s.arrived, completed: s.completed, wip: s.wip, queues: s.stations.map((x) => x.waiting.length) });
   }
-  return points;
-}
-
-export function percentile(sorted: number[], p: number) {
-  if (!sorted.length) return NaN;
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[idx];
+  if (out[out.length - 1].t < result.endSec) {
+    const s = stateAt(result, result.endSec);
+    out.push({ t: result.endSec, arrived: s.arrived, completed: s.completed, wip: s.wip, queues: s.stations.map((x) => x.waiting.length) });
+  }
+  return out;
 }
 
 export interface SlotStat {
@@ -130,92 +174,76 @@ export interface SlotStat {
   arrivals: number;
   completions: number;
   avgCycle: number;
-  wipAtEnd: number;
 }
 
-/** 分時段統計（每 30 或 60 分鐘），只算到時間 t。 */
-export function slotStats(result: SimResult, tRaw: number): SlotStat[] {
-  const t = Math.min(tRaw, result.endSec);
-  const c = result.config;
-  const open = clockToSec(c.openTime);
-  const size = c.slotMinutes * 60;
+export function slotStats(result: SimResult): SlotStat[] {
+  const step = result.config.slotMinutes * 60;
   const out: SlotStat[] = [];
-  for (let s = 0; s < Math.max(result.endSec, result.closeSec); s += size) {
-    const e = s + size;
-    const hh = (x: number) => {
-      const v = open + x;
-      return `${String(Math.floor(v / 3600) % 24).padStart(2, "0")}:${String(Math.floor((v % 3600) / 60)).padStart(2, "0")}`;
-    };
-    const arrivals = result.orders.filter((o) => o.arrival >= s && o.arrival < e && o.arrival <= t).length;
-    const done = result.orders.filter((o) => o.finish !== null && o.finish >= s && o.finish < e && o.finish <= t);
-    const cycles = done.map((o) => (o.finish as number) - o.arrival);
-    const at = Math.min(e, t);
-    const wipAtEnd = result.orders.filter((o) => o.arrival <= at && (o.finish === null || o.finish > at)).length;
-    out.push({ label: `${hh(s)}～${hh(e)}`, start: s, end: e, arrivals, completions: done.length, avgCycle: cycles.length ? cycles.reduce((a, b) => a + b, 0) / cycles.length : NaN, wipAtEnd });
-    if (e > t && s > t) break;
+  const [h, m] = result.config.openTime.split(":").map(Number);
+  const open = h * 3600 + m * 60;
+  const fmt = (s: number) => `${String(Math.floor((open + s) / 3600) % 24).padStart(2, "0")}:${String(Math.floor(((open + s) % 3600) / 60)).padStart(2, "0")}`;
+  for (let s = 0; s < result.endSec; s += step) {
+    const e = s + step;
+    const done = result.orders.filter((o) => o.finish !== null && o.finish >= s && o.finish < e);
+    out.push({
+      label: `${fmt(s)}～${fmt(e)}`,
+      start: s,
+      end: e,
+      arrivals: result.orders.filter((o) => o.arrival >= s && o.arrival < e).length,
+      completions: done.length,
+      avgCycle: done.length ? done.reduce((n, o) => n + (o.finish! - o.arrival), 0) / done.length : NaN,
+    });
   }
-  return out.filter((x) => x.start <= t);
+  return out;
 }
 
 export interface StationStat {
   index: number;
   name: string;
+  items: number;
+  servers: number;
   processed: number;
   avgWait: number;
   maxQueue: number;
   maxQueueAt: number;
-  busySec: number;
   utilization: number;
-  blockedSec: number;
-  servers: number;
   theoreticalPerHour: number;
-  actualPerHour: number;
-  staffCount: number;
+  share: number;
 }
 
-export function stationStats(result: SimResult, tRaw: number, series?: SeriesPoint[]): StationStat[] {
-  const t = Math.min(tRaw, result.endSec);
+export function stationStats(result: SimResult, series: SeriesPoint[]): StationStat[] {
   const c = result.config;
-  const pts = (series ?? buildSeries(result)).filter((p) => p.t <= t);
-  return c.stations.map((st, j) => {
+  const T = Math.max(1, result.endSec);
+  return c.stations.map((s, j) => {
     let processed = 0;
-    let waitSum = 0;
-    let waitN = 0;
-    let busySec = 0;
-    let blockedSec = 0;
+    let wait = 0;
+    let busy = 0;
     for (const o of result.orders) {
-      if (o.arrival > t) break;
-      const s = o.steps[j];
-      if (s.start <= t) {
-        waitSum += s.start - s.arrive;
-        waitN++;
-        busySec += clipOverlap(s.start, s.end, 0, t);
-        if (s.end <= t) processed++;
-        if (j < c.stations.length - 1 && s.end <= t) blockedSec += clipOverlap(s.end, s.depart, 0, t);
-      }
+      const st = o.steps[j];
+      if (!Number.isFinite(st.start)) continue;
+      processed++;
+      wait += st.start - st.arrive;
+      busy += Math.min(st.end, T) - st.start;
     }
     let maxQueue = 0;
     let maxQueueAt = 0;
-    for (const p of pts) if (p.queues[j] > maxQueue) {
+    for (const p of series) if (p.queues[j] > maxQueue) {
       maxQueue = p.queues[j];
       maxQueueAt = p.t;
     }
-    const servers = effectiveServers(c, j);
-    const el = eligibleStaff(c, j);
+    const items = stationItems(c.layout, s.id).length;
     return {
       index: j,
-      name: st.name,
+      name: s.name,
+      items,
+      servers: effectiveServers(c, j),
       processed,
-      avgWait: waitN ? waitSum / waitN : NaN,
+      avgWait: processed ? wait / processed : NaN,
       maxQueue,
       maxQueueAt,
-      busySec,
-      utilization: servers && t > 0 ? busySec / (servers * t) : NaN,
-      blockedSec,
-      servers,
-      theoreticalPerHour: theoreticalCapacityPerHour(c, j),
-      actualPerHour: t > 0 ? processed / (t / 3600) : NaN,
-      staffCount: el.home.length,
+      utilization: items ? busy / (items * T) : 0,
+      theoreticalPerHour: theoreticalPerHour(c, j),
+      share: stationShare(c, j),
     };
   });
 }
@@ -224,166 +252,191 @@ export interface StaffStat {
   id: string;
   name: string;
   home: string;
-  busySec: number;
-  idleSec: number;
+  workSec: number;
+  walkSec: number;
+  walkM: number;
   supportSec: number;
   utilization: number;
+  collisions: number;
 }
 
-export function staffStats(result: SimResult, tRaw: number): StaffStat[] {
-  const t = Math.min(tRaw, result.endSec);
+export function staffStats(result: SimResult): StaffStat[] {
   const c = result.config;
+  const T = Math.max(1, result.endSec);
+  const idx = staffIndex(result);
   return c.staff.map((p) => {
-    let busy = 0;
-    let support = 0;
-    for (const iv of result.staffIntervals) {
-      if (iv.staffId !== p.id) continue;
-      const d = clipOverlap(iv.start, iv.end, 0, t);
-      busy += d;
-      if (iv.support) support += d;
-    }
-    const home = c.stations.find((s) => s.id === p.homeStationId)?.name ?? "機動";
-    return { id: p.id, name: p.name, home, busySec: busy, idleSec: Math.max(0, t - busy), supportSec: support, utilization: t > 0 ? busy / t : NaN };
+    const ws = idx.works.get(p.id)!;
+    const ms = idx.moves.get(p.id)!.filter((m) => m.start < T);
+    const workSec = ws.reduce((n, w) => n + Math.min(w.end, T) - w.start, 0);
+    const walkSec = ms.reduce((n, m) => n + Math.min(m.end, T) - m.start, 0);
+    return {
+      id: p.id,
+      name: p.name,
+      home: c.stations.find((s) => s.id === p.homeStationId)?.name ?? "機動",
+      workSec,
+      walkSec,
+      walkM: ms.reduce((n, m) => n + m.lengthCm, 0) / 100,
+      supportSec: ws.filter((w) => w.support).reduce((n, w) => n + w.end - w.start, 0),
+      utilization: (workSec + walkSec) / T,
+      collisions: result.collisions.filter((x) => x.kind === "collision" && x.staffIds.includes(p.id)).length,
+    };
   });
 }
 
-export interface Finance {
-  orderValue: number;
-  revenue: number;
-  material: number;
-  labor: number;
-  fixed: number;
-  profit: number;
-  profitPerOrder: number;
+export interface ChannelStat {
+  channel: Channel;
+  orders: number;
+  completed: number;
+  avgCycle: number;
+  p90: number;
 }
 
-/**
- * 簡化營運估算：
- * 營業額＝已完成訂單金額；原物料成本在訂單進入原料投入站時認列；
- * 人事成本＝總人數 × 排班計薪時間（營業開始到模擬結束，不只算忙碌時間）；
- * 固定成本依營業時間比例累計，打烊時認列全額。
- */
-export function financeAt(result: SimResult, tRaw: number): Finance {
-  const t = Math.min(tRaw, result.endSec);
-  const c = result.config;
-  const m = Math.max(0, c.stations.findIndex((s) => s.id === c.materialStationId));
-  let orderValue = 0;
-  let revenue = 0;
-  let material = 0;
-  let completed = 0;
-  for (const o of result.orders) {
-    if (o.arrival > t) break;
-    orderValue += o.amount;
-    if (o.finish !== null && o.finish <= t) {
-      revenue += o.amount;
-      completed++;
-    }
-    if (o.steps[m].arrive <= t) material += (o.amount * c.materialRate) / 100;
-  }
-  const labor = (c.totalStaff * t * c.hourlyWage) / 3600;
-  const fixed = c.fixedDailyCost * Math.min(1, t / result.closeSec);
-  const profit = revenue - material - labor - fixed;
-  return { orderValue, revenue, material, labor, fixed, profit, profitPerOrder: completed ? profit / completed : NaN };
+export function channelStats(result: SimResult): ChannelStat[] {
+  return CHANNELS.map((ch) => {
+    const os = result.orders.filter((o) => o.channel === ch);
+    const cyc = os.filter((o) => o.finish !== null).map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
+    return { channel: ch, orders: os.length, completed: cyc.length, avgCycle: cyc.length ? cyc.reduce((a, b) => a + b, 0) / cyc.length : NaN, p90: percentile(cyc, 90) };
+  });
+}
+
+export interface Smoothness {
+  score: number;
+  grade: "順暢" | "尚可" | "卡頓" | "嚴重卡頓";
+  parts: { label: string; weight: number; value: number; note: string }[];
 }
 
 export interface Report {
-  businessHours: string;
   totalOrders: number;
   completed: number;
   unfinishedAtClose: number;
-  unfinishedFinal: number;
   overtimeSec: number;
   avgCycle: number;
-  minCycle: number;
-  maxCycle: number;
   p50: number;
   p90: number;
   p95: number;
+  maxCycle: number;
   onTargetRate: number;
+  avgWait: number;
   maxWip: number;
   maxWipAt: number;
-  busiestStation: string;
-  bottleneckStation: string;
-  staffUtilization: number;
-  finance: Finance;
-  profitRate: number;
+  bottleneck: number;
   stations: StationStat[];
   staff: StaffStat[];
+  channels: ChannelStat[];
+  collisions: number;
+  nearMisses: number;
+  walkM: number;
+  smoothness: Smoothness;
   anomaly: string | null;
 }
 
-export function buildReport(result: SimResult, series?: SeriesPoint[]): Report {
+export function buildReport(result: SimResult, series = buildSeries(result)): Report {
   const c = result.config;
-  const pts = series ?? buildSeries(result);
-  const end = result.endSec;
-  const done = result.orders.filter((o) => o.finish !== null);
-  const cycles = done.map((o) => (o.finish as number) - o.arrival).sort((a, b) => a - b);
-  const stations = stationStats(result, end, pts);
-  const staff = staffStats(result, end);
+  const cycles = result.orders.filter((o) => o.finish !== null).map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
+  const total = result.orders.length;
+  const unfinishedAtClose = result.orders.filter((o) => o.finish === null || o.finish > result.closeSec).length;
   let maxWip = 0;
   let maxWipAt = 0;
-  for (const p of pts) if (p.wip > maxWip) {
+  for (const p of series) if (p.wip > maxWip) {
     maxWip = p.wip;
     maxWipAt = p.t;
   }
-  const busiest = [...stations].sort((a, b) => (b.utilization || 0) - (a.utilization || 0))[0];
-  const bottleneck = [...stations].sort((a, b) => a.theoreticalPerHour - b.theoreticalPerHour || (b.avgWait || 0) - (a.avgWait || 0))[0];
-  const finance = financeAt(result, end);
-  const totalBusy = staff.reduce((n, s) => n + s.busySec, 0);
+  const stations = stationStats(result, series);
+  const staff = staffStats(result);
+  const onTargetRate = total ? cycles.filter((x) => x <= c.targetSec).length / total : 1;
+  // 每張單在各站排隊等待的總時間
+  const waits = result.orders.filter((o) => o.finish !== null).map((o) => o.route.reduce((n, j) => n + (o.steps[j].start - o.steps[j].arrive), 0));
+  const avgWait = waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : 0;
+  const collisions = result.collisions.filter((x) => x.kind === "collision").length;
+  const nearMisses = result.collisions.length - collisions;
+  // 碰撞每百單 20 次扣滿 70%；擦身每百單 300 次扣滿 30%
+  const coll100 = total ? (collisions / total) * 100 : 0;
+  const near100 = total ? (nearMisses / total) * 100 : 0;
+  const flow = Math.max(0, 1 - Math.min(1, coll100 / 20) * 0.7 - Math.min(1, near100 / 300) * 0.3);
+  const parts = [
+    { label: "準時出單", weight: 50, value: onTargetRate, note: `${Math.round(onTargetRate * 100)}% 的訂單在目標時間內交到客人手上` },
+    { label: "排隊等候", weight: 20, value: Math.max(0, 1 - avgWait / c.targetSec), note: `每張單平均在各站排隊 ${Math.round(avgWait)} 秒` },
+    { label: "動線順暢", weight: 20, value: flow, note: `碰撞 ${collisions} 次、擦身 ${nearMisses} 次（每百單 ${coll100.toFixed(1)}／${near100.toFixed(0)} 次）` },
+    { label: "準時收店", weight: 10, value: Math.max(0, 1 - Math.max(0, result.endSec - result.closeSec) / c.targetSec), note: result.endSec > result.closeSec ? `打烊後還要 ${Math.round((result.endSec - result.closeSec) / 60)} 分鐘才做完` : "打烊時全部做完" },
+  ];
+  const score = Math.round(parts.reduce((n, p) => n + p.weight * p.value, 0));
+  const grade = score >= 85 ? "順暢" : score >= 70 ? "尚可" : score >= 50 ? "卡頓" : "嚴重卡頓";
+  let bottleneck = 0;
+  stations.forEach((s, j) => {
+    if (s.theoreticalPerHour < stations[bottleneck].theoreticalPerHour) bottleneck = j;
+  });
   return {
-    businessHours: `${c.openTime}～${c.closeTime}`,
-    totalOrders: result.orders.length,
-    completed: done.length,
-    unfinishedAtClose: result.orders.filter((o) => o.finish === null || o.finish > result.closeSec).length,
-    unfinishedFinal: result.orders.length - done.length,
-    overtimeSec: Math.max(0, end - result.closeSec),
+    totalOrders: total,
+    completed: cycles.length,
+    unfinishedAtClose,
+    overtimeSec: Math.max(0, result.endSec - result.closeSec),
     avgCycle: cycles.length ? cycles.reduce((a, b) => a + b, 0) / cycles.length : NaN,
-    minCycle: cycles.length ? cycles[0] : NaN,
-    maxCycle: cycles.length ? cycles[cycles.length - 1] : NaN,
     p50: percentile(cycles, 50),
     p90: percentile(cycles, 90),
     p95: percentile(cycles, 95),
-    onTargetRate: cycles.length ? cycles.filter((x) => x <= c.targetSec).length / cycles.length : NaN,
+    maxCycle: cycles.length ? cycles[cycles.length - 1] : NaN,
+    onTargetRate,
+    avgWait,
     maxWip,
     maxWipAt,
-    busiestStation: busiest ? `${busiest.index + 1}. ${busiest.name}` : "—",
-    bottleneckStation: bottleneck ? `${bottleneck.index + 1}. ${bottleneck.name}` : "—",
-    staffUtilization: c.totalStaff && end > 0 ? totalBusy / (c.totalStaff * end) : NaN,
-    finance,
-    profitRate: finance.revenue ? finance.profit / finance.revenue : NaN,
+    bottleneck,
     stations,
     staff,
+    channels: channelStats(result),
+    collisions,
+    nearMisses,
+    walkM: staff.reduce((n, s) => n + s.walkM, 0),
+    smoothness: { score, grade, parts },
     anomaly: result.anomaly,
   };
 }
 
-/** 方案比較用的摘要（可存進 LocalStorage）。 */
+/** 方案比較用的摘要。 */
 export interface RunSummary {
   completed: number;
   totalOrders: number;
   avgCycle: number;
   p90: number;
+  onTargetRate: number;
   maxWip: number;
-  unfinishedAtClose: number;
-  overtimeSec: number;
-  labor: number;
-  revenue: number;
-  profit: number;
-  totalStaff: number;
+  collisions: number;
+  nearMisses: number;
+  walkM: number;
+  staffCount: number;
+  smoothness: number;
+  maxPerHour: number | null;
 }
 
-export function summarize(report: Report, config: ProjectConfig): RunSummary {
+export function summarize(r: Report, config: ProjectConfig, maxPerHour: number | null): RunSummary {
   return {
-    completed: report.completed,
-    totalOrders: report.totalOrders,
-    avgCycle: report.avgCycle,
-    p90: report.p90,
-    maxWip: report.maxWip,
-    unfinishedAtClose: report.unfinishedAtClose,
-    overtimeSec: report.overtimeSec,
-    labor: report.finance.labor,
-    revenue: report.finance.revenue,
-    profit: report.finance.profit,
-    totalStaff: config.totalStaff,
+    completed: r.completed,
+    totalOrders: r.totalOrders,
+    avgCycle: r.avgCycle,
+    p90: r.p90,
+    onTargetRate: r.onTargetRate,
+    maxWip: r.maxWip,
+    collisions: r.collisions,
+    nearMisses: r.nearMisses,
+    walkM: r.walkM,
+    staffCount: config.staff.length,
+    smoothness: r.smoothness.score,
+    maxPerHour,
   };
+}
+
+/** 離某個位置最近的機具名稱（用來描述碰撞熱點）。 */
+export function nearestItemName(config: ProjectConfig, p: Pt) {
+  let best = "";
+  let bd = Infinity;
+  for (const it of config.layout.items) {
+    const r = rectOf(it);
+    const dx = Math.max(r.x1 - p.x, 0, p.x - r.x2);
+    const dy = Math.max(r.y1 - p.y, 0, p.y - r.y2);
+    const d = Math.hypot(dx, dy);
+    if (d < bd) {
+      bd = d;
+      best = it.name;
+    }
+  }
+  return best;
 }

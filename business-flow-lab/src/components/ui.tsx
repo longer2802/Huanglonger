@@ -1,9 +1,14 @@
-import { Boxes, ChefHat, Circle, ClipboardList, CupSoda, Package, Receipt, Scale, ShieldCheck, ShoppingBag, Store, Truck, Wrench } from "lucide-react";
+import { Bike, ChefHat, Circle, ClipboardList, Coffee, CupSoda, Flame, Package, Receipt, ShoppingBag, Utensils } from "lucide-react";
 import type { LucideProps } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 
 /** 工作站可選的圖示（和 presets.ts 的 STATION_ICONS 一致）。 */
-export const ICONS: Record<string, ComponentType<LucideProps>> = { ClipboardList, Package, ChefHat, ShieldCheck, Receipt, CupSoda, ShoppingBag, Truck, Wrench, Boxes, Scale, Store };
+export const ICONS: Record<string, ComponentType<LucideProps>> = { ClipboardList, Receipt, Package, ChefHat, Flame, ShoppingBag, CupSoda, Coffee, Utensils, Bike };
+export const ICON_LABELS: Record<string, string> = { ClipboardList: "點餐單", Receipt: "收銀", Package: "備料", ChefHat: "廚師帽", Flame: "爐火", ShoppingBag: "外帶袋", CupSoda: "飲料", Coffee: "咖啡", Utensils: "餐具", Bike: "外送" };
+
+/** 工作站顏色（平面圖、圖表共用）。 */
+export const STATION_COLORS = ["#2F6B4F", "#D97706", "#2563EB", "#9333EA", "#DC2626", "#0D9488", "#CA8A04", "#64748B", "#DB2777", "#0EA5E9"];
+export const stationColor = (j: number) => (j >= 0 ? STATION_COLORS[j % STATION_COLORS.length] : "#94A3B8");
 
 export function StationIcon({ name, ...props }: { name: string } & LucideProps) {
   const Icon = ICONS[name] ?? Circle;
@@ -12,7 +17,7 @@ export function StationIcon({ name, ...props }: { name: string } & LucideProps) 
 
 export function Section({ title, icon, children, right }: { title: string; icon?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="card">
+    <section className="card min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-bold text-forest-800">
           {icon}
