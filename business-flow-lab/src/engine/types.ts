@@ -5,6 +5,8 @@
  * 未來要擴充多產品、分單、平行製作與合流包裝時，可在 steps 加上路線與子單資訊。
  */
 
+import type { FloorLayout } from "./layout";
+
 export type IndustryKey = "breakfast" | "restaurant" | "drinks" | "retail" | "ecommerce" | "manufacturing" | "custom";
 export type ArrivalMode = "uniform" | "random" | "burst";
 export type StaffMode = "fixed" | "flex";
@@ -73,6 +75,8 @@ export interface ProjectConfig {
   endMode: EndMode;
   /** 原物料成本在訂單進入這一站時認列 */
   materialStationId: string;
+  /** 工作區平面配置（不影響模擬計算） */
+  layout?: FloorLayout;
 }
 
 export type OrderStatus = "pending" | "waiting" | "processing" | "blocked" | "moving" | "done";

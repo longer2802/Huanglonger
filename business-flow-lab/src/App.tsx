@@ -1,4 +1,4 @@
-import { BarChart3, FolderOpen, PlayCircle, Settings2, X } from "lucide-react";
+import { BarChart3, FolderOpen, LayoutGrid, PlayCircle, Settings2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { diagnose } from "./engine/diagnose";
 import { buildReport, buildSeries, financeAt, summarize } from "./engine/metrics";
@@ -7,18 +7,21 @@ import { simulate } from "./engine/simulate";
 import type { IndustryKey, ProjectConfig, SimResult } from "./engine/types";
 import { validateConfig } from "./engine/validate";
 import { downloadText, loadStore, newProject, nextLabel, saveStore, type Project, type StoreData } from "./lib/store";
+import LayoutPage from "./components/LayoutPage";
 import ReportPage from "./components/ReportPage";
 import SettingsPage from "./components/SettingsPage";
 import SimulationPage from "./components/SimulationPage";
 
-type Tab = 1 | 2 | 3;
+type Tab = 1 | 2 | 3 | 4;
 const TABS: { id: Tab; label: string; icon: typeof Settings2 }[] = [
   { id: 1, label: "數據參數設定", icon: Settings2 },
   { id: 2, label: "動態營運模擬", icon: PlayCircle },
   { id: 3, label: "全天營運分析", icon: BarChart3 },
+  { id: 4, label: "工作區規劃", icon: LayoutGrid },
 ];
 
-const same = (a: ProjectConfig, b: ProjectConfig) => JSON.stringify(a) === JSON.stringify(b);
+/** 比較會影響模擬結果的參數（平面配置不影響模擬，不算在內）。 */
+const same = (a: ProjectConfig, b: ProjectConfig) => JSON.stringify({ ...a, layout: undefined }) === JSON.stringify({ ...b, layout: undefined });
 
 export default function App() {
   const [store, setStore] = useState<StoreData>(() => loadStore());
@@ -123,7 +126,7 @@ export default function App() {
         </div>
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4" aria-label="頁面">
           {TABS.map(({ id, label, icon: Icon }) => {
-            const disabled = id !== 1 && !result;
+            const disabled = (id === 2 || id === 3) && !result;
             return (
               <button
                 key={id}
@@ -158,7 +161,7 @@ export default function App() {
           ))}
         </div>
 
-        {stale && tab !== 1 ? (
+        {stale && (tab === 2 || tab === 3) ? (
           <div className="no-print card border-amber-300 bg-amber-50 text-sm text-amber-800">
             參數已修改，下面是修改前的模擬結果。
             <button className="btn btn-primary ml-2 py-1" onClick={run}>
@@ -168,6 +171,7 @@ export default function App() {
         ) : null}
 
         {tab === 1 ? <SettingsPage config={config} onChange={setConfig} onRun={run} /> : null}
+        {tab === 4 ? <LayoutPage config={config} onChange={setConfig} /> : null}
         {tab === 2 && result ? (
           <SimulationPage
             key={`${scenario.id}-${result.endSec}-${result.orders.length}`}
