@@ -1,0 +1,11 @@
+/* 首頁可收合的區塊（資料備份）：預設收起，點標題展開 */
+.fold > summary {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 28px; cursor: pointer; list-style: none;
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after {
+  content: "▾"; color: var(--muted); font-size: 16px; transition: transform .2s;
+}
+.fold:not([open]) > summary::after { transform: rotate(-90deg); }
+.fold-body { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }

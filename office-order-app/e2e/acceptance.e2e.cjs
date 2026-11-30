@@ -65,6 +65,8 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); log('  ✓',
 
   log('4. JSON 備份與還原');
   await p.getByRole('button', { name: '回首頁' }).click();
+  assert(!(await p.getByRole('button', { name: '匯出 JSON 備份' }).isVisible()), '資料備份預設收起');
+  await p.getByText('💾 資料備份').click();
   const [bk] = await Promise.all([p.waitForEvent('download'), p.getByRole('button', { name: '匯出 JSON 備份' }).click()]);
   const bkPath = OUT + bk.suggestedFilename();
   await bk.saveAs(bkPath);
@@ -73,6 +75,7 @@ const assert = (c, m) => { if (!c) throw new Error('ASSERT: ' + m); log('  ✓',
   const p2 = await ctx2.newPage();
   await p2.goto(BASE, { waitUntil: 'networkidle' });
   assert(await p2.getByText('還沒有訂單').count() === 1, '新瀏覽器沒有資料');
+  await p2.getByText('💾 資料備份').click();
   const [chooser] = await Promise.all([p2.waitForEvent('filechooser'), p2.getByRole('button', { name: '匯入還原' }).click()]);
   await chooser.setFiles(bkPath);
   await p2.getByText(/已還原 1 張訂單/).waitFor();

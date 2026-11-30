@@ -7,6 +7,8 @@ import { downloadFile } from "../lib/exportDoc";
 import { useToast } from "./ui";
 import type { StepKey } from "./OrderEditor";
 
+import "../home.css";
+
 export default function Home({ onOpen }: { onOpen: (id: string, step?: StepKey) => void }) {
   const toast = useToast();
   const [orders, setOrders] = useState<Order[] | null>(null);
@@ -146,37 +148,42 @@ export default function Home({ onOpen }: { onOpen: (id: string, step?: StepKey) 
         </>
       ) : null}
 
-      <h2 className="section-title">資料備份</h2>
-      <div className="card stack">
-        <p className="hint">
-          所有菜單照片、名單、訂單和收款資料都只存在<strong>這台裝置的這個瀏覽器</strong>，不會上傳。清除網站資料、換手機或換瀏覽器前，請先匯出 JSON 備份；之後可以在這裡匯入還原。
-        </p>
-        <label className="check">
-          <input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} />
-          備份包含菜單照片（檔案會比較大）
-        </label>
-        <div className="row">
-          <button type="button" className="btn" onClick={doExport}>
-            匯出 JSON 備份
-          </button>
-          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
-            匯入還原
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void doImport(f);
-            }}
-          />
+      <details className="card fold" style={{ marginTop: 18 }}>
+        <summary>
+          <span className="bold">💾 資料備份</span>
+          <span className="tiny muted grow">匯出或匯入還原</span>
+        </summary>
+        <div className="stack fold-body">
+          <p className="hint">
+            所有菜單照片、名單、訂單和收款資料都只存在<strong>這台裝置的這個瀏覽器</strong>，不會上傳。清除網站資料、換手機或換瀏覽器前，請先匯出 JSON 備份；之後可以在這裡匯入還原。
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} />
+            備份包含菜單照片（檔案會比較大）
+          </label>
+          <div className="row">
+            <button type="button" className="btn" onClick={doExport}>
+              匯出 JSON 備份
+            </button>
+            <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+              匯入還原
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void doImport(f);
+              }}
+            />
+          </div>
         </div>
-      </div>
+      </details>
       <p className="tiny muted" style={{ textAlign: "center", marginTop: 20 }}>
-        免登入・免費・不連雲端｜菜單文字辨識在你的裝置上完成
+        免登入・免費・不連雲端｜資料和菜單圖片只存在你的裝置
       </p>
     </div>
   );
