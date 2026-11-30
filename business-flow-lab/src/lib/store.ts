@@ -1,0 +1,85 @@
+/**
+ * 本機儲存（LocalStorage）：模擬專案、方案、每次模擬的摘要。
+ * 第一版不需要登入；資料只存在這個瀏覽器。
+ */
+import type { RunSummary } from "../engine/metrics";
+import { preset, uid } from "../engine/presets";
+import type { ProjectConfig } from "../engine/types";
+
+export interface Scenario {
+  id: string;
+  label: string;
+  config: ProjectConfig;
+  summary?: RunSummary;
+  ranAt?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  updatedAt: string;
+  scenarios: Scenario[];
+  activeScenarioId: string;
+}
+
+export interface StoreData {
+  projects: Project[];
+  activeProjectId: string;
+}
+
+const KEY = "business-flow-lab:v1";
+
+export function newProject(config: ProjectConfig = preset("breakfast")): Project {
+  const scenario: Scenario = { id: uid("sc"), label: "方案A", config };
+  return { id: uid("pj"), name: config.name, updatedAt: new Date().toISOString(), scenarios: [scenario], activeScenarioId: scenario.id };
+}
+
+export function loadStore(): StoreData {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const data = JSON.parse(raw) as StoreData;
+      if (Array.isArray(data.projects) && data.projects.length) return data;
+    }
+  } catch {
+    /* 讀不到就用示範專案 */
+  }
+  const p = newProject();
+  return { projects: [p], activeProjectId: p.id };
+}
+
+export function saveStore(data: StoreData) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 下一個方案代號：方案A、方案B… */
+export function nextLabel(project: Project) {
+  const used = new Set(project.scenarios.map((s) => s.label));
+  for (let i = 0; i < 26; i++) {
+    const label = `方案${String.fromCharCode(65 + i)}`;
+    if (!used.has(label)) return label;
+  }
+  return `方案${project.scenarios.length + 1}`;
+}
+
+export function downloadText(filename: string, text: string, type = "text/plain") {
+  const blob = new Blob([text], { type: `${type};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+export function csvEscape(v: unknown) {
+  const s = v == null ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
