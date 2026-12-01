@@ -1,0 +1,115 @@
+/**
+ * 工作區規劃工具測試（Playwright，需先 npm run dev）：node tests/e2e-layout.cjs [網址] [截圖資料夾]
+ * 回復上一動、畫走道（手機用觸控、電腦用滑鼠）、輸入尺寸放走道、工作站排版與上移下移、暫時儲存、下載後再匯入平面圖。
+ */
+const { chromium, devices } = require("playwright");
+const fs = require("fs");
+const path = require("path");
+const URL = process.argv[2] || "http://localhost:5173/";
+const OUT = process.argv[3] || "screenshots";
+fs.mkdirSync(OUT, { recursive: true });
+const results = [];
+const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" : "FAIL"}  ${n}${d ? "  — " + d : ""}`); };
+
+/** 平面圖公分座標 → 螢幕座標 */
+const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']").evaluate((svg, [x, y]) => {
+  const pt = svg.createSVGPoint(); pt.x = x; pt.y = y;
+  const s = pt.matrixTransform(svg.getScreenCTM()); return { x: s.x, y: s.y };
+}, [x, y]);
+
+(async () => {
+  const b = await chromium.launch();
+  for (const [name, opts] of [["mobile", { ...devices["iPhone 13"] }], ["desktop", { viewport: { width: 1440, height: 1000 }, acceptDownloads: true }]]) {
+    const ctx = await b.newContext({ ...opts, acceptDownloads: true });
+    const p = await ctx.newPage();
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(String(e)));
+    await p.goto(URL);
+    await p.evaluate(() => localStorage.clear());
+    await p.reload();
+    const plan = p.locator("svg[aria-label^='工作區平面圖']");
+    await plan.waitFor();
+    const items = plan.locator("g[aria-label$='公分'][role=button]");
+    const undoBtn = p.getByRole("button", { name: "回復上一動" });
+    check(`${name}：一開始「回復上一動」不能按`, await undoBtn.isDisabled());
+
+    // 回復上一動：拖曳冰箱後回復
+    const fridge = plan.locator("g[aria-label^='雙門冰箱']");
+    const x0 = await fridge.locator("rect").getAttribute("x");
+    const a = await toScreen(p, 60, 37); const bpt = await toScreen(p, 60, 137);
+    await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(bpt.x + 60, bpt.y, { steps: 6 }); await p.mouse.up();
+    const x1 = await fridge.locator("rect").getAttribute("x");
+    await undoBtn.click();
+    const x2 = await fridge.locator("rect").getAttribute("x");
+    check(`${name}：拖曳後回復上一動`, x1 !== x0 && x2 === x0, `${x0} → ${x1} → ${x2}`);
+
+    // 畫走道：手機用手指（觸控事件），電腦用滑鼠
+    await p.getByRole("radio", { name: "畫走道" }).click();
+    const s1 = await toScreen(p, 330, 120); const s2 = await toScreen(p, 480, 330);
+    if (name === "mobile") {
+      const cdp = await ctx.newCDPSession(p);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: s1.x, y: s1.y }] });
+      for (let k = 1; k <= 8; k++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: s1.x + ((s2.x - s1.x) * k) / 8, y: s1.y + ((s2.y - s1.y) * k) / 8 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    } else {
+      await p.mouse.move(s1.x, s1.y); await p.mouse.down(); await p.mouse.move(s2.x, s2.y, { steps: 8 }); await p.mouse.up();
+    }
+    const aisle = plan.locator("g[aria-label^='走道1']");
+    check(`${name}：在圖上${name === "mobile" ? "用手指" : "用滑鼠"}畫出長方形走道`, (await aisle.count()) === 1, await aisle.getAttribute("aria-label").catch(() => "沒有"));
+    check(`${name}：畫完顯示走道寬長可修改`, await p.getByText("選取的走道").isVisible());
+    await p.screenshot({ path: `${OUT}/${name}-aisle-drawn.png`, fullPage: false });
+    await p.getByRole("radio", { name: "選取／移動" }).click();
+    // 輸入寬長放走道
+    await p.getByRole("spinbutton", { name: "寬（左右） cm", exact: true }).fill("100");
+    await p.getByRole("spinbutton", { name: "長（前後） cm", exact: true }).fill("250");
+    await p.getByRole("button", { name: "放入走道" }).click();
+    check(`${name}：輸入寬長放入走道`, (await plan.locator("g[aria-label^='走道2 100×250']").count()) === 1);
+    await p.getByRole("button", { name: "完成" }).click();
+    check(`${name}：配置檢查顯示 2 條走道`, await p.getByText("2 條").isVisible());
+
+    // 工作站列：名稱與圖示同一列、新增／上移／下移
+    const nameBox = await p.getByLabel("第 1 站名稱").boundingBox();
+    const iconBox = await p.getByLabel("第 1 站圖示").boundingBox();
+    check(`${name}：工作站名稱和圖示在同一列`, Math.abs(nameBox.y - iconBox.y) < 4, `y ${Math.round(nameBox.y)} / ${Math.round(iconBox.y)}`);
+    check(`${name}：按鈕寫「新增」「上移」「下移」`, (await p.getByRole("button", { name: "新增", exact: true }).count()) === 5 && (await p.getByRole("button", { name: "上移" }).count()) === 5 && (await p.getByRole("button", { name: "下移" }).count()) === 5);
+    await p.getByRole("button", { name: "下移" }).first().click();
+    check(`${name}：下移後第 1、2 站交換`, (await p.getByLabel("第 1 站名稱").inputValue()) === "分單備料");
+    await undoBtn.click();
+    check(`${name}：回復上一動也能還原工作站順序`, (await p.getByLabel("第 1 站名稱").inputValue()) === "接單結帳");
+    const sw = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    check(`${name}：沒有水平捲動`, sw <= 1, `${sw}px`);
+
+    // 暫時儲存 → 重新整理仍在
+    await p.getByRole("button", { name: "暫時儲存" }).click();
+    check(`${name}：暫時儲存提示`, await p.getByText(/已暫時儲存在這台裝置/).isVisible());
+    await p.reload();
+    await plan.waitFor();
+    check(`${name}：重新打開後接著原本的平面圖（含走道）`, (await plan.locator("g[aria-label^='走道']").count()) === 2 && (await p.getByText(/上次暫時儲存/).isVisible()));
+    await p.screenshot({ path: `${OUT}/${name}-layout-tools.png`, fullPage: name === "mobile" });
+
+    // 下載平面圖 → 清空 → 匯入
+    const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "下載平面圖" }).click()]);
+    const file = path.join(OUT, `${name}-${dl.suggestedFilename()}`);
+    await dl.saveAs(file);
+    const svgText = fs.readFileSync(file, "utf8");
+    check(`${name}：下載的平面圖是 SVG 且內含工作區資料`, svgText.startsWith("<?xml") && svgText.includes("business-flow-lab-plan"), dl.suggestedFilename());
+    await p.getByRole("button", { name: "清空場地" }).click();
+    await p.getByRole("button", { name: "確定" }).click();
+    check(`${name}：清空後沒有機具`, (await items.count()) === 0);
+    await p.getByLabel("選擇平面圖檔").setInputFiles(file);
+    await p.getByText(/要匯入「/).waitFor();
+    await p.getByRole("button", { name: /^匯入平面圖/ }).last().click();
+    check(`${name}：匯入後機具、走道都回來`, (await items.count()) === 14 && (await plan.locator("g[aria-label^='走道']").count()) === 2, `${await items.count()} 件`);
+    // 匯入不是本 App 的檔案
+    fs.writeFileSync(path.join(OUT, "bad.svg"), "<svg xmlns='http://www.w3.org/2000/svg'></svg>");
+    await p.getByLabel("選擇平面圖檔").setInputFiles(path.join(OUT, "bad.svg"));
+    const badMsg = await p.getByText(/匯入失敗：這張圖不是從本 App 下載的平面圖/).waitFor({ timeout: 3000 }).then(() => true, () => false);
+    check(`${name}：不是本 App 的圖會說明原因`, badMsg);
+    check(`${name}：沒有 JavaScript 錯誤`, errors.length === 0, errors.join(" | "));
+    await ctx.close();
+  }
+  await b.close();
+  const failed = results.filter((x) => !x).length;
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

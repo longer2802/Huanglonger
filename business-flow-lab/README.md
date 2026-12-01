@@ -10,7 +10,11 @@
    - 設定場地的寬、深和走道寬度。
    - 擺放餐飲機具（27 種內建，也可以自訂尺寸）和用餐桌位，支援拖曳、旋轉、複製。
    - 每台機具可以指定屬於哪個工作站。一站有幾台機具，就能同時處理幾張單。
-   - 可以依工作站產生建議配置，並自動檢查重疊、超出場地和過窄的走道。
+   - 可以依工作站產生建議配置，並自動檢查重疊、超出場地、過窄的走道，以及機具有沒有佔到標示的走道。
+   - **標示走道**：切到「畫走道」後，平板用手指、電腦用滑鼠拖曳，就能畫出長方形；也可以輸入寬和長再放進場地。
+   - **回復上一動**：電腦也可以按 Ctrl＋Z。
+   - **暫時儲存**：存在這台裝置的瀏覽器，下次打開會接著原本的平面圖繼續。
+   - **下載平面圖、匯入平面圖**：下載的 SVG 可以直接當圖看，檔案裡也包含完整的工作區資料，下次可以直接匯入回來。
 2. **人員配置**
    - 人員體型預設為一般成年人：肩寬 45 公分、身體厚度 25 公分，端餐行走速度每秒 1 公尺。
    - 設定每個人的崗位。選機動支援時，自己站沒事會去支援勾選的站。
@@ -46,7 +50,8 @@ npm test               # 引擎單元測試（vitest）
 npm run typecheck
 npm run build          # dist/（靜態網站）
 npm run build:single   # dist-single/index.html（單一 HTML，可下載離線用）
-node tests/e2e.cjs http://localhost:5173/ screenshots   # 手機＋電腦實機操作測試（Playwright，需先 npm run dev）
+node tests/e2e.cjs http://localhost:5173/ screenshots          # 五步驟實機操作測試（手機＋電腦，需先 npm run dev）
+node tests/e2e-layout.cjs http://localhost:5173/ screenshots   # 工作區工具測試：回復、畫走道（觸控＋滑鼠）、儲存、下載再匯入
 npx vite-node scripts/demo-report.ts                     # 印出示範店與改善方案的模擬結果
 ```
 

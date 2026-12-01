@@ -20,12 +20,23 @@ export interface LayoutItem {
   stationId: string | null;
 }
 
+/** 標示的走道（長方形）。只是標示，人員走路不受限於走道；配置檢查會提醒機具佔到走道。 */
+export interface Aisle {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+}
+
 export interface FloorLayout {
   widthCm: number;
   depthCm: number;
   /** 最小走道寬度 */
   aisleCm: number;
   items: LayoutItem[];
+  aisles?: Aisle[];
 }
 
 export interface EquipmentSpec {
@@ -182,7 +193,7 @@ export function suggestLayout(stations: Station[], widthCm: number, depthCm: num
 }
 
 export interface LayoutIssue {
-  kind: "overlap" | "outside" | "narrow" | "noSpot";
+  kind: "overlap" | "outside" | "narrow" | "aisle";
   ids: string[];
   text: string;
 }
@@ -192,6 +203,7 @@ export interface LayoutCheck {
   itemsM2: number;
   coverage: number;
   tables: number;
+  aisleM2: number;
   issues: LayoutIssue[];
 }
 
@@ -214,15 +226,27 @@ export function checkLayout(layout: FloorLayout): LayoutCheck {
         issues.push({ kind: "overlap", ids: [items[i].id, items[j].id], text: `「${items[i].name}」和「${items[j].name}」重疊` });
         continue;
       }
-      // 面對面（另一方向有重疊）且距離小於走道寬度；20 公分內視為併排
+      // 面對面（另一方向有重疊）且距離小於走道寬度；小於一個人肩寬（45 公分）的縫隙視為併排、不是通道
       const gapX = Math.max(a.x1, b.x1) - Math.min(a.x2, b.x2);
       const gapY = Math.max(a.y1, b.y1) - Math.min(a.y2, b.y2);
       const gap = oy > 0 ? gapX : ox > 0 ? gapY : Infinity;
-      if (gap >= 20 && gap < layout.aisleCm) issues.push({ kind: "narrow", ids: [items[i].id, items[j].id], text: `「${items[i].name}」和「${items[j].name}」之間只有 ${Math.round(gap)} 公分，小於走道 ${layout.aisleCm} 公分` });
+      if (gap >= 45 && gap < layout.aisleCm) issues.push({ kind: "narrow", ids: [items[i].id, items[j].id], text: `「${items[i].name}」和「${items[j].name}」之間只有 ${Math.round(gap)} 公分，小於走道 ${layout.aisleCm} 公分` });
+    }
+  }
+  let aisleArea = 0;
+  for (const a of layout.aisles ?? []) {
+    aisleArea += a.w * a.d;
+    const width = Math.min(a.w, a.d);
+    if (width < layout.aisleCm) issues.push({ kind: "aisle", ids: [a.id], text: `「${a.name}」寬 ${Math.round(width)} 公分，小於最小走道 ${layout.aisleCm} 公分` });
+    for (const it of items) {
+      const r = rectOf(it);
+      const ox = Math.min(r.x2, a.x + a.w) - Math.max(r.x1, a.x);
+      const oy = Math.min(r.y2, a.y + a.d) - Math.max(r.y1, a.y);
+      if (ox > 1 && oy > 1) issues.push({ kind: "aisle", ids: [a.id, it.id], text: `「${it.name}」佔到「${a.name}」` });
     }
   }
   const floor = W * H;
-  return { floorM2: floor / 10000, itemsM2: area / 10000, coverage: floor ? area / floor : 0, tables: items.filter(isTable).length, issues };
+  return { floorM2: floor / 10000, itemsM2: area / 10000, coverage: floor ? area / floor : 0, tables: items.filter(isTable).length, aisleM2: aisleArea / 10000, issues };
 }
 
 /** 方便 UI 使用：每站有幾台機具。 */

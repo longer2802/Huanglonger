@@ -3,7 +3,7 @@
  * 座標單位是公分，SVG viewBox 直接用公分，所以人員圓點的大小就是真實肩寬。
  */
 import type { PointerEvent as ReactPointerEvent, ReactNode, Ref } from "react";
-import { footprint, isTable, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { footprint, isTable, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import type { Station } from "../engine/types";
 import { stationColor } from "./ui";
 
@@ -22,7 +22,10 @@ interface Props {
   dim?: boolean;
   svgRef?: Ref<SVGSVGElement>;
   onItemDown?: (e: ReactPointerEvent, it: LayoutItem) => void;
-  onBgDown?: () => void;
+  onAisleDown?: (e: ReactPointerEvent, a: Aisle) => void;
+  onBgDown?: (e: ReactPointerEvent) => void;
+  /** 編輯模式的游標（畫走道時是十字） */
+  cursor?: string;
   onMove?: (e: ReactPointerEvent) => void;
   onUp?: () => void;
   label?: string;
@@ -34,7 +37,7 @@ export function planFont(layout: FloorLayout) {
   return Math.max(10, Math.max(layout.widthCm, layout.depthCm) / 45);
 }
 
-export default function FloorPlan({ layout, stations, selectedId, badIds, warnIds, dim, svgRef, onItemDown, onBgDown, onMove, onUp, label, maxHeight = "70vh", children }: Props) {
+export default function FloorPlan({ layout, stations, selectedId, badIds, warnIds, dim, svgRef, onItemDown, onAisleDown, onBgDown, onMove, onUp, cursor, label, maxHeight = "70vh", children }: Props) {
   const W = layout.widthCm;
   const H = layout.depthCm;
   const M = Math.max(40, Math.round(Math.max(W, H) * 0.06));
@@ -45,7 +48,7 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
       ref={svgRef}
       viewBox={`${-M} ${-M} ${W + 2 * M} ${H + 2 * M}`}
       className="block h-auto w-full touch-none select-none"
-      style={{ maxHeight }}
+      style={{ maxHeight, cursor }}
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
@@ -56,6 +59,10 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
       <defs>
         <pattern id="grid50" width="50" height="50" patternUnits="userSpaceOnUse">
           <path d="M50 0H0V50" fill="none" stroke="#ECE6D6" strokeWidth={Math.max(0.5, fs / 20)} />
+        </pattern>
+        <pattern id="aisleHatch" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="24" height="24" fill="#DBEAFE" />
+          <line x1="0" y1="0" x2="0" y2="24" stroke="#93C5FD" strokeWidth="6" />
         </pattern>
       </defs>
       <rect x={0} y={0} width={W} height={H} fill="#fff" />
@@ -74,6 +81,19 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
         深 {H} cm
       </text>
 
+      {(layout.aisles ?? []).map((a) => {
+        const sel = a.id === selectedId;
+        const bad = warnIds?.has(a.id);
+        const tfs = Math.min(fs, Math.min(a.w, a.d) / 2.6);
+        return (
+          <g key={a.id} onPointerDown={onAisleDown ? (e) => onAisleDown(e, a) : undefined} style={{ cursor: onAisleDown ? "move" : undefined }} role={onAisleDown ? "button" : undefined} aria-label={`${a.name} ${a.w}×${a.d} 公分`} opacity={dim ? 0.6 : 0.85}>
+            <rect x={a.x} y={a.y} width={a.w} height={a.d} fill="url(#aisleHatch)" stroke={bad ? "#F59E0B" : "#3B82F6"} strokeWidth={sel ? fs / 3.5 : fs / 8} strokeDasharray={`${fs / 1.2} ${fs / 2.5}`} />
+            <text x={a.x + a.w / 2} y={a.y + a.d / 2 + tfs * 0.35} textAnchor="middle" fontSize={tfs} fontWeight="700" fill="#1E40AF" transform={a.d > a.w * 1.6 ? `rotate(-90 ${a.x + a.w / 2} ${a.y + a.d / 2})` : undefined}>
+              {a.name}・寬 {Math.round(Math.min(a.w, a.d))}
+            </text>
+          </g>
+        );
+      })}
       {layout.items.map((it) => {
         const f = footprint(it);
         const j = sIndex(it.stationId);

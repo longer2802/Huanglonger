@@ -113,6 +113,14 @@ export default function App() {
       return { ...p, scenarios, activeScenarioId: p.activeScenarioId === id ? scenarios[0].id : p.activeScenarioId };
     });
   };
+  /** 暫時儲存：立刻寫入這台裝置的瀏覽器，並記下時間 */
+  const saveNow = () => {
+    const savedAt = new Date().toISOString();
+    const next = { ...store, projects: store.projects.map((p) => (p.id === project.id ? { ...p, savedAt } : p)) };
+    const ok = saveStore(next);
+    if (ok) setStore(next);
+    return ok;
+  };
   const resetDemo = () => {
     const p = newProject(preset());
     setStore({ projects: [p], activeProjectId: p.id });
@@ -188,7 +196,7 @@ export default function App() {
           </div>
         ) : null}
 
-        {step === 1 ? <LayoutPage config={config} onChange={setConfig} onNext={() => setStep(2)} /> : null}
+        {step === 1 ? <LayoutPage key={scenario.id} config={config} onChange={setConfig} onNext={() => setStep(2)} onSave={saveNow} savedAt={project.savedAt ?? null} /> : null}
         {step === 2 ? <StaffPage config={config} onChange={setConfig} onPrev={() => setStep(1)} onNext={() => setStep(3)} /> : null}
         {step === 3 ? <ParamsPage config={config} onChange={setConfig} onPrev={() => setStep(2)} onRun={run} onGoStep={setStep} /> : null}
         {step === 4 && result ? (

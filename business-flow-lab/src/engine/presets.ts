@@ -61,9 +61,9 @@ export function preset(): ProjectConfig {
       item("i-counter", "counter", 60, 355, "s1"),
       item("i-pass", "pass", 520, 355, "s5"),
       item("i-t1", "table4", 60, 510, null, 0, "四人桌1"),
-      item("i-t2", "table4", 260, 510, null, 0, "四人桌2"),
-      item("i-t3", "table4", 460, 510, null, 0, "四人桌3"),
-      item("i-t4", "table2", 660, 512, null, 0, "兩人桌"),
+      item("i-t2", "table4", 270, 510, null, 0, "四人桌2"),
+      item("i-t3", "table4", 480, 510, null, 0, "四人桌3"),
+      item("i-t4", "table2", 690, 512, null, 0, "兩人桌"),
     ],
   };
   const staff: StaffMember[] = [

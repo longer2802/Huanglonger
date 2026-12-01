@@ -20,6 +20,8 @@ export interface Project {
   updatedAt: string;
   scenarios: Scenario[];
   activeScenarioId: string;
+  /** 最後一次按「暫時儲存」的時間 */
+  savedAt?: string;
 }
 
 export interface StoreData {
