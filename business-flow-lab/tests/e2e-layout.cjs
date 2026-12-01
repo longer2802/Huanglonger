@@ -88,8 +88,8 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await undoBtn.click();
     // 更多設定裡輸入寬長放走道
     await p.getByText("更多設定（名稱、屬於工作站、走道尺寸）").click();
-    await p.getByRole("spinbutton", { name: "走道寬（左右） cm" }).fill("100");
-    await p.getByRole("spinbutton", { name: "走道長（前後） cm" }).fill("250");
+    await p.getByRole("spinbutton", { name: "走道寬（cm）" }).fill("100");
+    await p.getByRole("spinbutton", { name: "走道長（cm）" }).fill("250");
     await p.getByRole("button", { name: "放入走道" }).click();
     check(`${name}：輸入寬長放入走道`, (await plan.locator("g[aria-label^='走道2 100×250']").count()) === 1);
     check(`${name}：配置檢查顯示 2 條走道`, await p.getByText("2 條").isVisible());

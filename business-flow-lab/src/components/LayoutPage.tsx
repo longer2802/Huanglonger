@@ -444,21 +444,19 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           </div>
           <details className="mt-2" open={adding.type === "custom" || undefined}>
             <summary className="cursor-pointer select-none text-xs font-semibold text-forest-700">更多設定（名稱、屬於工作站、走道尺寸）</summary>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:max-w-md">
               <TextField label="名稱" value={adding.name} placeholder="例如：蒸櫃" onChange={(name) => setAdding({ ...adding, name })} />
               <label className="block min-w-0">
                 <span className="label">屬於工作站</span>
                 {stationSelect(addTo, setAddTo, "add-to")}
               </label>
-              <NumField label="走道寬（左右）" value={aisleForm.w} min={30} suffix="cm" onChange={(w) => setAisleForm({ ...aisleForm, w })} />
-              <div className="flex items-end gap-2">
-                <div className="min-w-0 flex-1">
-                  <NumField label="走道長（前後）" value={aisleForm.d} min={30} suffix="cm" onChange={(d) => setAisleForm({ ...aisleForm, d })} />
-                </div>
-                <button className="btn-ghost h-10 shrink-0 px-2.5" disabled={!(aisleForm.w >= 30 && aisleForm.d >= 30)} onClick={() => addAisle(clampAisle({ id: "", name: "", x: snap((W - Math.min(aisleForm.w, W)) / 2), y: snap((H - Math.min(aisleForm.d, H)) / 2), w: Math.min(aisleForm.w, W), d: Math.min(aisleForm.d, H) }))}>
-                  <SquareDashed className="h-4 w-4" /> 放入走道
-                </button>
-              </div>
+            </div>
+            <div className="mt-2 grid grid-cols-[1fr_1fr_auto] items-end gap-2 sm:max-w-md">
+              <NumField label="走道寬（cm）" value={aisleForm.w} min={30} onChange={(w) => setAisleForm({ ...aisleForm, w })} />
+              <NumField label="走道長（cm）" value={aisleForm.d} min={30} onChange={(d) => setAisleForm({ ...aisleForm, d })} />
+              <button className="btn-ghost h-10 px-2.5" disabled={!(aisleForm.w >= 30 && aisleForm.d >= 30)} onClick={() => addAisle(clampAisle({ id: "", name: "", x: snap((W - Math.min(aisleForm.w, W)) / 2), y: snap((H - Math.min(aisleForm.d, H)) / 2), w: Math.min(aisleForm.w, W), d: Math.min(aisleForm.d, H) }))}>
+                <SquareDashed className="h-4 w-4" /> 放入走道
+              </button>
             </div>
             <p className="mt-2 text-[11px] text-slate-500">點一下平面圖上的機具或走道就會跳出編輯視窗；拖曳可移動。每格 50 公分，彩色＝屬於工作站，咖啡色＝桌位，藍色斜線＝走道。</p>
           </details>
