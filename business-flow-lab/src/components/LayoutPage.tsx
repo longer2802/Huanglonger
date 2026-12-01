@@ -2,7 +2,7 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Lock, LockOpen, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
@@ -34,6 +34,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const layout = c.layout;
   const aisles = layout.aisles ?? [];
   const W = layout.widthCm;
+  const locked = !!layout.sizeLocked;
   const H = layout.depthCm;
   const [sel, setSel] = useState<Sel>(null);
   const [mode, setMode] = useState<Mode>("select");
@@ -412,10 +413,24 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
         </div>
         {savedAt ? <p className="-mt-1 mb-2 text-[11px] text-slate-400">上次暫時儲存：{new Date(savedAt).toLocaleString("zh-TW", { hour12: false })}（每次修改也會自動存在這台裝置）</p> : null}
 
-        <div className="mb-3 grid max-w-xl grid-cols-3 gap-3">
-          <SizeField label="場地寬（左右）" value={W} min={100} max={3000} onCommit={(v) => setLayout({ ...layout, widthCm: v }, "room-w")} />
-          <SizeField label="場地深（前後）" value={H} min={100} max={3000} onCommit={(v) => setLayout({ ...layout, depthCm: v }, "room-d")} />
-          <SizeField label="最小走道寬" value={layout.aisleCm} min={30} max={300} onCommit={(v) => setLayout({ ...layout, aisleCm: v }, "room-a")} />
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3">
+          <div className="grid w-full min-w-0 grid-cols-3 gap-3 sm:max-w-xl">
+            <SizeField label="場地寬（左右）" value={W} min={100} max={3000} disabled={locked} onCommit={(v) => setLayout({ ...layout, widthCm: v }, "room-w")} />
+            <SizeField label="場地深（前後）" value={H} min={100} max={3000} disabled={locked} onCommit={(v) => setLayout({ ...layout, depthCm: v }, "room-d")} />
+            <SizeField label="最小走道寬" value={layout.aisleCm} min={30} max={300} onCommit={(v) => setLayout({ ...layout, aisleCm: v }, "room-a")} />
+          </div>
+          <button
+            className={`btn h-10 w-full shrink-0 border sm:w-auto ${locked ? "border-forest-600 bg-forest-600 text-white hover:bg-forest-700" : "border-slate-300 bg-white text-slate-700 hover:bg-cream-50"}`}
+            aria-pressed={locked}
+            title={locked ? "按一下解除鎖定，才能再改場地寬深" : "鎖定場地寬深，避免不小心改到"}
+            onClick={() => {
+              setLayout({ ...layout, sizeLocked: !locked });
+              setNotice({ text: locked ? "已解除場地尺寸鎖定，可以修改寬深或拖曳邊框" : `場地尺寸已鎖定在 ${W}×${H} 公分（欄位與邊框把手已停用）`, tone: "ok" });
+            }}
+          >
+            {locked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
+            {locked ? "尺寸已鎖定" : "鎖定尺寸"}
+          </button>
         </div>
 
         {pendingImport ? (
@@ -448,7 +463,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
               onClick={() => {
                 if (confirm === "suggest") {
                   const r = suggestLayout(c.stations, W, H, layout.aisleCm);
-                  setLayout(r.layout);
+                  setLayout({ ...r.layout, sizeLocked: layout.sizeLocked });
                   setNotice(r.overflow ? { text: `有 ${r.overflow} 台機具沿牆放不下，先放在中間（紅框），請調整`, tone: "bad" } : { text: "已依工作站順序沿牆排列，可以再拖曳微調", tone: "ok" });
                 } else setLayout({ ...layout, items: [], aisles: [] });
                 setSel(null);
@@ -498,7 +513,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           >
             {({ fs }) => (
               <>
-                {mode === "select"
+                {mode === "select" && !locked
                   ? (
                       [
                         ["right", view.widthCm, view.depthCm / 2, "ew-resize"],
@@ -843,7 +858,7 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
 }
 
 /** 場地尺寸欄位：可以自由輸入（打到一半不會被擋），數字合理就立刻套用，離開欄位時不合理就恢復原值。 */
-function SizeField({ label, value, min, max, onCommit }: { label: string; value: number; min: number; max: number; onCommit: (v: number) => void }) {
+function SizeField({ label, value, min, max, onCommit, disabled }: { label: string; value: number; min: number; max: number; onCommit: (v: number) => void; disabled?: boolean }) {
   const [text, setText] = useState(String(value));
   const [focused, setFocused] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -859,8 +874,9 @@ function SizeField({ label, value, min, max, onCommit }: { label: string; value:
         <input
           type="number"
           inputMode="numeric"
-          className={`field num pr-10 ${!ok ? "border-red-400 focus:border-red-500 focus:ring-red-100" : ""}`}
+          className={`field num pr-10 disabled:cursor-not-allowed disabled:bg-cream-100 disabled:text-slate-500 ${!ok ? "border-red-400 focus:border-red-500 focus:ring-red-100" : ""}`}
           value={text}
+          disabled={disabled}
           min={min}
           max={max}
           onFocus={() => setFocused(true)}

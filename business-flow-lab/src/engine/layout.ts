@@ -39,6 +39,8 @@ export interface FloorLayout {
   aisleCm: number;
   items: LayoutItem[];
   aisles?: Aisle[];
+  /** 鎖定場地尺寸：鎖定後不能改場地寬、深（欄位停用、邊框把手隱藏） */
+  sizeLocked?: boolean;
 }
 
 export interface EquipmentSpec {

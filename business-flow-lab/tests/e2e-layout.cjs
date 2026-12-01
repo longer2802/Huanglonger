@@ -141,6 +141,15 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     const deep = await p.getByRole("spinbutton", { name: /場地深/ }).inputValue();
     check(`${name}：拖曳邊框把場地拉深`, Number(deep) > 600, `深 ${deep}`);
     await undoBtn.click();
+    // 鎖定場地尺寸：欄位停用、把手消失；解鎖後恢復
+    await p.getByRole("button", { name: "鎖定尺寸" }).click();
+    check(`${name}：鎖定後寬深欄位不能改、邊框把手消失`, (await p.getByRole("spinbutton", { name: /場地寬/ }).isDisabled()) && (await plan.getByRole("button", { name: "拖曳調整場地深" }).count()) === 0);
+    await p.reload();
+    await plan.waitFor();
+    check(`${name}：重新整理後仍是鎖定`, await p.getByRole("button", { name: "尺寸已鎖定" }).isVisible());
+    await p.getByRole("button", { name: "尺寸已鎖定" }).click();
+    check(`${name}：解除鎖定後可以再改`, !(await p.getByRole("spinbutton", { name: /場地寬/ }).isDisabled()) && (await plan.getByRole("button", { name: "拖曳調整場地深" }).count()) === 1);
+
     // Delete 快速刪除：點機具（跳出視窗）直接按 Delete
     const sinkG = plan.locator("g[aria-label^='水槽']");
     await sinkG.scrollIntoViewIfNeeded();
