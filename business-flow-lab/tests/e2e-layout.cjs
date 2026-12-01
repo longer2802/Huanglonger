@@ -161,6 +161,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     check(`${name}：回復上一動救回刪除的機具`, (await sinkG.count()) === 1);
     // 拖曳後選取列的「刪除」按鈕（平板沒有鍵盤時）
     const fr = plan.locator("g[aria-label^='雙門冰箱']");
+    await fr.scrollIntoViewIfNeeded();
     const fb = await fr.locator("rect").boundingBox();
     await p.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2); await p.mouse.down(); await p.mouse.move(fb.x + fb.width / 2 + 20, fb.y + fb.height / 2 + 20, { steps: 4 }); await p.mouse.up();
     await p.getByRole("button", { name: "刪除", exact: true }).click();
