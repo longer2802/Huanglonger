@@ -2,9 +2,9 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, MousePointer2, Plus, RotateCw, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Plus, RotateCw, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, checkLayout, footprint, itemId, rectOf, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -41,7 +41,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const [confirm, setConfirm] = useState<"suggest" | "clear" | null>(null);
   const [pendingImport, setPendingImport] = useState<PlanFile | null>(null);
   const [addTo, setAddTo] = useState<string>("");
-  const [custom, setCustom] = useState({ name: "", w: 100, d: 60 });
+  const [adding, setAdding] = useState({ type: "bench", name: "工作台", w: 120, d: 60, h: 85 });
+  const [dialog, setDialog] = useState<Sel>(null);
   const [aisleForm, setAisleForm] = useState({ w: 120, d: 300 });
   const [notice, setNotice] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
   const [history, setHistory] = useState<ProjectConfig[]>([]);
@@ -100,6 +101,12 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     const rects = layout.items.map(rectOf);
     for (let y = 0; y + d <= H; y += 10) for (let x = 0; x + w <= W; x += 10) if (!rects.some((r) => x < r.x2 + 10 && x + w > r.x1 - 10 && y < r.y2 + 10 && y + d > r.y1 - 10)) return { x, y };
     return { x: Math.max(0, (W - w) / 2), y: Math.max(0, (H - d) / 2) };
+  };
+  const pickType = (type: string) => {
+    if (type === "custom") return setAdding({ ...adding, type, name: "" });
+    const spec = findSpec(type)!;
+    setAdding({ type, name: spec.name, w: spec.w, d: spec.d, h: defaultHeight(type) });
+    if (spec.group === "用餐區") setAddTo("");
   };
   const addItem = (base: Omit<LayoutItem, "id" | "x" | "y" | "rot">) => {
     const p = freeSpot(base.w, base.d);
@@ -171,6 +178,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
       setDrawing(null);
       return;
     }
+    // 點一下（沒有拖曳）就跳出編輯視窗
+    if (drag.current && !drag.current.moved) setDialog({ kind: drag.current.kind, id: drag.current.id });
     if (drag.current?.moved && draft) setLayout(draft);
     drag.current = null;
     setDraft(null);
@@ -400,13 +409,63 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             }
           </FloorPlan>
         </div>
-        <p className="mt-2 text-xs text-slate-500">
-          {mode === "aisle" ? "畫走道模式：按住拖曳畫出長方形，放開就完成（每格 50 公分）。" : "每格 50 公分、深線每 1 公尺。拖曳移動機具或走道，點選後可修改；電腦可用方向鍵微調、R 旋轉、Ctrl＋Z 回復。"}
-          彩色＝屬於工作站（左上角是站號），虛線框＝一般設施，咖啡色＝桌位，藍色斜線＝走道。
-        </p>
+        {/* 新增機具設備：一列完成，其他設定收在下拉 */}
+        <div className="mt-3 rounded-xl border border-cream-200 bg-cream-50 p-2.5">
+          <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_6rem_auto]">
+            <label className="col-span-4 block min-w-0 sm:col-span-1">
+              <span className="label">新增機具設備</span>
+              <select className="field" aria-label="選擇要新增的機具設備" value={adding.type} onChange={(e) => pickType(e.target.value)}>
+                {GROUPS.map((g) => (
+                  <optgroup key={g} label={g}>
+                    {EQUIPMENT_LIBRARY.filter((e) => e.group === g).map((e) => (
+                      <option key={e.key} value={e.key}>
+                        {e.name}（{e.w}×{e.d}）
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value="custom">自訂機具…</option>
+              </select>
+            </label>
+            <NumField label="寬（cm）" value={adding.w} min={10} onChange={(w) => setAdding({ ...adding, w })} />
+            <NumField label="深（cm）" value={adding.d} min={10} onChange={(d) => setAdding({ ...adding, d })} />
+            <NumField label="高（cm）" value={adding.h} min={1} onChange={(h) => setAdding({ ...adding, h })} />
+            <button
+              className="btn-primary h-10"
+              disabled={!(adding.w >= 10) || !(adding.d >= 10) || (adding.type === "custom" && !adding.name.trim())}
+              title={adding.type === "custom" && !adding.name.trim() ? "自訂機具請先在「更多設定」填名稱" : "放進場地，再拖到想要的位置"}
+              onClick={() => {
+                const table = findSpec(adding.type)?.group === "用餐區";
+                addItem({ type: adding.type, name: adding.name.trim() || "自訂機具", w: adding.w, d: adding.d, h: adding.h, stationId: table ? null : addTo || null });
+              }}
+            >
+              <Plus className="h-4 w-4" /> 新增
+            </button>
+          </div>
+          <details className="mt-2" open={adding.type === "custom" || undefined}>
+            <summary className="cursor-pointer select-none text-xs font-semibold text-forest-700">更多設定（名稱、屬於工作站、走道尺寸）</summary>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <TextField label="名稱" value={adding.name} placeholder="例如：蒸櫃" onChange={(name) => setAdding({ ...adding, name })} />
+              <label className="block min-w-0">
+                <span className="label">屬於工作站</span>
+                {stationSelect(addTo, setAddTo, "add-to")}
+              </label>
+              <NumField label="走道寬（左右）" value={aisleForm.w} min={30} suffix="cm" onChange={(w) => setAisleForm({ ...aisleForm, w })} />
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <NumField label="走道長（前後）" value={aisleForm.d} min={30} suffix="cm" onChange={(d) => setAisleForm({ ...aisleForm, d })} />
+                </div>
+                <button className="btn-ghost h-10 shrink-0 px-2.5" disabled={!(aisleForm.w >= 30 && aisleForm.d >= 30)} onClick={() => addAisle(clampAisle({ id: "", name: "", x: snap((W - Math.min(aisleForm.w, W)) / 2), y: snap((H - Math.min(aisleForm.d, H)) / 2), w: Math.min(aisleForm.w, W), d: Math.min(aisleForm.d, H) }))}>
+                  <SquareDashed className="h-4 w-4" /> 放入走道
+                </button>
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500">點一下平面圖上的機具或走道就會跳出編輯視窗；拖曳可移動。每格 50 公分，彩色＝屬於工作站，咖啡色＝桌位，藍色斜線＝走道。</p>
+          </details>
+        </div>
       </Section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div>
         <Section
           title={`流程工作站（${c.stations.length} 站）`}
           icon={<Workflow className="h-5 w-5" />}
@@ -465,120 +524,6 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           </ul>
         </Section>
 
-        {selItem ? (
-          <Section title="選取的機具" right={<button className="btn-ghost px-2 py-1 text-xs" onClick={() => setSel(null)}>完成</button>}>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <div className="col-span-2 sm:col-span-3">
-                <TextField label="名稱" value={selItem.name} onChange={(name) => updateItem(selItem.id, { name }, `iname-${selItem.id}`)} />
-              </div>
-              <NumField label="寬" value={selItem.w} min={10} suffix="cm" onChange={(w) => Number.isFinite(w) && w >= 10 && updateItem(selItem.id, { w }, `iw-${selItem.id}`)} />
-              <NumField label="深" value={selItem.d} min={10} suffix="cm" onChange={(d) => Number.isFinite(d) && d >= 10 && updateItem(selItem.id, { d }, `id-${selItem.id}`)} />
-              <NumField label="距左牆" value={Math.round(selItem.x)} min={0} suffix="cm" onChange={(x) => Number.isFinite(x) && updateItem(selItem.id, { x }, `ix-${selItem.id}`)} />
-              <NumField label="距上牆" value={Math.round(selItem.y)} min={0} suffix="cm" onChange={(y) => Number.isFinite(y) && updateItem(selItem.id, { y }, `iy-${selItem.id}`)} />
-              <label className="col-span-2 block">
-                <span className="label">屬於工作站</span>
-                {stationSelect(selItem.stationId ?? "", (v) => updateItem(selItem.id, { stationId: v || null }), "sel-station")}
-              </label>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button className="btn-ghost" onClick={() => updateItem(selItem.id, clampItem({ ...selItem, rot: selItem.rot === 90 ? 0 : 90 }))}>
-                <RotateCw className="h-4 w-4" /> 旋轉 90°
-              </button>
-              <button className="btn-ghost" onClick={() => addItem({ type: selItem.type, name: selItem.name, w: selItem.w, d: selItem.d, stationId: selItem.stationId })}>
-                <Copy className="h-4 w-4" /> 複製一台
-              </button>
-              <button className="btn-danger" onClick={removeSelected}>
-                <Trash2 className="h-4 w-4" /> 移除
-              </button>
-            </div>
-          </Section>
-        ) : selAisle ? (
-          <Section title="選取的走道" right={<button className="btn-ghost px-2 py-1 text-xs" onClick={() => setSel(null)}>完成</button>}>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <div className="col-span-2 sm:col-span-3">
-                <TextField label="名稱" value={selAisle.name} onChange={(name) => updateAisle(selAisle.id, { name }, `aname-${selAisle.id}`)} />
-              </div>
-              <NumField label="寬（左右）" value={selAisle.w} min={30} suffix="cm" onChange={(w) => Number.isFinite(w) && w >= 30 && updateAisle(selAisle.id, clampAisle({ ...selAisle, w: Math.min(w, W) }), `aw-${selAisle.id}`)} />
-              <NumField label="長（前後）" value={selAisle.d} min={30} suffix="cm" onChange={(d) => Number.isFinite(d) && d >= 30 && updateAisle(selAisle.id, clampAisle({ ...selAisle, d: Math.min(d, H) }), `ad-${selAisle.id}`)} />
-              <NumField label="距左牆" value={Math.round(selAisle.x)} min={0} suffix="cm" onChange={(x) => Number.isFinite(x) && updateAisle(selAisle.id, clampAisle({ ...selAisle, x }), `ax-${selAisle.id}`)} />
-              <NumField label="距上牆" value={Math.round(selAisle.y)} min={0} suffix="cm" onChange={(y) => Number.isFinite(y) && updateAisle(selAisle.id, clampAisle({ ...selAisle, y }), `ay-${selAisle.id}`)} />
-            </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <button className="btn-ghost" onClick={() => updateAisle(selAisle.id, clampAisle({ ...selAisle, w: selAisle.d, d: selAisle.w }))}>
-                <RotateCw className="h-4 w-4" /> 轉向（寬長互換）
-              </button>
-              <button className="btn-danger" onClick={removeSelected}>
-                <Trash2 className="h-4 w-4" /> 移除
-              </button>
-            </div>
-          </Section>
-        ) : (
-          <Section title="新增機具、桌位與走道">
-            <div className="mb-4 rounded-xl border border-sky-200 bg-sky-50 p-3">
-              <div className="mb-2 flex items-center gap-1.5 text-sm font-bold text-sky-900">
-                <SquareDashed className="h-4 w-4" /> 標示走道
-              </div>
-              <p className="mb-2 text-xs text-sky-900">切換到「畫走道」直接在圖上拖曳；或輸入寬、長後放入，再拖到正確位置。</p>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="w-28">
-                  <NumField label="寬（左右）" value={aisleForm.w} min={30} suffix="cm" onChange={(w) => setAisleForm({ ...aisleForm, w })} />
-                </div>
-                <div className="w-28">
-                  <NumField label="長（前後）" value={aisleForm.d} min={30} suffix="cm" onChange={(d) => setAisleForm({ ...aisleForm, d })} />
-                </div>
-                <button className="btn-primary" disabled={!(aisleForm.w >= 30 && aisleForm.d >= 30)} onClick={() => addAisle(clampAisle({ id: "", name: "", x: snap((W - Math.min(aisleForm.w, W)) / 2), y: snap((H - Math.min(aisleForm.d, H)) / 2), w: Math.min(aisleForm.w, W), d: Math.min(aisleForm.d, H) }))}>
-                  <Plus className="h-4 w-4" /> 放入走道
-                </button>
-                <button className={`btn-ghost ${mode === "aisle" ? "border-sky-500 text-sky-700" : ""}`} onClick={() => setMode(mode === "aisle" ? "select" : "aisle")}>
-                  {mode === "aisle" ? <MousePointer2 className="h-4 w-4" /> : <SquareDashed className="h-4 w-4" />}
-                  {mode === "aisle" ? "結束畫走道" : "用手畫走道"}
-                </button>
-              </div>
-            </div>
-            <label className="mb-3 block max-w-sm">
-              <span className="label">新增的機具屬於</span>
-              {stationSelect(addTo, setAddTo, "add-to")}
-            </label>
-            <div className="space-y-2">
-              {GROUPS.map((g) => (
-                <div key={g}>
-                  <div className="mb-1 text-xs font-bold text-slate-500">{g}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {EQUIPMENT_LIBRARY.filter((e) => e.group === g).map((e) => (
-                      <button key={e.key} className="chip border border-cream-200 bg-cream-50 py-1 text-slate-700 hover:border-forest-400" onClick={() => addItem({ type: e.key, name: e.name, w: e.w, d: e.d, stationId: e.group === "用餐區" ? null : addTo || null })}>
-                        <Plus className="mr-0.5 h-3 w-3" />
-                        {e.name}
-                        <span className="num ml-1 font-normal text-slate-400">
-                          {e.w}×{e.d}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="mt-4 rounded-xl bg-cream-50 p-3">
-              <div className="mb-2 text-sm font-bold text-forest-800">自訂尺寸機具</div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="col-span-2">
-                  <TextField label="名稱" value={custom.name} placeholder="例如：蒸櫃" onChange={(name) => setCustom({ ...custom, name })} />
-                </div>
-                <NumField label="寬" value={custom.w} min={10} suffix="cm" onChange={(w) => setCustom({ ...custom, w })} />
-                <NumField label="深" value={custom.d} min={10} suffix="cm" onChange={(d) => setCustom({ ...custom, d })} />
-              </div>
-              <button
-                className="btn-primary mt-2 w-full sm:w-auto"
-                disabled={!custom.name.trim() || !(custom.w >= 10) || !(custom.d >= 10)}
-                onClick={() => {
-                  addItem({ type: "custom", name: custom.name.trim(), w: custom.w, d: custom.d, stationId: addTo || null });
-                  setCustom({ ...custom, name: "" });
-                }}
-              >
-                <Plus className="h-4 w-4" /> 放入場地
-              </button>
-            </div>
-          </Section>
-        )}
       </div>
 
       <Section title="配置檢查">
@@ -613,6 +558,137 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
         <button className="btn-primary px-5 py-2.5 text-base" onClick={onNext}>
           下一步：人員配置 <ChevronRight className="h-5 w-5" />
         </button>
+      </div>
+
+      {dialog ? (
+        <EditDialog
+          key={dialog.id}
+          kind={dialog.kind}
+          item={dialog.kind === "item" ? layout.items.find((it) => it.id === dialog.id) ?? null : null}
+          aisle={dialog.kind === "aisle" ? aisles.find((a) => a.id === dialog.id) ?? null : null}
+          stationSelect={stationSelect}
+          onClose={() => {
+            setDialog(null);
+            setSel(null);
+          }}
+          onSaveItem={(it) => updateItem(it.id, clampItem(it))}
+          onSaveAisle={(a) => updateAisle(a.id, clampAisle(a))}
+          onCopy={(it) => addItem({ type: it.type, name: it.name, w: it.w, d: it.d, h: it.h, stationId: it.stationId })}
+          onRemove={() => {
+            if (dialog.kind === "item") setLayout({ ...layout, items: layout.items.filter((it) => it.id !== dialog.id) });
+            else setLayout({ ...layout, aisles: aisles.filter((a) => a.id !== dialog.id) });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** 點選機具或走道後跳出的編輯視窗：改好按「儲存」才套用。 */
+function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onSaveAisle, onCopy, onRemove }: { kind: "item" | "aisle"; item: LayoutItem | null; aisle: Aisle | null; stationSelect: (v: string, on: (v: string) => void, id: string) => JSX.Element; onClose: () => void; onSaveItem: (it: LayoutItem) => void; onSaveAisle: (a: Aisle) => void; onCopy: (it: LayoutItem) => void; onRemove: () => void }) {
+  const [it, setIt] = useState<LayoutItem | null>(item ? { ...item, h: item.h ?? defaultHeight(item.type) } : null);
+  const [a, setA] = useState<Aisle | null>(aisle);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  if (!it && !a) return null;
+  const valid = it ? it.w >= 10 && it.d >= 10 && !!it.name.trim() : a!.w >= 30 && a!.d >= 30;
+  const save = () => {
+    if (!valid) return;
+    if (it) onSaveItem({ ...it, name: it.name.trim() });
+    if (a) onSaveAisle(a);
+    onClose();
+  };
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={kind === "item" ? "編輯機具" : "編輯走道"} className="w-full max-w-md rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-bold text-forest-800">{kind === "item" ? "編輯機具設備" : "編輯走道"}</h2>
+          <button className="btn-ghost px-2 py-1" aria-label="關閉" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {it ? (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-3">
+                <TextField label="名稱" value={it.name} onChange={(name) => setIt({ ...it, name })} />
+              </div>
+              <NumField label="寬" value={it.w} min={10} suffix="cm" onChange={(w) => setIt({ ...it, w })} />
+              <NumField label="深" value={it.d} min={10} suffix="cm" onChange={(d) => setIt({ ...it, d })} />
+              <NumField label="高" value={it.h ?? 85} min={1} suffix="cm" onChange={(h) => setIt({ ...it, h })} />
+            </div>
+            <details className="mt-3">
+              <summary className="cursor-pointer select-none text-xs font-semibold text-forest-700">更多設定（屬於工作站、位置）</summary>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="col-span-2 block">
+                  <span className="label">屬於工作站</span>
+                  {stationSelect(it.stationId ?? "", (v) => setIt({ ...it, stationId: v || null }), "dlg-station")}
+                </label>
+                <NumField label="距左牆" value={Math.round(it.x)} min={0} suffix="cm" onChange={(x) => setIt({ ...it, x })} />
+                <NumField label="距上牆" value={Math.round(it.y)} min={0} suffix="cm" onChange={(y) => setIt({ ...it, y })} />
+              </div>
+            </details>
+          </>
+        ) : a ? (
+          <>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="col-span-2">
+                <TextField label="名稱" value={a.name} onChange={(name) => setA({ ...a, name })} />
+              </div>
+              <NumField label="寬（左右）" value={a.w} min={30} suffix="cm" onChange={(w) => setA({ ...a, w })} />
+              <NumField label="長（前後）" value={a.d} min={30} suffix="cm" onChange={(d) => setA({ ...a, d })} />
+            </div>
+            <details className="mt-3">
+              <summary className="cursor-pointer select-none text-xs font-semibold text-forest-700">更多設定（位置）</summary>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <NumField label="距左牆" value={Math.round(a.x)} min={0} suffix="cm" onChange={(x) => setA({ ...a, x })} />
+                <NumField label="距上牆" value={Math.round(a.y)} min={0} suffix="cm" onChange={(y) => setA({ ...a, y })} />
+              </div>
+            </details>
+          </>
+        ) : null}
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {it ? (
+            <>
+              <button className="btn-ghost px-2.5" onClick={() => setIt({ ...it, rot: it.rot === 90 ? 0 : 90 })} title="旋轉 90 度（按儲存後套用）">
+                <RotateCw className="h-4 w-4" /> {it.rot === 90 ? "已轉 90°" : "旋轉"}
+              </button>
+              <button
+                className="btn-ghost px-2.5"
+                onClick={() => {
+                  onCopy(it);
+                  onClose();
+                }}
+              >
+                <Copy className="h-4 w-4" /> 複製
+              </button>
+            </>
+          ) : (
+            <button className="btn-ghost px-2.5" onClick={() => a && setA({ ...a, w: a.d, d: a.w })}>
+              <RotateCw className="h-4 w-4" /> 轉向
+            </button>
+          )}
+          <button
+            className="btn-danger px-2.5"
+            onClick={() => {
+              onRemove();
+              onClose();
+            }}
+          >
+            <Trash2 className="h-4 w-4" /> 移除
+          </button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button className="btn-ghost py-2.5" onClick={onClose}>
+            取消
+          </button>
+          <button className="btn-primary py-2.5" disabled={!valid} onClick={save}>
+            儲存
+          </button>
+        </div>
       </div>
     </div>
   );

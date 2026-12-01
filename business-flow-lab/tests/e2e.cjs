@@ -40,7 +40,6 @@ const plan = (p) => p.locator("svg[aria-label^='工作區平面圖']");
     await p.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 + 5, { steps: 6 });
     await p.mouse.up();
     check(`${name} 1 拖曳機具`, (await items.nth(1).locator("rect").getAttribute("x")) !== x0);
-    await p.getByRole("button", { name: "完成" }).click();
     await p.getByRole("button", { name: "下一步：人員配置" }).click();
 
     // 2 人員
@@ -96,9 +95,10 @@ const plan = (p) => p.locator("svg[aria-label^='工作區平面圖']");
     if (name === "mobile") {
       // 改善方案：多一台煎台＋一位廚師
       await p.getByRole("button", { name: "複製目前方案並調整" }).click();
-      await p.getByLabel("新增的機具屬於").selectOption({ label: "3. 餐點製作" });
-      await p.getByRole("button", { name: "煎台 90×70", exact: true }).click();
-      await p.getByRole("button", { name: "完成" }).click();
+      await p.getByLabel("選擇要新增的機具設備").selectOption("griddle");
+      await p.getByText("更多設定（名稱、屬於工作站、走道尺寸）").click();
+      await p.locator("#add-to").selectOption({ label: "3. 餐點製作" });
+      await p.getByRole("button", { name: "新增", exact: true }).first().click();
       await p.getByRole("button", { name: "下一步：人員配置" }).click();
       await p.getByRole("button", { name: "新增人員" }).click();
       await p.getByLabel("崗位").last().selectOption({ label: "3. 餐點製作" });

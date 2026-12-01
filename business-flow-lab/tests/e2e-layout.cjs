@@ -56,22 +56,49 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     }
     const aisle = plan.locator("g[aria-label^='走道1']");
     check(`${name}：在圖上${name === "mobile" ? "用手指" : "用滑鼠"}畫出長方形走道`, (await aisle.count()) === 1, await aisle.getAttribute("aria-label").catch(() => "沒有"));
-    check(`${name}：畫完顯示走道寬長可修改`, await p.getByText("選取的走道").isVisible());
-    await p.screenshot({ path: `${OUT}/${name}-aisle-drawn.png`, fullPage: false });
+    // 回到選取模式，點一下走道會跳出編輯視窗
     await p.getByRole("radio", { name: "選取／移動" }).click();
-    // 輸入寬長放走道
-    await p.getByRole("spinbutton", { name: "寬（左右） cm", exact: true }).fill("100");
-    await p.getByRole("spinbutton", { name: "長（前後） cm", exact: true }).fill("250");
+    const ac = await aisle.locator("rect").boundingBox();
+    await p.mouse.click(ac.x + 10, ac.y + 10);
+    check(`${name}：點走道跳出編輯視窗`, await p.getByRole("dialog", { name: "編輯走道" }).isVisible());
+    await p.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+    await p.screenshot({ path: `${OUT}/${name}-aisle-drawn.png`, fullPage: false });
+    // 點機具 → 跳出視窗改長寬高 → 儲存
+    const counter = plan.locator("g[aria-label^='點餐櫃檯']");
+    const cb = await counter.locator("rect").boundingBox();
+    await p.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2);
+    const dlg = p.getByRole("dialog", { name: "編輯機具" });
+    check(`${name}：點機具跳出編輯視窗（長寬高）`, (await dlg.isVisible()) && (await dlg.getByRole("spinbutton", { name: "高 cm" }).inputValue()) === "85");
+    await dlg.getByRole("spinbutton", { name: "寬 cm" }).fill("150");
+    await dlg.getByRole("button", { name: "取消" }).click();
+    check(`${name}：按取消不會改`, (await counter.locator("rect").getAttribute("width")) === "120");
+    await p.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2);
+    await dlg.getByRole("spinbutton", { name: "寬 cm" }).fill("150");
+    await dlg.getByRole("spinbutton", { name: "高 cm" }).fill("100");
+    await dlg.getByRole("button", { name: "儲存" }).click();
+    check(`${name}：按儲存後機具尺寸更新`, (await counter.locator("rect").getAttribute("width")) === "150" && !(await dlg.isVisible()));
+    await undoBtn.click();
+    // 一列新增機具：選機具 → 長寬高 → 新增
+    await p.getByLabel("選擇要新增的機具設備").selectOption("steamer");
+    check(`${name}：選機具自動帶入尺寸`, (await p.getByRole("spinbutton", { name: "寬（cm）", exact: true }).inputValue()) === "80");
+    await p.getByRole("spinbutton", { name: "深（cm）", exact: true }).fill("65");
+    const before = await items.count();
+    await p.getByRole("button", { name: "新增", exact: true }).first().click();
+    check(`${name}：一列新增機具（蒸櫃 80×65）`, (await items.count()) === before + 1 && (await plan.locator("g[aria-label^='蒸櫃 80×65']").count()) === 1);
+    await undoBtn.click();
+    // 更多設定裡輸入寬長放走道
+    await p.getByText("更多設定（名稱、屬於工作站、走道尺寸）").click();
+    await p.getByRole("spinbutton", { name: "走道寬（左右） cm" }).fill("100");
+    await p.getByRole("spinbutton", { name: "走道長（前後） cm" }).fill("250");
     await p.getByRole("button", { name: "放入走道" }).click();
     check(`${name}：輸入寬長放入走道`, (await plan.locator("g[aria-label^='走道2 100×250']").count()) === 1);
-    await p.getByRole("button", { name: "完成" }).click();
     check(`${name}：配置檢查顯示 2 條走道`, await p.getByText("2 條").isVisible());
 
     // 工作站列：名稱與圖示同一列、新增／上移／下移
     const nameBox = await p.getByLabel("第 1 站名稱").boundingBox();
     const iconBox = await p.getByLabel("第 1 站圖示").boundingBox();
     check(`${name}：工作站名稱和圖示在同一列`, Math.abs(nameBox.y - iconBox.y) < 4, `y ${Math.round(nameBox.y)} / ${Math.round(iconBox.y)}`);
-    check(`${name}：按鈕寫「新增」「上移」「下移」`, (await p.getByRole("button", { name: "新增", exact: true }).count()) === 5 && (await p.getByRole("button", { name: "上移" }).count()) === 5 && (await p.getByRole("button", { name: "下移" }).count()) === 5);
+    check(`${name}：按鈕寫「新增」「上移」「下移」`, (await p.getByRole("button", { name: "新增", exact: true }).count()) === 6 && (await p.getByRole("button", { name: "上移" }).count()) === 5 && (await p.getByRole("button", { name: "下移" }).count()) === 5);
     await p.getByRole("button", { name: "下移" }).first().click();
     check(`${name}：下移後第 1、2 站交換`, (await p.getByLabel("第 1 站名稱").inputValue()) === "分單備料");
     await undoBtn.click();

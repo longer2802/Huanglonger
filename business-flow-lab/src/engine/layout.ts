@@ -13,6 +13,8 @@ export interface LayoutItem {
   /** 未旋轉時的寬（左右）與深（前後） */
   w: number;
   d: number;
+  /** 高度（公分），只做標示，不影響平面配置與模擬 */
+  h?: number;
   x: number;
   y: number;
   rot: 0 | 90;
@@ -79,6 +81,10 @@ export const EQUIPMENT_LIBRARY: EquipmentSpec[] = [
 ];
 
 export const findSpec = (key: string) => EQUIPMENT_LIBRARY.find((e) => e.key === key);
+
+/** 常見高度（公分）；沒列出的工作台類用 85 公分。 */
+const HEIGHTS: Record<string, number> = { fridge1: 185, fridge2: 185, showcase: 120, shelf: 180, ice: 90, coffee: 60, table2: 75, table4: 75, table6: 75, toaster: 30, microwave: 30, pickup: 150, hood: 60 };
+export const defaultHeight = (key: string) => HEIGHTS[key] ?? 85;
 export const isTable = (it: LayoutItem) => it.type.startsWith("table");
 
 /** 建議配置時，依工作站圖示放哪一種機具。 */
