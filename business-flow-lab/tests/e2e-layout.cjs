@@ -45,6 +45,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
 
     // 畫走道：手機用手指（觸控事件），電腦用滑鼠
     await p.getByRole("radio", { name: "畫走道" }).click();
+    await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const s1 = await toScreen(p, 330, 120); const s2 = await toScreen(p, 480, 330);
     if (name === "mobile") {
       const cdp = await ctx.newCDPSession(p);
@@ -58,6 +59,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     check(`${name}：在圖上${name === "mobile" ? "用手指" : "用滑鼠"}畫出長方形走道`, (await aisle.count()) === 1, await aisle.getAttribute("aria-label").catch(() => "沒有"));
     // 回到選取模式，點一下走道會跳出編輯視窗
     await p.getByRole("radio", { name: "選取／移動" }).click();
+    await aisle.scrollIntoViewIfNeeded();
     const ac = await aisle.locator("rect").boundingBox();
     await p.mouse.click(ac.x + 10, ac.y + 10);
     check(`${name}：點走道跳出編輯視窗`, await p.getByRole("dialog", { name: "編輯走道" }).isVisible());
@@ -65,6 +67,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await p.screenshot({ path: `${OUT}/${name}-aisle-drawn.png`, fullPage: false });
     // 點機具 → 跳出視窗改長寬高 → 儲存
     const counter = plan.locator("g[aria-label^='點餐櫃檯']");
+    await counter.scrollIntoViewIfNeeded();
     const cb = await counter.locator("rect").boundingBox();
     await p.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2);
     const dlg = p.getByRole("dialog", { name: "編輯機具" });
@@ -105,6 +108,23 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     check(`${name}：回復上一動也能還原工作站順序`, (await p.getByLabel("第 1 站名稱").inputValue()) === "接單結帳");
     const sw = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     check(`${name}：沒有水平捲動`, sw <= 1, `${sw}px`);
+
+    // 量尺寸：從左牆量到點餐櫃檯左邊（會自動貼齊牆與機具邊）
+    await p.getByRole("radio", { name: /量尺寸/ }).click();
+    await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const m1 = await toScreen(p, 4, 385); const m2 = await toScreen(p, 57, 387);
+    await p.mouse.move(m1.x, m1.y); await p.mouse.down(); await p.mouse.move(m2.x, m2.y, { steps: 6 }); await p.mouse.up();
+    const ml = await plan.locator("g[aria-label^='量測']").getAttribute("aria-label").catch(() => "沒有");
+    check(`${name}：量尺寸（牆到櫃檯 60 公分）`, ml === "量測 60 公分", ml);
+    await p.screenshot({ path: `${OUT}/${name}-measure.png`, fullPage: false });
+    await p.getByRole("button", { name: "清除量測" }).click();
+    await p.getByRole("radio", { name: "選取／移動" }).click();
+    // 旋轉場地
+    await p.getByRole("button", { name: "旋轉場地" }).click();
+    check(`${name}：旋轉場地後變成 600×800`, await p.getByText(/場地 600 × 800 公分/).isVisible());
+    await p.screenshot({ path: `${OUT}/${name}-rotated.png`, fullPage: false });
+    await undoBtn.click();
+    check(`${name}：回復上一動轉回 800×600`, await p.getByText(/場地 800 × 600 公分/).isVisible());
 
     // 暫時儲存 → 重新整理仍在
     await p.getByRole("button", { name: "暫時儲存" }).click();

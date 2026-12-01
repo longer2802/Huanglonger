@@ -259,3 +259,21 @@ export function checkLayout(layout: FloorLayout): LayoutCheck {
 export function equipmentCounts(config: ProjectConfig) {
   return config.stations.map((s) => stationItems(config.layout, s.id).length);
 }
+
+/**
+ * 整個場地順時針轉 90 度：寬深互換，所有機具、桌位、走道跟著轉（機具的寬深方向一起轉）。
+ * 原本 (x, y) 的點 → (原深 − y, x)。
+ */
+export function rotateLayoutCW(l: FloorLayout): FloorLayout {
+  const H = l.depthCm;
+  return {
+    ...l,
+    widthCm: l.depthCm,
+    depthCm: l.widthCm,
+    items: l.items.map((it) => {
+      const r = rectOf(it);
+      return { ...it, x: H - r.y2, y: r.x1, rot: it.rot === 90 ? 0 : 90 };
+    }),
+    aisles: (l.aisles ?? []).map((a) => ({ ...a, x: H - (a.y + a.d), y: a.x, w: a.d, d: a.w })),
+  };
+}

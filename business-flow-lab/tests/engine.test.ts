@@ -4,6 +4,7 @@ import { detectCollisions } from "../src/engine/collisions";
 import { buildReport } from "../src/engine/metrics";
 import { buildGrid, findPath } from "../src/engine/path";
 import { ADULT_BODY, preset } from "../src/engine/presets";
+import { checkLayout, rotateLayoutCW } from "../src/engine/layout";
 import { generateArrivals, prepare, simulate } from "../src/engine/simulate";
 import type { ProjectConfig, StaffMove } from "../src/engine/types";
 import { validateConfig } from "../src/engine/validate";
@@ -154,5 +155,14 @@ describe("模擬引擎（工作區＋人員走動）", () => {
       const inside = p.x > it.x && p.x < it.x + (it.rot ? it.d : it.w) && p.y > it.y && p.y < it.y + (it.rot ? it.w : it.d);
       expect(inside).toBe(false);
     }
+  });
+
+  it("旋轉場地：寬深互換、機具都還在場內、轉四次回到原樣", () => {
+    const l = { ...demo().layout, aisles: [{ id: "a1", name: "走道1", x: 300, y: 100, w: 120, d: 300 }] };
+    const r = rotateLayoutCW(l);
+    expect([r.widthCm, r.depthCm]).toEqual([600, 800]);
+    expect(checkLayout(r).issues.filter((x) => x.kind === "outside" || x.kind === "overlap")).toEqual([]);
+    expect(r.aisles![0]).toMatchObject({ w: 300, d: 120 });
+    expect(rotateLayoutCW(rotateLayoutCW(rotateLayoutCW(r)))).toEqual(l);
   });
 });

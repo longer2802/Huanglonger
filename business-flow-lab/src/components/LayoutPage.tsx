@@ -2,9 +2,9 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Plus, RotateCw, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -22,7 +22,8 @@ interface Props {
 }
 
 type Sel = { kind: "item" | "aisle"; id: string } | null;
-type Mode = "select" | "aisle";
+type Mode = "select" | "aisle" | "measure";
+type Measure = { a: { x: number; y: number }; b: { x: number; y: number } };
 
 const SNAP = 5;
 const snap = (v: number) => Math.round(v / SNAP) * SNAP;
@@ -51,6 +52,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const fileRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{ kind: "item" | "aisle"; id: string; dx: number; dy: number; moved: boolean } | null>(null);
   const drawStart = useRef<{ x: number; y: number } | null>(null);
+  const [measures, setMeasures] = useState<Measure[]>([]);
+  const [measuring, setMeasuring] = useState<Measure | null>(null);
 
   const view = draft ?? layout;
   const check = useMemo(() => checkLayout(view), [view]);
@@ -143,7 +146,36 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setSel({ kind: "aisle", id: a.id });
     svgRef.current?.setPointerCapture(e.pointerId);
   };
+  /** 量尺寸的端點：靠近機具、走道或牆的邊（15 公分內）就貼上去，否則對齊 5 公分格。 */
+  const snapMeasure = (p: { x: number; y: number }, from?: { x: number; y: number }) => {
+    const xs = [0, W, ...layout.items.flatMap((it) => { const r = rectOf(it); return [r.x1, r.x2]; }), ...aisles.flatMap((a) => [a.x, a.x + a.w])];
+    const ys = [0, H, ...layout.items.flatMap((it) => { const r = rectOf(it); return [r.y1, r.y2]; }), ...aisles.flatMap((a) => [a.y, a.y + a.d])];
+    const near = (v: number, list: number[]) => {
+      const e = list.reduce((best, x) => (Math.abs(x - v) < Math.abs(best - v) ? x : best), list[0]);
+      return Math.abs(e - v) <= 15 ? e : snap(v);
+    };
+    let x = near(p.x, xs);
+    let y = near(p.y, ys);
+    // 幾乎水平或垂直時拉直
+    if (from) {
+      if (Math.abs(y - from.y) <= Math.abs(x - from.x) * 0.09) y = from.y;
+      else if (Math.abs(x - from.x) <= Math.abs(y - from.y) * 0.09) x = from.x;
+    }
+    return { x: Math.min(W, Math.max(0, x)), y: Math.min(H, Math.max(0, y)) };
+  };
+  const rotatePlan = () => {
+    setLayout(rotateLayoutCW(layout));
+    setMeasures([]);
+    setSel(null);
+    setNotice({ text: `場地已順時針轉 90°，現在是 ${H}×${W} 公分（可以按「回復上一動」轉回來）`, tone: "ok" });
+  };
   const onBgDown = (e: ReactPointerEvent) => {
+    if (mode === "measure") {
+      const a = snapMeasure(toPlan(svgRef.current, e));
+      setMeasuring({ a, b: a });
+      svgRef.current?.setPointerCapture(e.pointerId);
+      return;
+    }
     if (mode !== "aisle") {
       setSel(null);
       return;
@@ -156,6 +188,10 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   };
   const onMove = (e: ReactPointerEvent) => {
     const p = toPlan(svgRef.current, e);
+    if (measuring) {
+      setMeasuring({ a: measuring.a, b: snapMeasure(p, measuring.a) });
+      return;
+    }
     if (drawStart.current) {
       const s = drawStart.current;
       const x2 = Math.min(W, Math.max(0, snap(p.x)));
@@ -171,6 +207,12 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     else setDraft({ ...base, aisles: (base.aisles ?? []).map((a) => (a.id === dr.id ? clampAisle({ ...a, x: snap(p.x - dr.dx), y: snap(p.y - dr.dy) }) : a)) });
   };
   const onUp = () => {
+    if (measuring) {
+      const len = Math.hypot(measuring.b.x - measuring.a.x, measuring.b.y - measuring.a.y);
+      if (len >= 5) setMeasures((m) => [...m.slice(-4), measuring]);
+      setMeasuring(null);
+      return;
+    }
     if (drawStart.current) {
       drawStart.current = null;
       if (drawing && drawing.w >= 30 && drawing.d >= 30) addAisle(drawing);
@@ -291,13 +333,23 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             onChange={(m) => {
               setMode(m);
               setSel(null);
-              setNotice(m === "aisle" ? { text: "畫走道：在平面圖上按住拖曳，放開就完成一條走道。畫完按「選取／移動」回到一般模式。", tone: "ok" } : null);
+              setNotice(
+                m === "aisle"
+                  ? { text: "畫走道：在平面圖上按住拖曳，放開就完成一條走道。畫完按「選取／移動」回到一般模式。", tone: "ok" }
+                  : m === "measure"
+                    ? { text: "量尺寸：從一點按住拖到另一點，就會顯示距離。靠近機具或牆邊會自動貼齊，接近水平或垂直會自動拉直。", tone: "ok" }
+                    : null,
+              );
             }}
             options={[
               { value: "select", label: "選取／移動" },
               { value: "aisle", label: "畫走道" },
+              { value: "measure", label: "📏 量尺寸" },
             ]}
           />
+          <button className="btn-ghost" onClick={rotatePlan} title="整個場地順時針轉 90 度">
+            <RotateCw className="h-4 w-4" /> 旋轉場地
+          </button>
           <span className="hidden flex-1 sm:block" />
           <button className="btn-ghost" onClick={save}>
             <Save className="h-4 w-4" /> 暫時儲存
@@ -382,7 +434,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           </div>
         ) : null}
 
-        <div className={`overflow-hidden rounded-xl border bg-cream-50 ${mode === "aisle" ? "border-sky-400 ring-2 ring-sky-200" : "border-cream-200"}`} tabIndex={0} onKeyDown={onKey} aria-label="平面圖：選取後可用方向鍵移動、R 旋轉、Delete 移除">
+        <div className={`overflow-hidden rounded-xl border bg-cream-50 ${mode === "aisle" ? "border-sky-400 ring-2 ring-sky-200" : mode === "measure" ? "border-pink-400 ring-2 ring-pink-200" : "border-cream-200"}`} tabIndex={0} onKeyDown={onKey} aria-label="平面圖：選取後可用方向鍵移動、R 旋轉、Delete 移除">
           <FloorPlan
             layout={view}
             stations={c.stations}
@@ -395,20 +447,57 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             onBgDown={onBgDown}
             onMove={onMove}
             onUp={onUp}
-            cursor={mode === "aisle" ? "crosshair" : undefined}
+            cursor={mode !== "select" ? "crosshair" : undefined}
           >
-            {({ fs }) =>
-              drawing ? (
+            {({ fs }) => (
+              <>
+                {[...measures, ...(measuring ? [measuring] : [])].map((m, k) => {
+                  const dx = m.b.x - m.a.x;
+                  const dy = m.b.y - m.a.y;
+                  const len = Math.hypot(dx, dy);
+                  if (len < 1) return null;
+                  const mx = (m.a.x + m.b.x) / 2;
+                  const my = (m.a.y + m.b.y) / 2;
+                  const label = `${Math.round(len)} cm` + (Math.abs(dx) > 1 && Math.abs(dy) > 1 ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
+                  const tw = label.length * fs * 0.55 + fs;
+                  return (
+                    <g key={`m${k}`} pointerEvents="none" aria-label={`量測 ${Math.round(len)} 公分`}>
+                      <line x1={m.a.x} y1={m.a.y} x2={m.b.x} y2={m.b.y} stroke="#DB2777" strokeWidth={fs / 6} />
+                      <circle cx={m.a.x} cy={m.a.y} r={fs / 3} fill="#DB2777" />
+                      <circle cx={m.b.x} cy={m.b.y} r={fs / 3} fill="#DB2777" />
+                      <rect x={mx - tw / 2} y={my - fs * 0.85} width={tw} height={fs * 1.3} rx={fs * 0.3} fill="#fff" stroke="#DB2777" strokeWidth={fs / 12} />
+                      <text x={mx} y={my + fs * 0.12} textAnchor="middle" fontSize={fs * 0.85} fontWeight="800" fill="#9D174D" className="num">
+                        {label}
+                      </text>
+                    </g>
+                  );
+                })}
+                {drawing ? (
                 <g pointerEvents="none">
                   <rect x={drawing.x} y={drawing.y} width={drawing.w} height={drawing.d} fill="#BFDBFE" fillOpacity="0.6" stroke="#2563EB" strokeWidth={fs / 5} strokeDasharray={`${fs / 1.2} ${fs / 2.5}`} />
                   <text x={drawing.x + drawing.w / 2} y={drawing.y + drawing.d / 2 + fs * 0.35} textAnchor="middle" fontSize={fs} fontWeight="800" fill="#1E3A8A" className="num">
                     {drawing.w}×{drawing.d}
                   </text>
                 </g>
-              ) : null
-            }
+                ) : null}
+              </>
+            )}
           </FloorPlan>
         </div>
+        {measures.length ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-pink-800">
+            <Ruler className="h-4 w-4" />
+            {measures.map((m, k) => (
+              <span key={k} className="chip bg-pink-50 text-pink-800">
+                {Math.round(Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y))} cm
+              </span>
+            ))}
+            <button className="text-xs font-semibold underline" onClick={() => setMeasures([])}>
+              清除量測
+            </button>
+            <span className="text-slate-400">（量測線只顯示在畫面上，不會存檔）</span>
+          </div>
+        ) : null}
         {/* 新增機具設備：一列完成，其他設定收在下拉 */}
         <div className="mt-3 rounded-xl border border-cream-200 bg-cream-50 p-2.5">
           <div className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_6rem_auto]">
