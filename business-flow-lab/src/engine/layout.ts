@@ -279,3 +279,12 @@ export function rotateLayoutCW(l: FloorLayout): FloorLayout {
     aisles: (l.aisles ?? []).map((a) => ({ ...a, x: H - (a.y + a.d), y: a.x, w: a.d, d: a.w })),
   };
 }
+
+/** 機具原地轉 90 度：以中心點為軸，寬深方向互換，位置不會跑掉。 */
+export function rotateItemInPlace(it: LayoutItem): LayoutItem {
+  const f = footprint(it);
+  const cx = it.x + f.w / 2;
+  const cy = it.y + f.h / 2;
+  // 轉完後佔用的寬＝原本的高
+  return { ...it, rot: it.rot === 90 ? 0 : 90, x: cx - f.h / 2, y: cy - f.w / 2 };
+}

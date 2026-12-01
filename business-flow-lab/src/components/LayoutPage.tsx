@@ -4,7 +4,7 @@
  */
 import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -177,6 +177,12 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     }
     return { x: Math.min(W, Math.max(0, x)), y: Math.min(H, Math.max(0, y)) };
   };
+  /** 旋轉選取中的機具（以中心為軸）；沒有選取時才旋轉整個場地 */
+  const rotateSelected = () => {
+    if (!selItem) return;
+    updateItem(selItem.id, clampItem(rotateItemInPlace(selItem)));
+    setNotice({ text: `「${selItem.name}」已轉 90°`, tone: "ok" });
+  };
   const rotatePlan = () => {
     setLayout(rotateLayoutCW(layout));
     setMeasures([]);
@@ -273,7 +279,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
       const [dx, dy] = delta[e.key];
       if (selItem) updateItem(selItem.id, clampItem({ ...selItem, x: selItem.x + dx, y: selItem.y + dy }), `move-${selItem.id}`);
       if (selAisle) updateAisle(selAisle.id, clampAisle({ ...selAisle, x: selAisle.x + dx, y: selAisle.y + dy }), `move-${selAisle.id}`);
-    } else if (e.key.toLowerCase() === "r" && selItem) updateItem(selItem.id, clampItem({ ...selItem, rot: selItem.rot === 90 ? 0 : 90 }));
+    } else if (e.key.toLowerCase() === "r" && selItem) rotateSelected();
   };
 
   // ---- 工作站 ----
@@ -394,7 +400,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             ))}
           </span>
           <span className="mx-0.5 hidden h-6 w-px bg-cream-200 sm:block" aria-hidden />
-          <IconButton label="旋轉場地" onClick={rotatePlan}>
+          <IconButton label={selItem ? `旋轉「${selItem.name}」` : "旋轉場地"} onClick={selItem ? rotateSelected : rotatePlan}>
             <RotateCw className="h-5 w-5" />
           </IconButton>
           <IconButton label="建議配置" onClick={() => setConfirm("suggest")}>
@@ -499,8 +505,13 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
         {selected && mode === "select" && !dialog ? (
           <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-forest-200 bg-forest-50 px-3 py-1.5 text-sm">
             <span className="min-w-0 flex-1 truncate">
-              已選取「<b>{selected.name}</b>」<span className="hidden text-xs text-slate-500 sm:inline">・電腦可按 Delete 刪除、方向鍵微調</span>
+              已選取「<b>{selected.name}</b>」<span className="hidden text-xs text-slate-500 sm:inline">・旋轉鈕會轉這件；電腦可按 Delete 刪除、R 旋轉、方向鍵微調</span>
             </span>
+            {selItem ? (
+              <button className="btn-ghost px-2 py-1 text-xs" onClick={rotateSelected}>
+                <RotateCw className="h-3.5 w-3.5" /> 旋轉
+              </button>
+            ) : null}
             <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setDialog(sel)}>
               編輯
             </button>
@@ -829,7 +840,7 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {it ? (
             <>
-              <button className="btn-ghost px-2.5" onClick={() => setIt({ ...it, rot: it.rot === 90 ? 0 : 90 })} title="旋轉 90 度（按儲存後套用）">
+              <button className="btn-ghost px-2.5" onClick={() => setIt(rotateItemInPlace(it))} title="旋轉 90 度（按儲存後套用）">
                 <RotateCw className="h-4 w-4" /> {it.rot === 90 ? "已轉 90°" : "旋轉"}
               </button>
               <button

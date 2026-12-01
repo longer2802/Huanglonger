@@ -139,7 +139,22 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await p.screenshot({ path: `${OUT}/${name}-measure.png`, fullPage: false });
     await p.getByRole("button", { name: "清除量測" }).click();
     await p.getByRole("radio", { name: "選取／移動" }).click();
-    // 旋轉場地
+    // 選取四人桌後按工具列的旋轉：只轉這張桌子，場地不變
+    const t2 = plan.locator("g[aria-label^='四人桌2']");
+    await t2.scrollIntoViewIfNeeded();
+    const tb = await t2.locator("rect").boundingBox();
+    await p.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
+    await p.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+    await p.getByRole("button", { name: "旋轉「四人桌2」" }).click();
+    const t2r = t2.locator("rect");
+    check(`${name}：選取機具時旋轉鈕只轉該機具（場地不變）`, (await t2r.getAttribute("width")) === "75" && (await t2r.getAttribute("height")) === "120" && (await p.getByText(/場地 800 × 600 公分/).isVisible()));
+    await undoBtn.click();
+    await p.getByRole("button", { name: "取消選取", exact: true }).click().catch(() => {});
+    await p.keyboard.press("Escape");
+    // 沒有選取時：旋轉場地
+    await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const bg = await toScreen(p, 760, 300);
+    await p.mouse.click(bg.x, bg.y);
     await p.getByRole("button", { name: "旋轉場地" }).click();
     check(`${name}：旋轉場地後變成 600×800`, await p.getByText(/場地 600 × 800 公分/).isVisible());
     await p.screenshot({ path: `${OUT}/${name}-rotated.png`, fullPage: false });

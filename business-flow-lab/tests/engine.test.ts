@@ -4,7 +4,7 @@ import { detectCollisions } from "../src/engine/collisions";
 import { buildReport } from "../src/engine/metrics";
 import { buildGrid, findPath } from "../src/engine/path";
 import { ADULT_BODY, preset } from "../src/engine/presets";
-import { checkLayout, rotateLayoutCW } from "../src/engine/layout";
+import { checkLayout, rectOf, rotateItemInPlace, rotateLayoutCW } from "../src/engine/layout";
 import { generateArrivals, prepare, simulate } from "../src/engine/simulate";
 import type { ProjectConfig, StaffMove } from "../src/engine/types";
 import { validateConfig } from "../src/engine/validate";
@@ -164,5 +164,16 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(checkLayout(r).issues.filter((x) => x.kind === "outside" || x.kind === "overlap")).toEqual([]);
     expect(r.aisles![0]).toMatchObject({ w: 300, d: 120 });
     expect(rotateLayoutCW(rotateLayoutCW(rotateLayoutCW(r)))).toEqual(l);
+  });
+
+  it("機具原地旋轉：中心不動、寬深互換", () => {
+    const t = { id: "t", type: "table4", name: "四人桌", w: 120, d: 75, x: 100, y: 200, rot: 0 as const, stationId: null };
+    const r = rotateItemInPlace(t);
+    const a = rectOf(t);
+    const b = rectOf(r);
+    expect([b.x2 - b.x1, b.y2 - b.y1]).toEqual([75, 120]);
+    expect(Math.abs((a.x1 + a.x2) / 2 - (b.x1 + b.x2) / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs((a.y1 + a.y2) / 2 - (b.y1 + b.y2) / 2)).toBeLessThanOrEqual(1);
+    expect(rotateItemInPlace(r)).toMatchObject({ x: 100, y: 200, rot: 0 });
   });
 });
