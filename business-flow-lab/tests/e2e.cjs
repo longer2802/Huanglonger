@@ -29,7 +29,7 @@ const plan = (p) => p.locator("svg[aria-label^='工作區平面圖']");
 
     // 1 工作區
     await plan(p).waitFor();
-    const items = plan(p).locator("g[role=button]");
+    const items = plan(p).locator("g[role=button][aria-label$='公分']");
     check(`${name} 1 工作區：示範店 12 件機具與桌位`, (await items.count()) === 12);
     await noHScroll(p, `${name} 1 工作區`);
     await p.screenshot({ path: `${OUT}/${name}-1-layout.png`, fullPage: name === "mobile" });

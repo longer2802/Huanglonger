@@ -52,6 +52,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const fileRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{ kind: "item" | "aisle"; id: string; dx: number; dy: number; moved: boolean } | null>(null);
   const drawStart = useRef<{ x: number; y: number } | null>(null);
+  /** 拖曳場地邊框調整大小；用開始時的座標換算，避免畫面縮放造成越拉越大 */
+  const resizing = useRef<{ edge: "right" | "bottom" | "corner"; inv: DOMMatrix } | null>(null);
   const [measures, setMeasures] = useState<Measure[]>([]);
   const [measuring, setMeasuring] = useState<Measure | null>(null);
 
@@ -61,6 +63,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const warnIds = new Set(check.issues.filter((x) => x.kind === "narrow" || x.kind === "aisle").flatMap((x) => x.ids));
   const selItem = sel?.kind === "item" ? view.items.find((it) => it.id === sel.id) ?? null : null;
   const selAisle = sel?.kind === "aisle" ? (view.aisles ?? []).find((a) => a.id === sel.id) ?? null : null;
+  const selected = selItem ?? selAisle;
 
   // ---- 修改＋回復上一動 ----
   /** 每次修改先記下目前狀態；同一個欄位連續打字（1.5 秒內）只記一次。 */
@@ -84,9 +87,17 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (e.target as HTMLElement)?.isContentEditable;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !typing) {
         e.preventDefault();
         undo();
+      }
+      // Delete（或 Backspace）直接刪除選取中的機具／走道，編輯視窗開著時也可以
+      if ((e.key === "Delete" || e.key === "Backspace") && !typing) {
+        const target = dialog ?? sel;
+        if (!target) return;
+        e.preventDefault();
+        deleteTarget(target);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -124,11 +135,13 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setSel({ kind: "aisle", id: a.id });
     setNotice({ text: `已標示「${a.name}」（${a.w}×${a.d} 公分）`, tone: "ok" });
   };
-  const removeSelected = () => {
-    if (!sel) return;
-    if (sel.kind === "item") setLayout({ ...layout, items: layout.items.filter((it) => it.id !== sel.id) });
-    else setLayout({ ...layout, aisles: aisles.filter((a) => a.id !== sel.id) });
+  const deleteTarget = (t: NonNullable<Sel>) => {
+    const name = t.kind === "item" ? layout.items.find((it) => it.id === t.id)?.name : aisles.find((a) => a.id === t.id)?.name;
+    if (t.kind === "item") setLayout({ ...layout, items: layout.items.filter((it) => it.id !== t.id) });
+    else setLayout({ ...layout, aisles: aisles.filter((a) => a.id !== t.id) });
     setSel(null);
+    setDialog(null);
+    setNotice({ text: `已刪除「${name ?? ""}」（按「回復上一動」可以救回來）`, tone: "ok" });
   };
 
   // ---- 拖曳移動、畫走道 ----
@@ -186,7 +199,22 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setDrawing({ ...start, w: 0, d: 0 });
     svgRef.current?.setPointerCapture(e.pointerId);
   };
+  const onResizeDown = (e: ReactPointerEvent, edge: "right" | "bottom" | "corner") => {
+    e.stopPropagation();
+    const svg = svgRef.current;
+    if (!svg) return;
+    resizing.current = { edge, inv: svg.getScreenCTM()!.inverse() };
+    setSel(null);
+    svg.setPointerCapture(e.pointerId);
+  };
   const onMove = (e: ReactPointerEvent) => {
+    if (resizing.current) {
+      const { edge, inv } = resizing.current;
+      const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(inv);
+      const clamp = (v: number) => Math.min(3000, Math.max(100, Math.round(v / 10) * 10));
+      setDraft({ ...layout, widthCm: edge === "bottom" ? W : clamp(q.x), depthCm: edge === "right" ? H : clamp(q.y) });
+      return;
+    }
     const p = toPlan(svgRef.current, e);
     if (measuring) {
       setMeasuring({ a: measuring.a, b: snapMeasure(p, measuring.a) });
@@ -207,6 +235,15 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     else setDraft({ ...base, aisles: (base.aisles ?? []).map((a) => (a.id === dr.id ? clampAisle({ ...a, x: snap(p.x - dr.dx), y: snap(p.y - dr.dy) }) : a)) });
   };
   const onUp = () => {
+    if (resizing.current) {
+      resizing.current = null;
+      if (draft && (draft.widthCm !== W || draft.depthCm !== H)) {
+        setLayout(draft);
+        setNotice({ text: `場地改成 ${draft.widthCm}×${draft.depthCm} 公分`, tone: "ok" });
+      }
+      setDraft(null);
+      return;
+    }
     if (measuring) {
       const len = Math.hypot(measuring.b.x - measuring.a.x, measuring.b.y - measuring.a.y);
       if (len >= 5) setMeasures((m) => [...m.slice(-4), measuring]);
@@ -235,9 +272,6 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
       const [dx, dy] = delta[e.key];
       if (selItem) updateItem(selItem.id, clampItem({ ...selItem, x: selItem.x + dx, y: selItem.y + dy }), `move-${selItem.id}`);
       if (selAisle) updateAisle(selAisle.id, clampAisle({ ...selAisle, x: selAisle.x + dx, y: selAisle.y + dy }), `move-${selAisle.id}`);
-    } else if (e.key === "Delete" || e.key === "Backspace") {
-      e.preventDefault();
-      removeSelected();
     } else if (e.key.toLowerCase() === "r" && selItem) updateItem(selItem.id, clampItem({ ...selItem, rot: selItem.rot === 90 ? 0 : 90 }));
   };
 
@@ -379,9 +413,9 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
         {savedAt ? <p className="-mt-1 mb-2 text-[11px] text-slate-400">上次暫時儲存：{new Date(savedAt).toLocaleString("zh-TW", { hour12: false })}（每次修改也會自動存在這台裝置）</p> : null}
 
         <div className="mb-3 grid max-w-xl grid-cols-3 gap-3">
-          <NumField label="場地寬（左右）" value={W} min={100} suffix="cm" onChange={(v) => Number.isFinite(v) && v >= 100 && setLayout({ ...layout, widthCm: Math.min(3000, v) }, "room-w")} />
-          <NumField label="場地深（前後）" value={H} min={100} suffix="cm" onChange={(v) => Number.isFinite(v) && v >= 100 && setLayout({ ...layout, depthCm: Math.min(3000, v) }, "room-d")} />
-          <NumField label="最小走道寬" value={layout.aisleCm} min={30} suffix="cm" onChange={(v) => Number.isFinite(v) && v >= 30 && setLayout({ ...layout, aisleCm: v }, "room-a")} />
+          <SizeField label="場地寬（左右）" value={W} min={100} max={3000} onCommit={(v) => setLayout({ ...layout, widthCm: v }, "room-w")} />
+          <SizeField label="場地深（前後）" value={H} min={100} max={3000} onCommit={(v) => setLayout({ ...layout, depthCm: v }, "room-d")} />
+          <SizeField label="最小走道寬" value={layout.aisleCm} min={30} max={300} onCommit={(v) => setLayout({ ...layout, aisleCm: v }, "room-a")} />
         </div>
 
         {pendingImport ? (
@@ -434,6 +468,19 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           </div>
         ) : null}
 
+        {selected && mode === "select" && !dialog ? (
+          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-forest-200 bg-forest-50 px-3 py-1.5 text-sm">
+            <span className="min-w-0 flex-1 truncate">
+              已選取「<b>{selected.name}</b>」<span className="hidden text-xs text-slate-500 sm:inline">・電腦可按 Delete 刪除、方向鍵微調</span>
+            </span>
+            <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setDialog(sel)}>
+              編輯
+            </button>
+            <button className="btn-danger px-2 py-1 text-xs" onClick={() => sel && deleteTarget(sel)}>
+              <Trash2 className="h-3.5 w-3.5" /> 刪除
+            </button>
+          </div>
+        ) : null}
         <div className={`overflow-hidden rounded-xl border bg-cream-50 ${mode === "aisle" ? "border-sky-400 ring-2 ring-sky-200" : mode === "measure" ? "border-pink-400 ring-2 ring-pink-200" : "border-cream-200"}`} tabIndex={0} onKeyDown={onKey} aria-label="平面圖：選取後可用方向鍵移動、R 旋轉、Delete 移除">
           <FloorPlan
             layout={view}
@@ -451,6 +498,26 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           >
             {({ fs }) => (
               <>
+                {mode === "select"
+                  ? (
+                      [
+                        ["right", view.widthCm, view.depthCm / 2, "ew-resize"],
+                        ["bottom", view.widthCm / 2, view.depthCm, "ns-resize"],
+                        ["corner", view.widthCm, view.depthCm, "nwse-resize"],
+                      ] as const
+                    ).map(([edge, x, y, cur]) => (
+                      <g key={edge} onPointerDown={(e) => onResizeDown(e, edge)} style={{ cursor: cur }} role="button" aria-label={edge === "right" ? "拖曳調整場地寬" : edge === "bottom" ? "拖曳調整場地深" : "拖曳調整場地寬和深"}>
+                        <circle cx={x} cy={y} r={fs * 1.6} fill="transparent" />
+                        <rect x={x - fs * 0.55} y={y - fs * 0.55} width={fs * 1.1} height={fs * 1.1} rx={fs * 0.25} fill="#fff" stroke="#1D4432" strokeWidth={fs / 6} />
+                        <path d={edge === "right" ? `M${x - fs * 0.25} ${y}h${fs * 0.5}` : edge === "bottom" ? `M${x} ${y - fs * 0.25}v${fs * 0.5}` : `M${x - fs * 0.25} ${y - fs * 0.25}l${fs * 0.5} ${fs * 0.5}`} stroke="#1D4432" strokeWidth={fs / 7} />
+                      </g>
+                    ))
+                  : null}
+                {draft && (draft.widthCm !== W || draft.depthCm !== H) ? (
+                  <text x={view.widthCm / 2} y={view.depthCm / 2} textAnchor="middle" fontSize={fs * 1.6} fontWeight="800" fill="#1D4432" stroke="#fff" strokeWidth={fs / 4} paintOrder="stroke" pointerEvents="none" className="num">
+                    {view.widthCm} × {view.depthCm} cm
+                  </text>
+                ) : null}
                 {[...measures, ...(measuring ? [measuring] : [])].map((m, k) => {
                   const dx = m.b.x - m.a.x;
                   const dy = m.b.y - m.a.y;
@@ -654,17 +721,11 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           item={dialog.kind === "item" ? layout.items.find((it) => it.id === dialog.id) ?? null : null}
           aisle={dialog.kind === "aisle" ? aisles.find((a) => a.id === dialog.id) ?? null : null}
           stationSelect={stationSelect}
-          onClose={() => {
-            setDialog(null);
-            setSel(null);
-          }}
+          onClose={() => setDialog(null)}
           onSaveItem={(it) => updateItem(it.id, clampItem(it))}
           onSaveAisle={(a) => updateAisle(a.id, clampAisle(a))}
           onCopy={(it) => addItem({ type: it.type, name: it.name, w: it.w, d: it.d, h: it.h, stationId: it.stationId })}
-          onRemove={() => {
-            if (dialog.kind === "item") setLayout({ ...layout, items: layout.items.filter((it) => it.id !== dialog.id) });
-            else setLayout({ ...layout, aisles: aisles.filter((a) => a.id !== dialog.id) });
-          }}
+          onRemove={() => deleteTarget(dialog)}
         />
       ) : null}
     </div>
@@ -778,5 +839,50 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
         </div>
       </div>
     </div>
+  );
+}
+
+/** 場地尺寸欄位：可以自由輸入（打到一半不會被擋），數字合理就立刻套用，離開欄位時不合理就恢復原值。 */
+function SizeField({ label, value, min, max, onCommit }: { label: string; value: number; min: number; max: number; onCommit: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!focused) setText(String(value));
+  }, [value, focused]);
+  const n = Number(text);
+  const ok = text.trim() !== "" && Number.isFinite(n) && n >= min && n <= max;
+  return (
+    <label className="block min-w-0">
+      <span className="label">{label}</span>
+      <span className="relative block">
+        <input
+          type="number"
+          inputMode="numeric"
+          className={`field num pr-10 ${!ok ? "border-red-400 focus:border-red-500 focus:ring-red-100" : ""}`}
+          value={text}
+          min={min}
+          max={max}
+          onFocus={() => setFocused(true)}
+          onChange={(e) => {
+            const t = e.target.value;
+            setText(t);
+            // 停止輸入 0.6 秒後才套用，避免打 1200 時先變成 120
+            window.clearTimeout(timer.current);
+            const v = Number(t);
+            if (t.trim() !== "" && Number.isFinite(v) && v >= min && v <= max) timer.current = window.setTimeout(() => onCommit(Math.round(v)), 600);
+          }}
+          onBlur={() => {
+            setFocused(false);
+            window.clearTimeout(timer.current);
+            if (ok && Math.round(n) !== value) onCommit(Math.round(n));
+            else if (!ok) setText(String(value));
+          }}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
+        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-400">cm</span>
+      </span>
+      {!ok && focused ? <span className="mt-0.5 block text-[11px] text-red-600">請輸入 {min}～{max}</span> : null}
+    </label>
   );
 }

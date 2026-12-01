@@ -126,6 +126,38 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await undoBtn.click();
     check(`${name}：回復上一動轉回 800×600`, await p.getByText(/場地 800 × 600 公分/).isVisible());
 
+    // 場地寬深可自由輸入（打字過程不會被擋），也能拖曳邊框調整
+    const wField = p.getByRole("spinbutton", { name: /場地寬/ });
+    await wField.fill("");
+    await wField.type("1000");
+    await wField.press("Enter");
+    check(`${name}：場地寬自由輸入 1000`, await p.getByText(/場地 1000 × 600 公分/).isVisible());
+    await undoBtn.click();
+    await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const handle = plan.getByRole("button", { name: "拖曳調整場地深" });
+    const hb = await handle.boundingBox();
+    await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2); await p.mouse.down();
+    await p.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 + 40, { steps: 6 }); await p.mouse.up();
+    const deep = await p.getByRole("spinbutton", { name: /場地深/ }).inputValue();
+    check(`${name}：拖曳邊框把場地拉深`, Number(deep) > 600, `深 ${deep}`);
+    await undoBtn.click();
+    // Delete 快速刪除：點機具（跳出視窗）直接按 Delete
+    const sinkG = plan.locator("g[aria-label^='水槽']");
+    await sinkG.scrollIntoViewIfNeeded();
+    const sb = await sinkG.locator("rect").boundingBox();
+    await p.mouse.click(sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await p.keyboard.press("Delete");
+    check(`${name}：按 Delete 刪除機具`, (await sinkG.count()) === 0 && !(await p.getByRole("dialog").isVisible()));
+    await undoBtn.click();
+    check(`${name}：回復上一動救回刪除的機具`, (await sinkG.count()) === 1);
+    // 拖曳後選取列的「刪除」按鈕（平板沒有鍵盤時）
+    const fr = plan.locator("g[aria-label^='雙門冰箱']");
+    const fb = await fr.locator("rect").boundingBox();
+    await p.mouse.move(fb.x + fb.width / 2, fb.y + fb.height / 2); await p.mouse.down(); await p.mouse.move(fb.x + fb.width / 2 + 20, fb.y + fb.height / 2 + 20, { steps: 4 }); await p.mouse.up();
+    await p.getByRole("button", { name: "刪除", exact: true }).click();
+    check(`${name}：選取列的「刪除」按鈕`, (await fr.count()) === 0);
+    await undoBtn.click(); await undoBtn.click();
+
     // 暫時儲存 → 重新整理仍在
     await p.getByRole("button", { name: "暫時儲存" }).click();
     check(`${name}：暫時儲存提示`, await p.getByText(/已暫時儲存在這台裝置/).isVisible());
