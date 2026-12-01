@@ -2,7 +2,7 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Lock, LockOpen, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
@@ -10,7 +10,7 @@ import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
 import { buildPlanSvg, parsePlanFile, type PlanFile } from "../lib/planfile";
 import FloorPlan, { toPlan } from "./FloorPlan";
-import { ICON_LABELS, NumField, Section, Segmented, Stat, StationIcon, TextField, stationColor } from "./ui";
+import { ICON_LABELS, IconButton, NumField, Section, Stat, StationIcon, TextField, stationColor } from "./ui";
 
 interface Props {
   config: ProjectConfig;
@@ -358,43 +358,58 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   return (
     <div className="space-y-4">
       <Section title={`場地 ${W} × ${H} 公分（${((W * H) / 10000).toFixed(1)} 平方公尺・約 ${((W * H) / 33058).toFixed(1)} 坪）`} icon={<LayoutGrid className="h-5 w-5" />}>
-        {/* 工具列 */}
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <button className="btn-ghost" onClick={undo} disabled={!history.length} title="回復到上一個動作（電腦也可按 Ctrl＋Z）">
-            <Undo2 className="h-4 w-4" /> 回復上一動
-          </button>
-          <Segmented
-            value={mode}
-            onChange={(m) => {
-              setMode(m);
-              setSel(null);
-              setNotice(
-                m === "aisle"
-                  ? { text: "畫走道：在平面圖上按住拖曳，放開就完成一條走道。畫完按「選取／移動」回到一般模式。", tone: "ok" }
-                  : m === "measure"
-                    ? { text: "量尺寸：從一點按住拖到另一點，就會顯示距離。靠近機具或牆邊會自動貼齊，接近水平或垂直會自動拉直。", tone: "ok" }
-                    : null,
-              );
-            }}
-            options={[
-              { value: "select", label: "選取／移動" },
-              { value: "aisle", label: "畫走道" },
-              { value: "measure", label: "📏 量尺寸" },
-            ]}
-          />
-          <button className="btn-ghost" onClick={rotatePlan} title="整個場地順時針轉 90 度">
-            <RotateCw className="h-4 w-4" /> 旋轉場地
-          </button>
-          <span className="hidden flex-1 sm:block" />
-          <button className="btn-ghost" onClick={save}>
-            <Save className="h-4 w-4" /> 暫時儲存
-          </button>
-          <button className="btn-ghost" onClick={download}>
-            <Download className="h-4 w-4" /> 下載平面圖
-          </button>
-          <button className="btn-ghost" onClick={() => fileRef.current?.click()}>
-            <Upload className="h-4 w-4" /> 匯入平面圖
-          </button>
+        {/* 工具列：只放圖示，按住（或滑鼠停留）才顯示名稱 */}
+        <div className="mb-3 flex flex-wrap items-center gap-1 sm:gap-1.5" role="toolbar" aria-label="工作區工具列">
+          <IconButton label="回復上一動" onClick={undo} disabled={!history.length}>
+            <Undo2 className="h-5 w-5" />
+          </IconButton>
+          <span className="mx-0.5 hidden h-6 w-px bg-cream-200 sm:block" aria-hidden />
+          <span role="radiogroup" aria-label="編輯模式" className="inline-flex gap-1 sm:gap-1.5">
+            {(
+              [
+                ["select", "選取／移動", <MousePointer2 key="i" className="h-5 w-5" />],
+                ["aisle", "畫走道", <SquareDashed key="i" className="h-5 w-5" />],
+                ["measure", "量尺寸", <Ruler key="i" className="h-5 w-5" />],
+              ] as const
+            ).map(([m, label, icon]) => (
+              <IconButton
+                key={m}
+                label={label}
+                role="radio"
+                active={mode === m}
+                onClick={() => {
+                  setMode(m);
+                  setSel(null);
+                  setNotice(
+                    m === "aisle"
+                      ? { text: "畫走道：在平面圖上按住拖曳，放開就完成一條走道。畫完按箭頭（選取／移動）回到一般模式。", tone: "ok" }
+                      : m === "measure"
+                        ? { text: "量尺寸：從一點按住拖到另一點，就會顯示距離。靠近機具或牆邊會自動貼齊，接近水平或垂直會自動拉直。", tone: "ok" }
+                        : null,
+                  );
+                }}
+              >
+                {icon}
+              </IconButton>
+            ))}
+          </span>
+          <span className="mx-0.5 hidden h-6 w-px bg-cream-200 sm:block" aria-hidden />
+          <IconButton label="旋轉場地" onClick={rotatePlan}>
+            <RotateCw className="h-5 w-5" />
+          </IconButton>
+          <IconButton label="建議配置" onClick={() => setConfirm("suggest")}>
+            <Wand2 className="h-5 w-5" />
+          </IconButton>
+          <span className="mx-0.5 hidden h-6 w-px bg-cream-200 sm:block" aria-hidden />
+          <IconButton label="暫時儲存" onClick={save} tone="primary">
+            <Save className="h-5 w-5" />
+          </IconButton>
+          <IconButton label="下載平面圖" onClick={download}>
+            <Download className="h-5 w-5" />
+          </IconButton>
+          <IconButton label="匯入平面圖" onClick={() => fileRef.current?.click()}>
+            <Upload className="h-5 w-5" />
+          </IconButton>
           <input
             ref={fileRef}
             type="file"
@@ -407,9 +422,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
               e.target.value = "";
             }}
           />
-          <button className="btn-ghost" onClick={() => setConfirm("suggest")}>
-            <Wand2 className="h-4 w-4" /> 建議配置
-          </button>
+          <span className="ml-1 hidden text-[11px] text-slate-400 sm:inline">按住或停在圖示上可看名稱</span>
         </div>
         {savedAt ? <p className="-mt-1 mb-2 text-[11px] text-slate-400">上次暫時儲存：{new Date(savedAt).toLocaleString("zh-TW", { hour12: false })}（每次修改也會自動存在這台裝置）</p> : null}
 

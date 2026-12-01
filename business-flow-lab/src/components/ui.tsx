@@ -1,6 +1,6 @@
 import { Bike, ChefHat, Circle, ClipboardList, Coffee, CupSoda, Flame, Package, Receipt, ShoppingBag, Utensils } from "lucide-react";
 import type { LucideProps } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 /** 工作站可選的圖示（和 presets.ts 的 STATION_ICONS 一致）。 */
 export const ICONS: Record<string, ComponentType<LucideProps>> = { ClipboardList, Receipt, Package, ChefHat, Flame, ShoppingBag, CupSoda, Coffee, Utensils, Bike };
@@ -90,5 +90,69 @@ export function Segmented<T extends string | number>({ value, options, onChange,
         ))}
       </div>
     </div>
+  );
+}
+
+/**
+ * 只有圖示的工具按鈕：手指按住約 0.4 秒（或滑鼠停在上面、鍵盤選到）才會出現中文名稱。
+ * 按住看名稱後放開不會觸發動作，避免想看名稱卻誤按。
+ */
+export function IconButton({ label, onClick, disabled, active, role, children, tone = "default" }: { label: string; onClick: () => void; disabled?: boolean; active?: boolean; role?: "radio"; children: ReactNode; tone?: "default" | "primary" }) {
+  const [show, setShow] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const longPressed = useRef(false);
+  const hide = () => {
+    window.clearTimeout(timer.current);
+    setShow(false);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <span className="relative inline-flex">
+      <button
+        type="button"
+        aria-label={label}
+        role={role}
+        aria-checked={role === "radio" ? !!active : undefined}
+        disabled={disabled}
+        className={`inline-flex h-8 w-8 items-center sm:h-10 sm:w-10 justify-center rounded-lg border transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 [-webkit-touch-callout:none] ${
+          active ? "border-forest-600 bg-forest-600 text-white" : tone === "primary" ? "border-forest-600 bg-white text-forest-700" : "border-slate-300 bg-white text-slate-700 hover:bg-cream-50"
+        }`}
+        onPointerDown={(e) => {
+          longPressed.current = false;
+          if (e.pointerType === "mouse") return;
+          timer.current = window.setTimeout(() => {
+            longPressed.current = true;
+            setShow(true);
+          }, 400);
+        }}
+        onPointerUp={() => {
+          window.clearTimeout(timer.current);
+          if (longPressed.current) window.setTimeout(() => setShow(false), 900);
+        }}
+        onPointerLeave={hide}
+        onPointerCancel={hide}
+        onMouseEnter={() => {
+          timer.current = window.setTimeout(() => setShow(true), 350);
+        }}
+        onMouseLeave={hide}
+        onFocus={(e) => e.currentTarget.matches(":focus-visible") && setShow(true)}
+        onBlur={hide}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={() => {
+          if (longPressed.current) {
+            longPressed.current = false;
+            return;
+          }
+          onClick();
+        }}
+      >
+        {children}
+      </button>
+      {show ? (
+        <span role="tooltip" className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-forest-900 px-2 py-1 text-xs font-semibold text-white shadow-lg">
+          {label}
+        </span>
+      ) : null}
+    </span>
   );
 }

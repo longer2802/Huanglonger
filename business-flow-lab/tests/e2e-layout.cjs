@@ -33,6 +33,26 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     const undoBtn = p.getByRole("button", { name: "回復上一動" });
     check(`${name}：一開始「回復上一動」不能按`, await undoBtn.isDisabled());
 
+    // 工具列只有圖示：手機按住才出現名稱（放開不執行），電腦滑鼠停留出現名稱
+    const rot = p.getByRole("button", { name: "旋轉場地" });
+    check(`${name}：工具列按鈕只有圖示（沒有文字）`, ((await rot.innerText()).trim() === "") && (await p.getByRole("tooltip").count()) === 0);
+    const rb = await rot.boundingBox();
+    if (name === "mobile") {
+      const cdp = await ctx.newCDPSession(p);
+      const pt = { x: rb.x + rb.width / 2, y: rb.y + rb.height / 2 };
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pt] });
+      await p.waitForTimeout(650);
+      const tip = await p.getByRole("tooltip").innerText().catch(() => "");
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(150);
+      check(`${name}：按住圖示出現「旋轉場地」，放開不會旋轉`, tip === "旋轉場地" && (await p.getByText(/場地 800 × 600 公分/).isVisible()), tip);
+    } else {
+      await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+      await p.waitForTimeout(500);
+      check(`${name}：滑鼠停在圖示上出現「旋轉場地」`, (await p.getByRole("tooltip").innerText().catch(() => "")) === "旋轉場地");
+      await p.mouse.move(5, 5);
+    }
+
     // 回復上一動：拖曳冰箱後回復
     const fridge = plan.locator("g[aria-label^='雙門冰箱']");
     const x0 = await fridge.locator("rect").getAttribute("x");
