@@ -605,15 +605,39 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   const mx = (m.a.x + m.b.x) / 2;
                   const my = (m.a.y + m.b.y) / 2;
                   const no = k < measures.length ? `${k + 1}｜` : "";
-                  const label = `${no}${Math.round(len)} cm` + (Math.abs(dx) > 1 && Math.abs(dy) > 1 ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
+                  // 有明顯斜度才顯示橫、直分量
+                  const slanted = Math.min(Math.abs(dx), Math.abs(dy)) / len > 0.1;
+                  const label = `${no}${Math.round(len)} cm` + (slanted ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
                   const tw = label.length * fs * 0.55 + fs;
+                  const th = fs * 1.3;
+                  // 標籤放在量測線旁邊（往場地內側），不蓋住線
+                  let nx = -dy / len;
+                  let ny = dx / len;
+                  const cxr = view.widthCm / 2;
+                  const cyr = view.depthCm / 2;
+                  if ((cxr - mx) * nx + (cyr - my) * ny < 0) {
+                    nx = -nx;
+                    ny = -ny;
+                  }
+                  const gap = fs * 0.45;
+                  const off = Math.abs(nx) * (tw / 2 + gap) + Math.abs(ny) * (th / 2 + gap);
+                  const Mx = Math.max(40, Math.round(Math.max(view.widthCm, view.depthCm) * 0.06));
+                  const lx = Math.min(view.widthCm + Mx - tw / 2, Math.max(-Mx + tw / 2, mx + nx * off));
+                  const ly = Math.min(view.depthCm + Mx - th / 2, Math.max(-Mx + th / 2, my + ny * off));
+                  const tick = fs * 0.5;
+                  const ux = dx / len;
+                  const uy = dy / len;
                   return (
                     <g key={`m${k}`} pointerEvents="none" aria-label={`量測 ${Math.round(len)} 公分`}>
                       <line x1={m.a.x} y1={m.a.y} x2={m.b.x} y2={m.b.y} stroke="#DB2777" strokeWidth={fs / 6} />
-                      <circle cx={m.a.x} cy={m.a.y} r={fs / 3} fill="#DB2777" />
-                      <circle cx={m.b.x} cy={m.b.y} r={fs / 3} fill="#DB2777" />
-                      <rect x={mx - tw / 2} y={my - fs * 0.85} width={tw} height={fs * 1.3} rx={fs * 0.3} fill="#fff" stroke="#DB2777" strokeWidth={fs / 12} />
-                      <text x={mx} y={my + fs * 0.12} textAnchor="middle" fontSize={fs * 0.85} fontWeight="800" fill="#9D174D" className="num">
+                      {/* 兩端短垂直線（尺寸標註樣式） */}
+                      {[m.a, m.b].map((q, i) => (
+                        <line key={i} x1={q.x - uy * tick} y1={q.y + ux * tick} x2={q.x + uy * tick} y2={q.y - ux * tick} stroke="#DB2777" strokeWidth={fs / 6} />
+                      ))}
+                      <circle cx={m.a.x} cy={m.a.y} r={fs / 4} fill="#DB2777" />
+                      <circle cx={m.b.x} cy={m.b.y} r={fs / 4} fill="#DB2777" />
+                      <rect x={lx - tw / 2} y={ly - th / 2} width={tw} height={th} rx={fs * 0.3} fill="#fff" fillOpacity="0.92" stroke="#DB2777" strokeWidth={fs / 12} />
+                      <text x={lx} y={ly + fs * 0.3} textAnchor="middle" fontSize={fs * 0.85} fontWeight="800" fill="#9D174D" className="num">
                         {label}
                       </text>
                     </g>
