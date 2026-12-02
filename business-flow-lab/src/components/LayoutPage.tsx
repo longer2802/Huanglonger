@@ -2,9 +2,9 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, DoorOpen, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, checkLayout, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -21,18 +21,20 @@ interface Props {
   savedAt: string | null;
 }
 
-type Sel = { kind: "item" | "aisle"; id: string } | null;
+type Sel = { kind: "item" | "aisle" | "fixture"; id: string } | null;
 type Mode = "select" | "aisle" | "measure";
 type Measure = { a: { x: number; y: number }; b: { x: number; y: number } };
 
 const SNAP = 5;
 const snap = (v: number) => Math.round(v / SNAP) * SNAP;
 const GROUPS = Array.from(new Set(EQUIPMENT_LIBRARY.map((e) => e.group)));
+const FX_GROUPS = Array.from(new Set(FIXTURE_LIBRARY.map((e) => e.group)));
 const MAX_HISTORY = 60;
 
 export default function LayoutPage({ config: c, onChange, onNext, onSave, savedAt }: Props) {
   const layout = c.layout;
   const aisles = layout.aisles ?? [];
+  const fixtures = layout.fixtures ?? [];
   const W = layout.widthCm;
   const locked = !!layout.sizeLocked;
   const H = layout.depthCm;
@@ -46,12 +48,15 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const [adding, setAdding] = useState({ type: "bench", name: "工作台", w: 120, d: 60, h: 85 });
   const [dialog, setDialog] = useState<Sel>(null);
   const [aisleForm, setAisleForm] = useState({ w: 120, d: 300 });
+  const [fitout, setFitout] = useState({ type: "fx-door", w: 90, d: 10 });
+  const [showFitout, setShowFitout] = useState(false);
+  const fitoutRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
   const [history, setHistory] = useState<ProjectConfig[]>([]);
   const lastKey = useRef<{ key: string; t: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const drag = useRef<{ kind: "item" | "aisle"; id: string; dx: number; dy: number; moved: boolean } | null>(null);
+  const drag = useRef<{ kind: "item" | "aisle" | "fixture"; id: string; dx: number; dy: number; moved: boolean } | null>(null);
   const drawStart = useRef<{ x: number; y: number } | null>(null);
   /** 拖曳場地邊框調整大小；用開始時的座標換算，避免畫面縮放造成越拉越大 */
   const resizing = useRef<{ edge: "right" | "bottom" | "corner"; inv: DOMMatrix } | null>(null);
@@ -61,8 +66,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const view = draft ?? layout;
   const check = useMemo(() => checkLayout(view), [view]);
   const badIds = new Set(check.issues.filter((x) => x.kind === "overlap" || x.kind === "outside").flatMap((x) => x.ids));
-  const warnIds = new Set(check.issues.filter((x) => x.kind === "narrow" || x.kind === "aisle").flatMap((x) => x.ids));
-  const selItem = sel?.kind === "item" ? view.items.find((it) => it.id === sel.id) ?? null : null;
+  const warnIds = new Set(check.issues.filter((x) => x.kind === "narrow" || x.kind === "aisle" || x.kind === "door").flatMap((x) => x.ids));
+  const selItem = sel?.kind === "item" ? view.items.find((it) => it.id === sel.id) ?? null : sel?.kind === "fixture" ? (view.fixtures ?? []).find((f) => f.id === sel.id) ?? null : null;
   const selAisle = sel?.kind === "aisle" ? (view.aisles ?? []).find((a) => a.id === sel.id) ?? null : null;
   const selected = selItem ?? selAisle;
 
@@ -105,7 +110,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const updateItem = (id: string, patch: Partial<LayoutItem>, key?: string) => setLayout({ ...layout, items: layout.items.map((it) => (it.id === id ? { ...it, ...patch } : it)) }, key);
+  const updateItem = (id: string, patch: Partial<LayoutItem>, key?: string) =>
+    setLayout({ ...layout, items: layout.items.map((it) => (it.id === id ? { ...it, ...patch } : it)), fixtures: fixtures.map((f) => (f.id === id ? { ...f, ...patch } : f)) }, key);
   const updateAisle = (id: string, patch: Partial<Aisle>, key?: string) => setLayout({ ...layout, aisles: aisles.map((a) => (a.id === id ? { ...a, ...patch } : a)) }, key);
   const clampItem = (it: LayoutItem): LayoutItem => {
     const f = footprint(it);
@@ -130,6 +136,29 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setSel({ kind: "item", id: it.id });
     setNotice({ text: `已放入「${it.name}」，拖曳到想要的位置`, tone: "ok" });
   };
+  /** 門窗靠牆（60 公分內）時貼齊牆面，並轉成沿著牆的方向 */
+  const snapToWall = (f: LayoutItem): LayoutItem => {
+    const k = fixtureKind(f.type);
+    if (k !== "door" && k !== "window") return f;
+    const r = rectOf(f);
+    const d = { top: r.y1, bottom: H - r.y2, left: r.x1, right: W - r.x2 };
+    const [side, dist] = Object.entries(d).sort((a, b) => a[1] - b[1])[0];
+    if (dist > 60) return f;
+    const cx = (r.x1 + r.x2) / 2;
+    const cy = (r.y1 + r.y2) / 2;
+    if (side === "top" || side === "bottom") return clampItem({ ...f, rot: 0, x: cx - f.w / 2, y: side === "top" ? 0 : H - f.d });
+    return clampItem({ ...f, rot: 90, x: side === "left" ? 0 : W - f.d, y: cy - f.w / 2 });
+  };
+  const addFixture = (base: { type: string; name: string; w: number; d: number }) => {
+    const k = fixtureKind(base.type);
+    // 門窗預設放在下方牆面中間（大門通常在前面），其他放場地中央
+    const p = k === "door" || k === "window" ? { x: snap((W - base.w) / 2), y: H - base.d } : { x: snap((W - base.w) / 2), y: snap((H - base.d) / 2) };
+    const f: LayoutItem = { ...base, id: itemId(), x: p.x, y: p.y, rot: 0, stationId: null };
+    setLayout({ ...layout, fixtures: [...fixtures, f] });
+    setSel({ kind: "fixture", id: f.id });
+    setShowFitout(true);
+    setNotice({ text: `已放入「${f.name}」，拖曳到想要的位置${k === "door" || k === "window" ? "（靠近牆會自動貼齊）" : ""}`, tone: "ok" });
+  };
   const addAisle = (rect: { x: number; y: number; w: number; d: number }) => {
     const a: Aisle = { id: itemId(), name: `走道${aisles.length + 1}`, x: rect.x, y: rect.y, w: rect.w, d: rect.d };
     setLayout({ ...layout, aisles: [...aisles, a] });
@@ -137,8 +166,9 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setNotice({ text: `已標示「${a.name}」（${a.w}×${a.d} 公分）`, tone: "ok" });
   };
   const deleteTarget = (t: NonNullable<Sel>) => {
-    const name = t.kind === "item" ? layout.items.find((it) => it.id === t.id)?.name : aisles.find((a) => a.id === t.id)?.name;
+    const name = t.kind === "item" ? layout.items.find((it) => it.id === t.id)?.name : t.kind === "fixture" ? fixtures.find((f) => f.id === t.id)?.name : aisles.find((a) => a.id === t.id)?.name;
     if (t.kind === "item") setLayout({ ...layout, items: layout.items.filter((it) => it.id !== t.id) });
+    else if (t.kind === "fixture") setLayout({ ...layout, fixtures: fixtures.filter((f) => f.id !== t.id) });
     else setLayout({ ...layout, aisles: aisles.filter((a) => a.id !== t.id) });
     setSel(null);
     setDialog(null);
@@ -151,6 +181,13 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     const p = toPlan(svgRef.current, e);
     drag.current = { kind: "item", id: it.id, dx: p.x - it.x, dy: p.y - it.y, moved: false };
     setSel({ kind: "item", id: it.id });
+    svgRef.current?.setPointerCapture(e.pointerId);
+  };
+  const onFixtureDown = (e: ReactPointerEvent, f: LayoutItem) => {
+    e.stopPropagation();
+    const p = toPlan(svgRef.current, e);
+    drag.current = { kind: "fixture", id: f.id, dx: p.x - f.x, dy: p.y - f.y, moved: false };
+    setSel({ kind: "fixture", id: f.id });
     svgRef.current?.setPointerCapture(e.pointerId);
   };
   const onAisleDown = (e: ReactPointerEvent, a: Aisle) => {
@@ -239,6 +276,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     dr.moved = true;
     const base = draft ?? layout;
     if (dr.kind === "item") setDraft({ ...base, items: base.items.map((it) => (it.id === dr.id ? clampItem({ ...it, x: snap(p.x - dr.dx), y: snap(p.y - dr.dy) }) : it)) });
+    else if (dr.kind === "fixture") setDraft({ ...base, fixtures: (base.fixtures ?? []).map((f) => (f.id === dr.id ? clampItem({ ...f, x: snap(p.x - dr.dx), y: snap(p.y - dr.dy) }) : f)) });
     else setDraft({ ...base, aisles: (base.aisles ?? []).map((a) => (a.id === dr.id ? clampAisle({ ...a, x: snap(p.x - dr.dx), y: snap(p.y - dr.dy) }) : a)) });
   };
   const onUp = () => {
@@ -266,7 +304,10 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     }
     // 點一下（沒有拖曳）就跳出編輯視窗
     if (drag.current && !drag.current.moved) setDialog({ kind: drag.current.kind, id: drag.current.id });
-    if (drag.current?.moved && draft) setLayout(draft);
+    if (drag.current?.moved && draft) {
+      const id = drag.current.id;
+      setLayout(drag.current.kind === "fixture" ? { ...draft, fixtures: (draft.fixtures ?? []).map((f) => (f.id === id ? snapToWall(f) : f)) } : draft);
+    }
     drag.current = null;
     setDraft(null);
   };
@@ -363,7 +404,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
 
   return (
     <div className="space-y-4">
-      <Section title={`場地 ${W} × ${H} 公分（${((W * H) / 10000).toFixed(1)} 平方公尺・約 ${((W * H) / 33058).toFixed(1)} 坪）`} icon={<LayoutGrid className="h-5 w-5" />}>
+      <Section title={`場地 ${W} × ${H} 公分（約 ${((W * H) / 33058).toFixed(1)} 坪）`} icon={<LayoutGrid className="h-5 w-5" />}>
         {/* 工具列：只放圖示，按住（或滑鼠停留）才顯示名稱 */}
         <div className="mb-3 flex flex-wrap items-center gap-1 sm:gap-1.5" role="toolbar" aria-label="工作區工具列">
           <IconButton label="回復上一動" onClick={undo} disabled={!history.length}>
@@ -438,6 +479,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             <SizeField label="場地深（前後）" value={H} min={100} max={3000} disabled={locked} onCommit={(v) => setLayout({ ...layout, depthCm: v }, "room-d")} />
             <SizeField label="最小走道寬" value={layout.aisleCm} min={30} max={300} onCommit={(v) => setLayout({ ...layout, aisleCm: v }, "room-a")} />
           </div>
+          <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
           <button
             className={`btn h-10 w-full shrink-0 border sm:w-auto ${locked ? "border-forest-600 bg-forest-600 text-white hover:bg-forest-700" : "border-slate-300 bg-white text-slate-700 hover:bg-cream-50"}`}
             aria-pressed={locked}
@@ -450,6 +492,19 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             {locked ? <Lock className="h-4 w-4" /> : <LockOpen className="h-4 w-4" />}
             {locked ? "尺寸已鎖定" : "鎖定尺寸"}
           </button>
+          <button
+            className={`btn h-10 w-full shrink-0 border sm:w-auto ${showFitout ? "border-amber-500 bg-amber-50 text-amber-800" : "border-slate-300 bg-white text-slate-700 hover:bg-cream-50"}`}
+            aria-pressed={showFitout}
+            title="門窗、隔間、燈具等裝修配置"
+            onClick={() => {
+              const next = !showFitout;
+              setShowFitout(next);
+              if (next) window.setTimeout(() => fitoutRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+            }}
+          >
+            <DoorOpen className="h-4 w-4" /> 裝修配置
+          </button>
+          </div>
         </div>
 
         {pendingImport ? (
@@ -482,7 +537,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
               onClick={() => {
                 if (confirm === "suggest") {
                   const r = suggestLayout(c.stations, W, H, layout.aisleCm);
-                  setLayout({ ...r.layout, sizeLocked: layout.sizeLocked });
+                  setLayout({ ...r.layout, sizeLocked: layout.sizeLocked, fixtures: layout.fixtures });
                   setNotice(r.overflow ? { text: `有 ${r.overflow} 台機具沿牆放不下，先放在中間（紅框），請調整`, tone: "bad" } : { text: "已依工作站順序沿牆排列，可以再拖曳微調", tone: "ok" });
                 } else setLayout({ ...layout, items: [], aisles: [] });
                 setSel(null);
@@ -530,6 +585,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             svgRef={svgRef}
             onItemDown={mode === "select" ? onItemDown : undefined}
             onAisleDown={mode === "select" ? onAisleDown : undefined}
+            onFixtureDown={mode === "select" ? onFixtureDown : undefined}
             onBgDown={onBgDown}
             onMove={onMove}
             onUp={onUp}
@@ -656,6 +712,59 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             <p className="mt-2 text-[11px] text-slate-500">點一下平面圖上的機具或走道就會跳出編輯視窗；拖曳可移動。每格 50 公分，彩色＝屬於工作站，咖啡色＝桌位，藍色斜線＝走道。</p>
           </details>
         </div>
+        {showFitout ? (
+          <div ref={fitoutRef} className="mt-3 rounded-xl border border-amber-200 bg-amber-50/60 p-2.5">
+            <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_auto]">
+              <label className="col-span-3 block min-w-0 sm:col-span-1">
+                <span className="label">新增裝修配置</span>
+                <select
+                  className="field"
+                  aria-label="選擇要新增的裝修配置"
+                  value={fitout.type}
+                  onChange={(e) => {
+                    const spec = FIXTURE_LIBRARY.find((x) => x.key === e.target.value)!;
+                    setFitout({ type: spec.key, w: spec.w, d: spec.d });
+                  }}
+                >
+                  {FX_GROUPS.map((g) => (
+                    <optgroup key={g} label={g}>
+                      {FIXTURE_LIBRARY.filter((e) => e.group === g).map((e) => (
+                        <option key={e.key} value={e.key}>
+                          {e.name}（{e.w}×{e.d}）
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+              <NumField label={fixtureKind(fitout.type) === "light" ? "直徑（cm）" : "長度（cm）"} value={fitout.w} min={5} onChange={(w) => setFitout({ ...fitout, w })} />
+              <NumField label={fixtureKind(fitout.type) === "light" ? "燈寬（cm）" : "厚度（cm）"} value={fitout.d} min={2} onChange={(d) => setFitout({ ...fitout, d })} />
+              <button
+                className="btn h-10 border border-amber-600 bg-amber-600 text-white hover:bg-amber-700"
+                disabled={!(fitout.w >= 5) || !(fitout.d >= 2)}
+                onClick={() => addFixture({ type: fitout.type, name: FIXTURE_LIBRARY.find((x) => x.key === fitout.type)!.name, w: fitout.w, d: fitout.d })}
+              >
+                <Plus className="h-4 w-4" /> 新增
+              </button>
+            </div>
+            {fixtures.length ? (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {fixtures.map((f) => (
+                  <span key={f.id} className={`chip gap-1 border py-1 ${sel?.id === f.id ? "border-amber-600 bg-white text-amber-900" : "border-amber-200 bg-white text-slate-700"}`}>
+                    <button onClick={() => setDialog({ kind: "fixture", id: f.id })} title="編輯">
+                      {f.name} <span className="num font-normal text-slate-400">{f.w}×{f.d}</span>
+                    </button>
+                    <button aria-label={`刪除 ${f.name}`} className="text-slate-400 hover:text-red-600" onClick={() => deleteTarget({ kind: "fixture", id: f.id })}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-2 text-[11px] text-amber-900/70">門窗靠近牆面會自動貼齊；隔間牆、柱子會擋住人員走路，模擬時會繞過；門與燈只做標示。</p>
+            )}
+          </div>
+        ) : null}
       </Section>
 
       <div>
@@ -688,7 +797,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                       ))}
                     </select>
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-2 flex flex-wrap items-center gap-1">
                     <span className={`chip ${n ? "bg-white text-slate-700" : "bg-red-50 text-red-700"}`}>{n ? `${n} 台機具` : "還沒有機具"}</span>
                     <button
                       className="btn-ghost px-2 py-1 text-xs"
@@ -701,10 +810,10 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                       <Plus className="h-3 w-3" /> 新增
                     </button>
                     <span className="flex-1" />
-                    <button className="btn-ghost px-2 py-1 text-xs" title="和上一站交換順序" onClick={() => moveStation(j, -1)} disabled={j === 0}>
+                    <button className="btn-ghost px-1.5 py-1 text-xs" title="和上一站交換順序" onClick={() => moveStation(j, -1)} disabled={j === 0}>
                       <ArrowUp className="h-3.5 w-3.5" /> 上移
                     </button>
-                    <button className="btn-ghost px-2 py-1 text-xs" title="和下一站交換順序" onClick={() => moveStation(j, 1)} disabled={j === c.stations.length - 1}>
+                    <button className="btn-ghost px-1.5 py-1 text-xs" title="和下一站交換順序" onClick={() => moveStation(j, 1)} disabled={j === c.stations.length - 1}>
                       <ArrowDown className="h-3.5 w-3.5" /> 下移
                     </button>
                     <button className="btn-danger px-2 py-1" aria-label={`刪除第 ${j + 1} 站`} title="刪除這一站" onClick={() => removeStation(j)} disabled={c.stations.length <= 1}>
@@ -720,12 +829,13 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
       </div>
 
       <Section title="配置檢查">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           <Stat label="場地面積" value={`${check.floorM2.toFixed(1)} ㎡`} sub={`約 ${((W * H) / 33058).toFixed(1)} 坪`} />
           <Stat label="機具與桌位佔地" value={`${check.itemsM2.toFixed(1)} ㎡`} sub={`${view.items.length} 件`} />
           <Stat label="佔地比例" value={`${Math.round(check.coverage * 100)}%`} tone={check.coverage > 0.5 ? "warn" : "default"} sub="超過 50% 通常太擠" />
           <Stat label="內用桌位" value={`${check.tables} 張`} />
           <Stat label="標示走道" value={`${aisles.length} 條`} sub={`${check.aisleM2.toFixed(1)} ㎡`} />
+          <Stat label="裝修配置" value={`${check.fixtures} 件`} sub={`門窗 ${fixtures.filter((f) => ["door", "window"].includes(fixtureKind(f.type))).length}・隔間 ${fixtures.filter((f) => fixtureKind(f.type) === "wall").length}・燈 ${fixtures.filter((f) => fixtureKind(f.type) === "light").length}`} />
         </div>
         {check.issues.length ? (
           <ul className="mt-3 space-y-1 text-sm">
@@ -757,13 +867,13 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
         <EditDialog
           key={dialog.id}
           kind={dialog.kind}
-          item={dialog.kind === "item" ? layout.items.find((it) => it.id === dialog.id) ?? null : null}
+          item={dialog.kind === "item" ? layout.items.find((it) => it.id === dialog.id) ?? null : dialog.kind === "fixture" ? fixtures.find((f) => f.id === dialog.id) ?? null : null}
           aisle={dialog.kind === "aisle" ? aisles.find((a) => a.id === dialog.id) ?? null : null}
           stationSelect={stationSelect}
           onClose={() => setDialog(null)}
           onSaveItem={(it) => updateItem(it.id, clampItem(it))}
           onSaveAisle={(a) => updateAisle(a.id, clampAisle(a))}
-          onCopy={(it) => addItem({ type: it.type, name: it.name, w: it.w, d: it.d, h: it.h, stationId: it.stationId })}
+          onCopy={(it) => (dialog.kind === "fixture" ? addFixture({ type: it.type, name: it.name, w: it.w, d: it.d }) : addItem({ type: it.type, name: it.name, w: it.w, d: it.d, h: it.h, stationId: it.stationId }))}
           onRemove={() => deleteTarget(dialog)}
         />
       ) : null}
@@ -772,7 +882,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
 }
 
 /** 點選機具或走道後跳出的編輯視窗：改好按「儲存」才套用。 */
-function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onSaveAisle, onCopy, onRemove }: { kind: "item" | "aisle"; item: LayoutItem | null; aisle: Aisle | null; stationSelect: (v: string, on: (v: string) => void, id: string) => JSX.Element; onClose: () => void; onSaveItem: (it: LayoutItem) => void; onSaveAisle: (a: Aisle) => void; onCopy: (it: LayoutItem) => void; onRemove: () => void }) {
+function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onSaveAisle, onCopy, onRemove }: { kind: "item" | "aisle" | "fixture"; item: LayoutItem | null; aisle: Aisle | null; stationSelect: (v: string, on: (v: string) => void, id: string) => JSX.Element; onClose: () => void; onSaveItem: (it: LayoutItem) => void; onSaveAisle: (a: Aisle) => void; onCopy: (it: LayoutItem) => void; onRemove: () => void }) {
   const [it, setIt] = useState<LayoutItem | null>(item ? { ...item, h: item.h ?? defaultHeight(item.type) } : null);
   const [a, setA] = useState<Aisle | null>(aisle);
   useEffect(() => {
@@ -781,7 +891,9 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   if (!it && !a) return null;
-  const valid = it ? it.w >= 10 && it.d >= 10 && !!it.name.trim() : a!.w >= 30 && a!.d >= 30;
+  const minW = kind === "fixture" ? 5 : 10;
+  const minD = kind === "fixture" ? 2 : 10;
+  const valid = it ? it.w >= minW && it.d >= minD && !!it.name.trim() : a!.w >= 30 && a!.d >= 30;
   const save = () => {
     if (!valid) return;
     if (it) onSaveItem({ ...it, name: it.name.trim() });
@@ -790,9 +902,9 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
   };
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={kind === "item" ? "編輯機具" : "編輯走道"} className="w-full max-w-md rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={kind === "item" ? "編輯機具" : kind === "fixture" ? "編輯裝修" : "編輯走道"} className="w-full max-w-md rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-bold text-forest-800">{kind === "item" ? "編輯機具設備" : "編輯走道"}</h2>
+          <h2 className="text-base font-bold text-forest-800">{kind === "item" ? "編輯機具設備" : kind === "fixture" ? "編輯裝修配置" : "編輯走道"}</h2>
           <button className="btn-ghost px-2 py-1" aria-label="關閉" onClick={onClose}>
             <X className="h-4 w-4" />
           </button>
@@ -808,12 +920,14 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
               <NumField label="高" value={it.h ?? 85} min={1} suffix="cm" onChange={(h) => setIt({ ...it, h })} />
             </div>
             <details className="mt-3">
-              <summary className="cursor-pointer select-none text-xs font-semibold text-forest-700">更多設定（屬於工作站、位置）</summary>
+              <summary className="cursor-pointer select-none text-xs font-semibold text-forest-700">{kind === "fixture" ? "更多設定（位置）" : "更多設定（屬於工作站、位置）"}</summary>
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <label className="col-span-2 block">
-                  <span className="label">屬於工作站</span>
-                  {stationSelect(it.stationId ?? "", (v) => setIt({ ...it, stationId: v || null }), "dlg-station")}
-                </label>
+                {kind === "fixture" ? null : (
+                  <label className="col-span-2 block">
+                    <span className="label">屬於工作站</span>
+                    {stationSelect(it.stationId ?? "", (v) => setIt({ ...it, stationId: v || null }), "dlg-station")}
+                  </label>
+                )}
                 <NumField label="距左牆" value={Math.round(it.x)} min={0} suffix="cm" onChange={(x) => setIt({ ...it, x })} />
                 <NumField label="距上牆" value={Math.round(it.y)} min={0} suffix="cm" onChange={(y) => setIt({ ...it, y })} />
               </div>

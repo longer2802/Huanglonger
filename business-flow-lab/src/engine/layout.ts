@@ -39,6 +39,8 @@ export interface FloorLayout {
   aisleCm: number;
   items: LayoutItem[];
   aisles?: Aisle[];
+  /** 裝修配置：門窗、隔間、燈具（隔間會擋路，門窗與燈只是標示） */
+  fixtures?: LayoutItem[];
   /** 鎖定場地尺寸：鎖定後不能改場地寬、深（欄位停用、邊框把手隱藏） */
   sizeLocked?: boolean;
 }
@@ -82,10 +84,51 @@ export const EQUIPMENT_LIBRARY: EquipmentSpec[] = [
   { key: "trash", name: "回收台", w: 60, d: 40, group: "用餐區" },
 ];
 
-export const findSpec = (key: string) => EQUIPMENT_LIBRARY.find((e) => e.key === key);
+export const findSpec = (key: string) => EQUIPMENT_LIBRARY.find((e) => e.key === key) ?? FIXTURE_LIBRARY.find((e) => e.key === key);
+
+/** 裝修配置：門窗、隔間、燈具（常見尺寸，擺放後可修改）。 */
+export const FIXTURE_LIBRARY: EquipmentSpec[] = [
+  { key: "fx-door", name: "單開門", w: 90, d: 10, group: "門窗" },
+  { key: "fx-door2", name: "雙開門", w: 160, d: 10, group: "門窗" },
+  { key: "fx-slide", name: "推拉門", w: 120, d: 10, group: "門窗" },
+  { key: "fx-auto", name: "自動門", w: 180, d: 10, group: "門窗" },
+  { key: "fx-window", name: "窗戶", w: 120, d: 10, group: "門窗" },
+  { key: "fx-wall", name: "隔間牆", w: 200, d: 12, group: "隔間" },
+  { key: "fx-half", name: "半高隔板", w: 120, d: 6, group: "隔間" },
+  { key: "fx-glass", name: "玻璃隔間", w: 200, d: 6, group: "隔間" },
+  { key: "fx-pillar", name: "柱子", w: 40, d: 40, group: "隔間" },
+  { key: "fx-ceiling", name: "吸頂燈", w: 50, d: 50, group: "燈具" },
+  { key: "fx-down", name: "嵌燈", w: 15, d: 15, group: "燈具" },
+  { key: "fx-pendant", name: "吊燈", w: 40, d: 40, group: "燈具" },
+  { key: "fx-track", name: "軌道燈", w: 120, d: 8, group: "燈具" },
+];
+
+export type FixtureKind = "door" | "window" | "wall" | "light";
+export function fixtureKind(type: string): FixtureKind {
+  if (type === "fx-window") return "window";
+  if (type.startsWith("fx-door") || type === "fx-slide" || type === "fx-auto") return "door";
+  if (type === "fx-wall" || type === "fx-half" || type === "fx-glass" || type === "fx-pillar") return "wall";
+  return "light";
+}
+/** 會擋住人員走路的裝修（隔間、柱子） */
+export const blocksWalking = (it: LayoutItem) => fixtureKind(it.type) === "wall";
+
+/** 開門需要的空間（單開、雙開門往室內開；推拉門、自動門不需要）。 */
+export function doorSwing(it: LayoutItem, W: number, H: number) {
+  if (it.type !== "fx-door" && it.type !== "fx-door2") return null;
+  const r = rectOf(it);
+  const horiz = r.x2 - r.x1 >= r.y2 - r.y1;
+  const leaf = it.type === "fx-door2" ? it.w / 2 : it.w;
+  if (horiz) {
+    const down = (r.y1 + r.y2) / 2 < H / 2;
+    return { x1: r.x1, x2: r.x2, y1: down ? r.y2 : r.y1 - leaf, y2: down ? r.y2 + leaf : r.y1, horiz, inward: down ? 1 : -1, leaf };
+  }
+  const right = (r.x1 + r.x2) / 2 < W / 2;
+  return { x1: right ? r.x2 : r.x1 - leaf, x2: right ? r.x2 + leaf : r.x1, y1: r.y1, y2: r.y2, horiz, inward: right ? 1 : -1, leaf };
+}
 
 /** 常見高度（公分）；沒列出的工作台類用 85 公分。 */
-const HEIGHTS: Record<string, number> = { fridge1: 185, fridge2: 185, showcase: 120, shelf: 180, ice: 90, coffee: 60, table2: 75, table4: 75, table6: 75, toaster: 30, microwave: 30, pickup: 150, hood: 60 };
+const HEIGHTS: Record<string, number> = { "fx-door": 210, "fx-door2": 210, "fx-slide": 210, "fx-auto": 220, "fx-window": 120, "fx-wall": 270, "fx-half": 110, "fx-glass": 270, "fx-pillar": 300, "fx-ceiling": 270, "fx-down": 270, "fx-pendant": 200, "fx-track": 270, fridge1: 185, fridge2: 185, showcase: 120, shelf: 180, ice: 90, coffee: 60, table2: 75, table4: 75, table6: 75, toaster: 30, microwave: 30, pickup: 150, hood: 60 };
 export const defaultHeight = (key: string) => HEIGHTS[key] ?? 85;
 export const isTable = (it: LayoutItem) => it.type.startsWith("table");
 
@@ -201,7 +244,7 @@ export function suggestLayout(stations: Station[], widthCm: number, depthCm: num
 }
 
 export interface LayoutIssue {
-  kind: "overlap" | "outside" | "narrow" | "aisle";
+  kind: "overlap" | "outside" | "narrow" | "aisle" | "door";
   ids: string[];
   text: string;
 }
@@ -212,6 +255,7 @@ export interface LayoutCheck {
   coverage: number;
   tables: number;
   aisleM2: number;
+  fixtures: number;
   issues: LayoutIssue[];
 }
 
@@ -253,8 +297,17 @@ export function checkLayout(layout: FloorLayout): LayoutCheck {
       if (ox > 1 && oy > 1) issues.push({ kind: "aisle", ids: [a.id, it.id], text: `「${it.name}」佔到「${a.name}」` });
     }
   }
+  const fixtures = layout.fixtures ?? [];
+  const hit = (a: { x1: number; y1: number; x2: number; y2: number }, b: { x1: number; y1: number; x2: number; y2: number }) => Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 1 && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 1;
+  for (const f of fixtures) {
+    const fr = rectOf(f);
+    if (fr.x1 < -0.5 || fr.y1 < -0.5 || fr.x2 > W + 0.5 || fr.y2 > H + 0.5) issues.push({ kind: "outside", ids: [f.id], text: `「${f.name}」超出場地範圍` });
+    if (blocksWalking(f)) for (const it of items) if (hit(fr, rectOf(it))) issues.push({ kind: "overlap", ids: [f.id, it.id], text: `「${it.name}」和「${f.name}」重疊` });
+    const sw = doorSwing(f, W, H);
+    if (sw) for (const it of [...items, ...fixtures.filter(blocksWalking)]) if (it.id !== f.id && hit(sw, rectOf(it))) issues.push({ kind: "door", ids: [f.id, it.id], text: `「${it.name}」擋到「${f.name}」開門的空間` });
+  }
   const floor = W * H;
-  return { floorM2: floor / 10000, itemsM2: area / 10000, coverage: floor ? area / floor : 0, tables: items.filter(isTable).length, aisleM2: aisleArea / 10000, issues };
+  return { floorM2: floor / 10000, itemsM2: area / 10000, coverage: floor ? area / floor : 0, tables: items.filter(isTable).length, aisleM2: aisleArea / 10000, fixtures: fixtures.length, issues };
 }
 
 /** 方便 UI 使用：每站有幾台機具。 */
@@ -277,6 +330,10 @@ export function rotateLayoutCW(l: FloorLayout): FloorLayout {
       return { ...it, x: H - r.y2, y: r.x1, rot: it.rot === 90 ? 0 : 90 };
     }),
     aisles: (l.aisles ?? []).map((a) => ({ ...a, x: H - (a.y + a.d), y: a.x, w: a.d, d: a.w })),
+    fixtures: (l.fixtures ?? []).map((it) => {
+      const r = rectOf(it);
+      return { ...it, x: H - r.y2, y: r.x1, rot: it.rot === 90 ? 0 : 90 };
+    }),
   };
 }
 

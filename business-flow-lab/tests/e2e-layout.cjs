@@ -176,6 +176,33 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     const deep = await p.getByRole("spinbutton", { name: /場地深/ }).inputValue();
     check(`${name}：拖曳邊框把場地拉深`, Number(deep) > 600, `深 ${deep}`);
     await undoBtn.click();
+    // 標題括號只留坪數
+    check(`${name}：場地標題只顯示坪數`, (await p.getByText(/^場地 800 × 600 公分（約 14\.5 坪）$/).count()) === 1);
+    // 裝修配置：按鈕打開新增列 → 新增隔間牆 → 點門編輯 → 拖門靠牆自動貼齊 → Delete 刪除
+    await p.getByRole("button", { name: "裝修配置" }).click();
+    const fxSel = p.getByLabel("選擇要新增的裝修配置");
+    check(`${name}：裝修配置列出現在機具設備下方`, await fxSel.isVisible());
+    await fxSel.selectOption("fx-wall");
+    await p.getByRole("button", { name: "新增", exact: true }).nth(1).click();
+    const wallG = plan.locator("g[aria-label^='隔間牆 200×12']");
+    check(`${name}：新增隔間牆`, (await wallG.count()) === 1 && (await p.getByRole("button", { name: "刪除 隔間牆" }).isVisible()));
+    await p.getByRole("button", { name: "刪除 隔間牆" }).click();
+    const doorG = plan.locator("g[aria-label^='大門']");
+    await doorG.scrollIntoViewIfNeeded();
+    const db = await doorG.locator("rect").first().boundingBox();
+    await p.mouse.click(db.x + db.width / 2, db.y + db.height / 2);
+    check(`${name}：點門跳出「編輯裝修配置」`, await p.getByRole("dialog", { name: "編輯裝修" }).isVisible());
+    await p.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+    // 把門拖到右牆附近 → 自動貼齊右牆並轉成直的（關掉視窗後上方會出現選取列，位置要重新量）
+    await doorG.scrollIntoViewIfNeeded();
+    const db2 = await doorG.locator("rect").first().boundingBox();
+    Object.assign(db, db2);
+    const target = await toScreen(p, 770, 300);
+    await p.mouse.move(db.x + db.width / 2, db.y + db.height / 2); await p.mouse.down(); await p.mouse.move(target.x, target.y, { steps: 8 }); await p.mouse.up();
+    const dr = await doorG.locator("rect").nth(1).evaluate((el) => ({ x: +el.getAttribute("x"), w: +el.getAttribute("width"), h: +el.getAttribute("height") }));
+    check(`${name}：門拖到牆邊自動貼齊並轉向`, dr.x + dr.w === 800 && dr.h > dr.w, JSON.stringify(dr));
+    await undoBtn.click();
+
     // 鎖定場地尺寸：欄位停用、把手消失；解鎖後恢復
     await p.getByRole("button", { name: "鎖定尺寸" }).click();
     check(`${name}：鎖定後寬深欄位不能改、邊框把手消失`, (await p.getByRole("spinbutton", { name: /場地寬/ }).isDisabled()) && (await plan.getByRole("button", { name: "拖曳調整場地深" }).count()) === 0);

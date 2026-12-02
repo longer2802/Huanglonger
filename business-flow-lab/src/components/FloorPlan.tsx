@@ -3,7 +3,7 @@
  * 座標單位是公分，SVG viewBox 直接用公分，所以人員圓點的大小就是真實肩寬。
  */
 import type { PointerEvent as ReactPointerEvent, ReactNode, Ref } from "react";
-import { footprint, isTable, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { doorSwing, fixtureKind, footprint, isTable, rectOf, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import type { Station } from "../engine/types";
 import { stationColor } from "./ui";
 
@@ -23,6 +23,7 @@ interface Props {
   svgRef?: Ref<SVGSVGElement>;
   onItemDown?: (e: ReactPointerEvent, it: LayoutItem) => void;
   onAisleDown?: (e: ReactPointerEvent, a: Aisle) => void;
+  onFixtureDown?: (e: ReactPointerEvent, f: LayoutItem) => void;
   onBgDown?: (e: ReactPointerEvent) => void;
   /** 編輯模式的游標（畫走道時是十字） */
   cursor?: string;
@@ -37,7 +38,7 @@ export function planFont(layout: FloorLayout) {
   return Math.max(10, Math.max(layout.widthCm, layout.depthCm) / 45);
 }
 
-export default function FloorPlan({ layout, stations, selectedId, badIds, warnIds, dim, svgRef, onItemDown, onAisleDown, onBgDown, onMove, onUp, cursor, label, maxHeight = "70vh", children }: Props) {
+export default function FloorPlan({ layout, stations, selectedId, badIds, warnIds, dim, svgRef, onItemDown, onAisleDown, onFixtureDown, onBgDown, onMove, onUp, cursor, label, maxHeight = "70vh", children }: Props) {
   const W = layout.widthCm;
   const H = layout.depthCm;
   const M = Math.max(40, Math.round(Math.max(W, H) * 0.06));
@@ -126,6 +127,9 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
           </g>
         );
       })}
+      {(layout.fixtures ?? []).map((f) => (
+        <Fixture key={f.id} f={f} W={W} H={H} fs={fs} selected={f.id === selectedId} bad={badIds?.has(f.id) || warnIds?.has(f.id)} dim={dim} onDown={onFixtureDown} />
+      ))}
       {children?.({ fs })}
     </svg>
   );
@@ -139,4 +143,93 @@ export function toPlan(svg: SVGSVGElement | null, e: { clientX: number; clientY:
   pt.y = e.clientY;
   const p = pt.matrixTransform(svg.getScreenCTM()!.inverse());
   return { x: p.x, y: p.y };
+}
+
+/** 裝修配置的畫法：門（開門弧線）、推拉門、窗、隔間牆、柱子、燈（光暈）。 */
+function Fixture({ f, W, H, fs, selected, bad, dim, onDown }: { f: LayoutItem; W: number; H: number; fs: number; selected: boolean; bad?: boolean; dim?: boolean; onDown?: (e: ReactPointerEvent, f: LayoutItem) => void }) {
+  const r = rectOf(f);
+  const w = r.x2 - r.x1;
+  const h = r.y2 - r.y1;
+  const cx = (r.x1 + r.x2) / 2;
+  const cy = (r.y1 + r.y2) / 2;
+  const horiz = w >= h;
+  const kind = fixtureKind(f.type);
+  const sw = fs / 6;
+  const hl = selected ? "#1D4432" : bad ? "#F59E0B" : null;
+  let body: JSX.Element;
+  if (kind === "door") {
+    const swing = doorSwing(f, W, H);
+    if (swing) {
+      const leaves = f.type === "fx-door2" ? 2 : 1;
+      const L = swing.leaf;
+      const paths: string[] = [];
+      for (let k = 0; k < leaves; k++) {
+        if (horiz) {
+          const y0 = swing.inward > 0 ? r.y2 : r.y1;
+          const hx = k === 0 ? r.x1 : r.x2;
+          const dir = k === 0 ? 1 : -1;
+          const ty = y0 + swing.inward * L;
+          paths.push(`M${hx} ${y0} L${hx} ${ty} A${L} ${L} 0 0 ${(dir > 0) === (swing.inward > 0) ? 0 : 1} ${hx + dir * L} ${y0}`);
+        } else {
+          const x0 = swing.inward > 0 ? r.x2 : r.x1;
+          const hy = k === 0 ? r.y1 : r.y2;
+          const dir = k === 0 ? 1 : -1;
+          const tx = x0 + swing.inward * L;
+          paths.push(`M${x0} ${hy} L${tx} ${hy} A${L} ${L} 0 0 ${(dir > 0) === (swing.inward > 0) ? 1 : 0} ${x0} ${hy + dir * L}`);
+        }
+      }
+      body = (
+        <>
+          <rect x={r.x1} y={r.y1} width={w} height={h} fill="#fff" stroke="#7C2D12" strokeWidth={sw} />
+          {paths.map((d, k) => (
+            <path key={k} d={d} fill="#FED7AA" fillOpacity="0.35" stroke="#9A3412" strokeWidth={sw} strokeDasharray={`${fs / 3} ${fs / 5}`} />
+          ))}
+        </>
+      );
+    } else {
+      // 推拉門、自動門：兩片錯開的門片
+      body = (
+        <>
+          <rect x={r.x1} y={r.y1} width={w} height={h} fill="#fff" stroke="#7C2D12" strokeWidth={sw} strokeDasharray={f.type === "fx-auto" ? `${fs / 2} ${fs / 4}` : undefined} />
+          {horiz ? (
+            <>
+              <line x1={r.x1} y1={cy - h / 4} x2={cx + w * 0.1} y2={cy - h / 4} stroke="#9A3412" strokeWidth={sw * 1.4} />
+              <line x1={cx - w * 0.1} y1={cy + h / 4} x2={r.x2} y2={cy + h / 4} stroke="#9A3412" strokeWidth={sw * 1.4} />
+            </>
+          ) : (
+            <>
+              <line x1={cx - w / 4} y1={r.y1} x2={cx - w / 4} y2={cy + h * 0.1} stroke="#9A3412" strokeWidth={sw * 1.4} />
+              <line x1={cx + w / 4} y1={cy - h * 0.1} x2={cx + w / 4} y2={r.y2} stroke="#9A3412" strokeWidth={sw * 1.4} />
+            </>
+          )}
+        </>
+      );
+    }
+  } else if (kind === "window") {
+    body = (
+      <>
+        <rect x={r.x1} y={r.y1} width={w} height={h} fill="#E0F2FE" stroke="#0369A1" strokeWidth={sw} />
+        {horiz ? <line x1={r.x1} y1={cy} x2={r.x2} y2={cy} stroke="#0369A1" strokeWidth={sw} /> : <line x1={cx} y1={r.y1} x2={cx} y2={r.y2} stroke="#0369A1" strokeWidth={sw} />}
+      </>
+    );
+  } else if (kind === "wall") {
+    const fill = f.type === "fx-glass" ? "#BAE6FD" : f.type === "fx-half" ? "#94A3B8" : "#475569";
+    body = <rect x={r.x1} y={r.y1} width={w} height={h} fill={fill} stroke={f.type === "fx-glass" ? "#0284C7" : "#1E293B"} strokeWidth={sw} />;
+  } else {
+    const halo = f.type === "fx-down" ? 50 : f.type === "fx-track" ? Math.max(w, h) * 0.55 : 90;
+    body = (
+      <>
+        <circle cx={cx} cy={cy} r={halo} fill="#FDE047" fillOpacity="0.1" pointerEvents="none" />
+        {f.type === "fx-track" ? <rect x={r.x1} y={r.y1} width={w} height={h} rx={Math.min(w, h) / 2} fill="#FACC15" stroke="#A16207" strokeWidth={sw} /> : <circle cx={cx} cy={cy} r={Math.max(w, h) / 2} fill="#FACC15" stroke="#A16207" strokeWidth={sw} />}
+      </>
+    );
+  }
+  return (
+    <g onPointerDown={onDown ? (e) => onDown(e, f) : undefined} style={{ cursor: onDown ? "move" : undefined }} opacity={dim ? 0.6 : 1} role={onDown ? "button" : undefined} aria-label={`${f.name} ${f.w}×${f.d} 公分（裝修）`}>
+      {/* 擴大可點範圍，細長的門與隔間也好點 */}
+      {onDown ? <rect x={r.x1 - fs * 0.6} y={r.y1 - fs * 0.6} width={w + fs * 1.2} height={h + fs * 1.2} fill="transparent" /> : null}
+      {body}
+      {hl ? <rect x={r.x1 - fs / 4} y={r.y1 - fs / 4} width={w + fs / 2} height={h + fs / 2} fill="none" stroke={hl} strokeWidth={fs / 6} strokeDasharray={`${fs / 2} ${fs / 4}`} pointerEvents="none" /> : null}
+    </g>
+  );
 }

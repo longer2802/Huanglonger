@@ -2,7 +2,7 @@
  * 人員走路：把工作區切成小格子，機具與牆壁（加上半個身體的寬度）是障礙物，
  * 用 A* 找最短路徑再拉直，得到繞過機具的實際走路路線與距離。
  */
-import { rectOf, type FloorLayout, type LayoutItem } from "./layout";
+import { blocksWalking, rectOf, type FloorLayout, type LayoutItem } from "./layout";
 import type { BodySpec, Pt } from "./types";
 
 export interface FloorGrid {
@@ -26,7 +26,8 @@ export function buildGrid(layout: FloorLayout, body: BodySpec): FloorGrid {
   const blocked = new Uint8Array(cols * rows);
   // 身體中心離機具或牆至少要半個肩寬（略收一點，讓 90 公分走道剛好能走）
   const r = body.shoulderCm * 0.4;
-  const rects = layout.items.map(rectOf);
+  // 機具、桌位，以及會擋路的隔間牆、柱子
+  const rects = [...layout.items, ...(layout.fixtures ?? []).filter(blocksWalking)].map(rectOf);
   for (let cy = 0; cy < rows; cy++) {
     for (let cx = 0; cx < cols; cx++) {
       const x = cx * cell + cell / 2;

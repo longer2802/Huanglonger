@@ -176,4 +176,15 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(Math.abs((a.y1 + a.y2) / 2 - (b.y1 + b.y2) / 2)).toBeLessThanOrEqual(1);
     expect(rotateItemInPlace(r)).toMatchObject({ x: 100, y: 200, rot: 0 });
   });
+
+  it("裝修：隔間牆會擋路（要繞過去），門開門空間被擋會提醒", () => {
+    const open = { widthCm: 400, depthCm: 300, aisleCm: 90, items: [] };
+    const wall = { ...open, fixtures: [{ id: "w", type: "fx-wall", name: "隔間牆", w: 12, d: 240, x: 194, y: 0, rot: 0 as const, stationId: null }] };
+    const direct = findPath(buildGrid(open, ADULT_BODY), { x: 60, y: 60 }, { x: 340, y: 60 });
+    const around = findPath(buildGrid(wall, ADULT_BODY), { x: 60, y: 60 }, { x: 340, y: 60 });
+    expect(around.lengthCm).toBeGreaterThan(direct.lengthCm + 200);
+    const door = { ...open, items: [{ id: "t", type: "table4", name: "四人桌", w: 120, d: 75, x: 150, y: 200, rot: 0 as const, stationId: null }], fixtures: [{ id: "d", type: "fx-door", name: "大門", w: 90, d: 10, x: 160, y: 290, rot: 0 as const, stationId: null }] };
+    expect(checkLayout(door).issues.some((x) => x.kind === "door")).toBe(true);
+    expect(checkLayout({ ...door, items: [] }).issues).toEqual([]);
+  });
 });

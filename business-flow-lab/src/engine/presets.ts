@@ -65,6 +65,14 @@ export function preset(): ProjectConfig {
       item("i-t3", "table4", 480, 510, null, 0, "四人桌3"),
       item("i-t4", "table2", 690, 512, null, 0, "兩人桌"),
     ],
+    // 裝修：前門與照明（只標示，不擋路）
+    fixtures: [
+      item("f-door", "fx-door", 600, 590, null, 0, "大門"),
+      item("f-l1", "fx-ceiling", 205, 120, null, 0, "廚房燈1"),
+      item("f-l2", "fx-ceiling", 455, 120, null, 0, "廚房燈2"),
+      item("f-l3", "fx-pendant", 300, 450, null, 0, "吊燈1"),
+      item("f-l4", "fx-pendant", 520, 450, null, 0, "吊燈2"),
+    ],
   };
   const staff: StaffMember[] = [
     { id: "P01", name: "櫃檯", homeStationId: "s1", supportStationIds: [] },
