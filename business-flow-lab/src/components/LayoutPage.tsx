@@ -2,7 +2,7 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, DoorOpen, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, DoorOpen, FlipHorizontal2, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
@@ -113,9 +113,11 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const updateItem = (id: string, patch: Partial<LayoutItem>, key?: string) =>
     setLayout({ ...layout, items: layout.items.map((it) => (it.id === id ? { ...it, ...patch } : it)), fixtures: fixtures.map((f) => (f.id === id ? { ...f, ...patch } : f)) }, key);
   const updateAisle = (id: string, patch: Partial<Aisle>, key?: string) => setLayout({ ...layout, aisles: aisles.map((a) => (a.id === id ? { ...a, ...patch } : a)) }, key);
+  /** 機具限制在場地內；裝修（門窗、隔間、燈）可以超出場地 2 公尺，例如往外開的門 */
   const clampItem = (it: LayoutItem): LayoutItem => {
     const f = footprint(it);
-    return { ...it, x: Math.min(Math.max(0, it.x), Math.max(0, W - f.w)), y: Math.min(Math.max(0, it.y), Math.max(0, H - f.h)) };
+    const out = it.type.startsWith("fx-") ? 200 : 0;
+    return { ...it, x: Math.min(Math.max(-out, it.x), Math.max(-out, W - f.w + out)), y: Math.min(Math.max(-out, it.y), Math.max(-out, H - f.h + out)) };
   };
   const clampAisle = (a: Aisle): Aisle => ({ ...a, x: Math.min(Math.max(0, a.x), Math.max(0, W - a.w)), y: Math.min(Math.max(0, a.y), Math.max(0, H - a.d)) });
   const freeSpot = (w: number, d: number) => {
@@ -202,10 +204,15 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     return { x: Math.min(W, Math.max(0, x)), y: Math.min(H, Math.max(0, y)) };
   };
   /** 旋轉選取中的機具（以中心為軸）；沒有選取時才旋轉整個場地 */
-  const rotateSelected = () => {
+  const rotateSelected = (deg: 90 | 180 = 90) => {
     if (!selItem) return;
-    updateItem(selItem.id, clampItem(rotateItemInPlace(selItem)));
-    setNotice({ text: `「${selItem.name}」已轉 90°`, tone: "ok" });
+    updateItem(selItem.id, clampItem(rotateItemInPlace(selItem, deg)));
+    setNotice({ text: `「${selItem.name}」已轉 ${deg}°（目前 ${(selItem.rot + deg) % 360}°）`, tone: "ok" });
+  };
+  const mirrorSelected = () => {
+    if (!selItem) return;
+    updateItem(selItem.id, { flip: !selItem.flip });
+    setNotice({ text: `「${selItem.name}」已${selItem.flip ? "取消" : ""}鏡像${["fx-door", "fx-door2"].includes(selItem.type) ? "（門的鉸鏈換到另一邊）" : "（一般機具左右對稱，平面圖外觀不變）"}`, tone: "ok" });
   };
   const rotatePlan = () => {
     setLayout(rotateLayoutCW(layout));
@@ -304,7 +311,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
       const [dx, dy] = delta[e.key];
       if (selItem) updateItem(selItem.id, clampItem({ ...selItem, x: selItem.x + dx, y: selItem.y + dy }), `move-${selItem.id}`);
       if (selAisle) updateAisle(selAisle.id, clampAisle({ ...selAisle, x: selAisle.x + dx, y: selAisle.y + dy }), `move-${selAisle.id}`);
-    } else if (e.key.toLowerCase() === "r" && selItem) rotateSelected();
+    } else if (e.key.toLowerCase() === "r" && selItem) rotateSelected(e.shiftKey ? 180 : 90);
+    else if (e.key.toLowerCase() === "m" && selItem) mirrorSelected();
   };
 
   // ---- 工作站 ----
@@ -425,7 +433,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             ))}
           </span>
           <span className="mx-0.5 hidden h-6 w-px bg-cream-200 sm:block" aria-hidden />
-          <IconButton label={selItem ? `旋轉「${selItem.name}」` : "旋轉場地"} onClick={selItem ? rotateSelected : rotatePlan}>
+          <IconButton label={selItem ? `旋轉「${selItem.name}」` : "旋轉場地"} onClick={selItem ? () => rotateSelected(90) : rotatePlan}>
             <RotateCw className="h-5 w-5" />
           </IconButton>
           <IconButton label="建議配置" onClick={() => setConfirm("suggest")}>
@@ -541,24 +549,38 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           </div>
         ) : null}
 
-        {selected && mode === "select" && !dialog ? (
-          <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-forest-200 bg-forest-50 px-3 py-1.5 text-sm">
-            <span className="min-w-0 flex-1 truncate">
-              已選取「<b>{selected.name}</b>」<span className="hidden text-xs text-slate-500 sm:inline">・旋轉鈕會轉這件；電腦可按 Delete 刪除、R 旋轉、方向鍵微調</span>
-            </span>
-            {selItem ? (
-              <button className="btn-ghost px-2 py-1 text-xs" onClick={rotateSelected}>
-                <RotateCw className="h-3.5 w-3.5" /> 旋轉
+        {/* 選取列：固定高度，選不選取平面圖都不會跳動；按鈕多時可左右滑 */}
+        <div className="mb-2 flex h-11 items-center gap-2 overflow-x-auto whitespace-nowrap rounded-xl border border-forest-200 bg-forest-50 px-3 text-sm">
+          {selected && mode === "select" && !dialog ? (
+            <>
+              <span className="min-w-[4rem] max-w-[10rem] shrink truncate">
+                <span className="hidden sm:inline">已選取</span>「<b>{selected.name}</b>」
+              </span>
+              {selItem ? (
+                <>
+                  <button className="btn-ghost shrink-0 px-2 py-1 text-xs" title="轉 90 度" onClick={() => rotateSelected(90)}>
+                    <RotateCw className="h-3.5 w-3.5" /> 90°
+                  </button>
+                  <button className="btn-ghost shrink-0 px-2 py-1 text-xs" title="轉 180 度（門會改成往另一邊開）" onClick={() => rotateSelected(180)}>
+                    180°
+                  </button>
+                  <button className={`btn-ghost shrink-0 px-2 py-1 text-xs ${selItem.flip ? "border-forest-600 text-forest-700" : ""}`} title="左右鏡像（門的鉸鏈換邊）" aria-pressed={!!selItem.flip} onClick={mirrorSelected}>
+                    <FlipHorizontal2 className="h-3.5 w-3.5" /> 鏡像
+                  </button>
+                </>
+              ) : null}
+              <button className="btn-ghost shrink-0 px-2 py-1 text-xs" onClick={() => setDialog(sel)}>
+                編輯
               </button>
-            ) : null}
-            <button className="btn-ghost px-2 py-1 text-xs" onClick={() => setDialog(sel)}>
-              編輯
-            </button>
-            <button className="btn-danger px-2 py-1 text-xs" onClick={() => sel && deleteTarget(sel)}>
-              <Trash2 className="h-3.5 w-3.5" /> 刪除
-            </button>
-          </div>
-        ) : null}
+              <button className="btn-danger shrink-0 px-2 py-1 text-xs" onClick={() => sel && deleteTarget(sel)}>
+                <Trash2 className="h-3.5 w-3.5" /> 刪除
+              </button>
+              <span className="hidden shrink-0 text-xs text-slate-500 lg:inline">電腦：Delete 刪除、R 轉 90°、Shift+R 轉 180°、M 鏡像</span>
+            </>
+          ) : (
+            <span className="truncate text-xs text-slate-500">點一下機具、門窗或走道就能選取，這裡會出現旋轉 90°／180°、鏡像、編輯、刪除。</span>
+          )}
+        </div>
         <div className={`overflow-hidden rounded-xl border bg-cream-50 ${mode === "aisle" ? "border-sky-400 ring-2 ring-sky-200" : mode === "measure" ? "border-pink-400 ring-2 ring-pink-200" : "border-cream-200"}`} tabIndex={0} onKeyDown={onKey} aria-label="平面圖：選取後可用方向鍵移動、R 旋轉、Delete 移除">
           <FloorPlan
             layout={view}
@@ -970,9 +992,16 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {it ? (
             <>
-              <button className="btn-ghost px-2.5" onClick={() => setIt(rotateItemInPlace(it))} title="旋轉 90 度（按儲存後套用）">
-                <RotateCw className="h-4 w-4" /> {it.rot === 90 ? "已轉 90°" : "旋轉"}
+              <button className="btn-ghost px-2.5" onClick={() => setIt(rotateItemInPlace(it, 90))} title="轉 90 度（按儲存後套用）">
+                <RotateCw className="h-4 w-4" /> 90°
               </button>
+              <button className="btn-ghost px-2.5" onClick={() => setIt(rotateItemInPlace(it, 180))} title="轉 180 度（按儲存後套用）">
+                180°
+              </button>
+              <button className={`btn-ghost px-2.5 ${it.flip ? "border-forest-600 text-forest-700" : ""}`} aria-pressed={!!it.flip} onClick={() => setIt({ ...it, flip: !it.flip })} title="左右鏡像（按儲存後套用）">
+                <FlipHorizontal2 className="h-4 w-4" /> 鏡像
+              </button>
+              <span className="text-xs text-slate-500">目前 {it.rot}°{it.flip ? "・鏡像" : ""}</span>
               <button
                 className="btn-ghost px-2.5"
                 onClick={() => {

@@ -176,6 +176,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await wField.press("Enter");
     check(`${name}：場地寬自由輸入 1000`, await p.getByText(/場地 1000 × 600 公分/).isVisible());
     await undoBtn.click();
+    await p.waitForTimeout(300);
     await plan.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const handle = plan.getByRole("button", { name: "拖曳調整場地深" });
     const hb = await handle.boundingBox();
@@ -207,7 +208,24 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await p.mouse.click(db.x + db.width / 2, db.y + db.height / 2);
     check(`${name}：點門跳出「編輯裝修配置」`, await p.getByRole("dialog", { name: "編輯裝修" }).isVisible());
     await p.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+    // 門：180° 改成往外開（開門範圍超出場地）、鏡像換邊
+    await doorG.scrollIntoViewIfNeeded();
+    const dbx = await doorG.locator("rect").first().boundingBox();
+    await p.mouse.click(dbx.x + dbx.width / 2, dbx.y + dbx.height / 2);
+    await p.getByRole("dialog").getByRole("button", { name: "取消" }).click();
+    const leafPath = () => doorG.locator("path").first().getAttribute("d");
+    const before180 = await leafPath();
+    await p.getByRole("button", { name: "180°" }).click();
+    const after180 = await leafPath();
+    const maxY = (d) => Math.max(...d.match(/-?\d+(\.\d+)?/g).map(Number).filter((_, i) => i % 2 === 1));
+    check(`${name}：門轉 180° 往外開（開門弧線超出場地）`, maxY(after180) > 600, `${before180} → ${after180}`);
+    await p.getByRole("button", { name: "鏡像" }).click();
+    const mirrored = await leafPath();
+    check(`${name}：鏡像後鉸鏈換到另一邊`, mirrored.split(" ")[0] !== after180.split(" ")[0], `${after180.split(" ")[0]} → ${mirrored.split(" ")[0]}`);
+    await undoBtn.click(); await undoBtn.click();
+
     // 門拖到牆邊不會自動貼齊（停在放開的位置、方向不變）
+    await p.keyboard.press("Escape");
     await doorG.scrollIntoViewIfNeeded();
     const db2 = await doorG.locator("rect").first().boundingBox();
     const target = await toScreen(p, 740, 300);

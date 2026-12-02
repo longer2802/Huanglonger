@@ -5,6 +5,9 @@
  */
 import type { ProjectConfig, Station } from "./types";
 
+export type Rot = 0 | 90 | 180 | 270;
+export const addRot = (r: Rot, deg: number) => ((((r + deg) % 360) + 360) % 360) as Rot;
+
 export interface LayoutItem {
   id: string;
   /** 內建機具代號，自訂機具為 "custom" */
@@ -17,7 +20,10 @@ export interface LayoutItem {
   h?: number;
   x: number;
   y: number;
-  rot: 0 | 90;
+  /** 旋轉角度（順時針）；90、270 時寬深互換 */
+  rot: Rot;
+  /** 鏡像（左右翻轉）：門的鉸鏈換到另一邊 */
+  flip?: boolean;
   /** 屬於哪一個工作站；桌位、冰箱、層架等設施為 null */
   stationId: string | null;
 }
@@ -116,18 +122,33 @@ export function fixtureKind(type: string): FixtureKind {
 /** 會擋住人員走路的裝修（隔間、柱子） */
 export const blocksWalking = (it: LayoutItem) => fixtureKind(it.type) === "wall";
 
-/** 開門需要的空間（單開、雙開門往室內開；推拉門、自動門不需要）。 */
-export function doorSwing(it: LayoutItem, W: number, H: number) {
+/** 門往哪邊開：rot 0 往上開、90 往右、180 往下、270 往左；鏡像時鉸鏈換到另一端。 */
+const SWING_DIR: Record<Rot, [number, number]> = { 0: [0, -1], 90: [1, 0], 180: [0, 1], 270: [-1, 0] };
+
+export interface DoorLeaf {
+  hinge: { x: number; y: number };
+  closed: { x: number; y: number };
+  open: { x: number; y: number };
+  len: number;
+}
+
+/** 單開、雙開門的門片與開門需要的空間（推拉門、自動門沒有）。開門範圍可以超出場地（往外開的門）。 */
+export function doorSwing(it: LayoutItem): { leaves: DoorLeaf[]; area: { x1: number; y1: number; x2: number; y2: number } } | null {
   if (it.type !== "fx-door" && it.type !== "fx-door2") return null;
   const r = rectOf(it);
-  const horiz = r.x2 - r.x1 >= r.y2 - r.y1;
-  const leaf = it.type === "fx-door2" ? it.w / 2 : it.w;
-  if (horiz) {
-    const down = (r.y1 + r.y2) / 2 < H / 2;
-    return { x1: r.x1, x2: r.x2, y1: down ? r.y2 : r.y1 - leaf, y2: down ? r.y2 + leaf : r.y1, horiz, inward: down ? 1 : -1, leaf };
-  }
-  const right = (r.x1 + r.x2) / 2 < W / 2;
-  return { x1: right ? r.x2 : r.x1 - leaf, x2: right ? r.x2 + leaf : r.x1, y1: r.y1, y2: r.y2, horiz, inward: right ? 1 : -1, leaf };
+  const [dx, dy] = SWING_DIR[it.rot] ?? SWING_DIR[0];
+  const [ax, ay] = [-dy, dx];
+  const half = it.d / 2;
+  const ex = (r.x1 + r.x2) / 2 + dx * half;
+  const ey = (r.y1 + r.y2) / 2 + dy * half;
+  const e1 = { x: ex - (ax * it.w) / 2, y: ey - (ay * it.w) / 2 };
+  const e2 = { x: ex + (ax * it.w) / 2, y: ey + (ay * it.w) / 2 };
+  const leaf = (hinge: { x: number; y: number }, closed: { x: number; y: number }, len: number): DoorLeaf => ({ hinge, closed, len, open: { x: hinge.x + dx * len, y: hinge.y + dy * len } });
+  const leaves = it.type === "fx-door2" ? [leaf(e1, { x: ex, y: ey }, it.w / 2), leaf(e2, { x: ex, y: ey }, it.w / 2)] : it.flip ? [leaf(e2, e1, it.w)] : [leaf(e1, e2, it.w)];
+  const L = it.type === "fx-door2" ? it.w / 2 : it.w;
+  const xs = [e1.x, e2.x, e1.x + dx * L, e2.x + dx * L];
+  const ys = [e1.y, e2.y, e1.y + dy * L, e2.y + dy * L];
+  return { leaves, area: { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) } };
 }
 
 /** 常見高度（公分）；沒列出的工作台類用 85 公分。 */
@@ -160,7 +181,7 @@ let seq = 0;
 export const itemId = () => `it_${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 export function footprint(it: LayoutItem) {
-  return it.rot === 90 ? { w: it.d, h: it.w } : { w: it.w, h: it.d };
+  return it.rot === 90 || it.rot === 270 ? { w: it.d, h: it.w } : { w: it.w, h: it.d };
 }
 
 export function rectOf(it: LayoutItem) {
@@ -306,9 +327,9 @@ export function checkLayout(layout: FloorLayout): LayoutCheck {
   const hit = (a: { x1: number; y1: number; x2: number; y2: number }, b: { x1: number; y1: number; x2: number; y2: number }) => Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1) > 1 && Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1) > 1;
   for (const f of fixtures) {
     const fr = rectOf(f);
-    if (fr.x1 < -0.5 || fr.y1 < -0.5 || fr.x2 > W + 0.5 || fr.y2 > H + 0.5) issues.push({ kind: "outside", ids: [f.id], text: `「${f.name}」超出場地範圍` });
+    // 裝修（例如往外開的門）可以超出場地，不提醒
     if (blocksWalking(f)) for (const it of items) if (hit(fr, rectOf(it))) issues.push({ kind: "overlap", ids: [f.id, it.id], text: `「${it.name}」和「${f.name}」重疊` });
-    const sw = doorSwing(f, W, H);
+    const sw = doorSwing(f)?.area;
     if (sw) for (const it of [...items, ...fixtures.filter(blocksWalking)]) if (it.id !== f.id && hit(sw, rectOf(it))) issues.push({ kind: "door", ids: [f.id, it.id], text: `「${it.name}」擋到「${f.name}」開門的空間` });
   }
   const floor = W * H;
@@ -332,21 +353,22 @@ export function rotateLayoutCW(l: FloorLayout): FloorLayout {
     depthCm: l.widthCm,
     items: l.items.map((it) => {
       const r = rectOf(it);
-      return { ...it, x: H - r.y2, y: r.x1, rot: it.rot === 90 ? 0 : 90 };
+      return { ...it, x: H - r.y2, y: r.x1, rot: addRot(it.rot, 90) };
     }),
     aisles: (l.aisles ?? []).map((a) => ({ ...a, x: H - (a.y + a.d), y: a.x, w: a.d, d: a.w })),
     fixtures: (l.fixtures ?? []).map((it) => {
       const r = rectOf(it);
-      return { ...it, x: H - r.y2, y: r.x1, rot: it.rot === 90 ? 0 : 90 };
+      return { ...it, x: H - r.y2, y: r.x1, rot: addRot(it.rot, 90) };
     }),
   };
 }
 
-/** 機具原地轉 90 度：以中心點為軸，寬深方向互換，位置不會跑掉。 */
-export function rotateItemInPlace(it: LayoutItem): LayoutItem {
+/** 機具原地旋轉（預設 90 度，也可 180 度）：以中心點為軸，位置不會跑掉。 */
+export function rotateItemInPlace(it: LayoutItem, deg: 90 | 180 = 90): LayoutItem {
+  if (deg === 180) return { ...it, rot: addRot(it.rot, 180) };
   const f = footprint(it);
   const cx = it.x + f.w / 2;
   const cy = it.y + f.h / 2;
   // 轉完後佔用的寬＝原本的高
-  return { ...it, rot: it.rot === 90 ? 0 : 90, x: cx - f.h / 2, y: cy - f.w / 2 };
+  return { ...it, rot: addRot(it.rot, 90), x: cx - f.h / 2, y: cy - f.w / 2 };
 }

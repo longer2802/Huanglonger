@@ -42,12 +42,25 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
   const W = layout.widthCm;
   const H = layout.depthCm;
   const M = Math.max(40, Math.round(Math.max(W, H) * 0.06));
+  // 裝修（例如往外開的門）可以超出場地，畫面要把它們也框進來
+  let bx1 = 0;
+  let by1 = 0;
+  let bx2 = W;
+  let by2 = H;
+  for (const f of layout.fixtures ?? []) {
+    const r = rectOf(f);
+    const a = doorSwing(f)?.area;
+    bx1 = Math.min(bx1, r.x1, a?.x1 ?? 0);
+    by1 = Math.min(by1, r.y1, a?.y1 ?? 0);
+    bx2 = Math.max(bx2, r.x2, a?.x2 ?? W);
+    by2 = Math.max(by2, r.y2, a?.y2 ?? H);
+  }
   const fs = planFont(layout);
   const sIndex = (id: string | null) => stations.findIndex((s) => s.id === id);
   return (
     <svg
       ref={svgRef}
-      viewBox={`${-M} ${-M} ${W + 2 * M} ${H + 2 * M}`}
+      viewBox={`${bx1 - M} ${by1 - M} ${bx2 - bx1 + 2 * M} ${by2 - by1 + 2 * M}`}
       className="block h-auto w-full touch-none select-none"
       style={{ maxHeight, cursor }}
       onPointerMove={onMove}
@@ -129,7 +142,7 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
         );
       })}
       {(layout.fixtures ?? []).map((f) => (
-        <Fixture key={f.id} f={f} W={W} H={H} fs={fs} selected={f.id === selectedId} bad={badIds?.has(f.id) || warnIds?.has(f.id)} dim={dim} onDown={onFixtureDown} />
+        <Fixture key={f.id} f={f} fs={fs} selected={f.id === selectedId} bad={badIds?.has(f.id) || warnIds?.has(f.id)} dim={dim} onDown={onFixtureDown} />
       ))}
       {children?.({ fs })}
     </svg>
@@ -147,7 +160,7 @@ export function toPlan(svg: SVGSVGElement | null, e: { clientX: number; clientY:
 }
 
 /** 裝修配置的畫法：門（開門弧線）、推拉門、窗、隔間牆、柱子、燈（光暈）。 */
-function Fixture({ f, W, H, fs, selected, bad, dim, onDown }: { f: LayoutItem; W: number; H: number; fs: number; selected: boolean; bad?: boolean; dim?: boolean; onDown?: (e: ReactPointerEvent, f: LayoutItem) => void }) {
+function Fixture({ f, fs, selected, bad, dim, onDown }: { f: LayoutItem; fs: number; selected: boolean; bad?: boolean; dim?: boolean; onDown?: (e: ReactPointerEvent, f: LayoutItem) => void }) {
   const r = rectOf(f);
   const w = r.x2 - r.x1;
   const h = r.y2 - r.y1;
@@ -159,26 +172,13 @@ function Fixture({ f, W, H, fs, selected, bad, dim, onDown }: { f: LayoutItem; W
   const hl = selected ? "#1D4432" : bad ? "#F59E0B" : null;
   let body: JSX.Element;
   if (kind === "door") {
-    const swing = doorSwing(f, W, H);
+    const swing = doorSwing(f);
     if (swing) {
-      const leaves = f.type === "fx-door2" ? 2 : 1;
-      const L = swing.leaf;
-      const paths: string[] = [];
-      for (let k = 0; k < leaves; k++) {
-        if (horiz) {
-          const y0 = swing.inward > 0 ? r.y2 : r.y1;
-          const hx = k === 0 ? r.x1 : r.x2;
-          const dir = k === 0 ? 1 : -1;
-          const ty = y0 + swing.inward * L;
-          paths.push(`M${hx} ${y0} L${hx} ${ty} A${L} ${L} 0 0 ${(dir > 0) === (swing.inward > 0) ? 0 : 1} ${hx + dir * L} ${y0}`);
-        } else {
-          const x0 = swing.inward > 0 ? r.x2 : r.x1;
-          const hy = k === 0 ? r.y1 : r.y2;
-          const dir = k === 0 ? 1 : -1;
-          const tx = x0 + swing.inward * L;
-          paths.push(`M${x0} ${hy} L${tx} ${hy} A${L} ${L} 0 0 ${(dir > 0) === (swing.inward > 0) ? 1 : 0} ${x0} ${hy + dir * L}`);
-        }
-      }
+      // 每片門：鉸鏈 → 打開的位置 → 沿弧線回到關閉的位置（扇形）
+      const paths = swing.leaves.map(({ hinge: h, open: o, closed: c, len }) => {
+        const cross = (o.x - h.x) * (c.y - h.y) - (o.y - h.y) * (c.x - h.x);
+        return `M${h.x} ${h.y} L${o.x} ${o.y} A${len} ${len} 0 0 ${cross > 0 ? 1 : 0} ${c.x} ${c.y} Z`;
+      });
       body = (
         <>
           <rect x={r.x1} y={r.y1} width={w} height={h} fill="#fff" stroke="#7C2D12" strokeWidth={sw} />

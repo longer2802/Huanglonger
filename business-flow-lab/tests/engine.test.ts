@@ -4,7 +4,7 @@ import { detectCollisions } from "../src/engine/collisions";
 import { buildReport } from "../src/engine/metrics";
 import { buildGrid, findPath } from "../src/engine/path";
 import { ADULT_BODY, preset } from "../src/engine/presets";
-import { checkLayout, rectOf, rotateItemInPlace, rotateLayoutCW } from "../src/engine/layout";
+import { checkLayout, doorSwing, rectOf, rotateItemInPlace, rotateLayoutCW } from "../src/engine/layout";
 import { generateArrivals, prepare, simulate } from "../src/engine/simulate";
 import type { ProjectConfig, StaffMove } from "../src/engine/types";
 import { validateConfig } from "../src/engine/validate";
@@ -174,7 +174,8 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect([b.x2 - b.x1, b.y2 - b.y1]).toEqual([75, 120]);
     expect(Math.abs((a.x1 + a.x2) / 2 - (b.x1 + b.x2) / 2)).toBeLessThanOrEqual(1);
     expect(Math.abs((a.y1 + a.y2) / 2 - (b.y1 + b.y2) / 2)).toBeLessThanOrEqual(1);
-    expect(rotateItemInPlace(r)).toMatchObject({ x: 100, y: 200, rot: 0 });
+    expect(rotateItemInPlace(r)).toMatchObject({ x: 100, y: 200, rot: 180 });
+    expect(rotateItemInPlace(rotateItemInPlace(rotateItemInPlace(r)))).toMatchObject({ x: 100, y: 200, rot: 0 });
   });
 
   it("裝修：隔間牆會擋路（要繞過去），門開門空間被擋會提醒", () => {
@@ -186,5 +187,18 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     const door = { ...open, items: [{ id: "t", type: "table4", name: "四人桌", w: 120, d: 75, x: 150, y: 200, rot: 0 as const, stationId: null }], fixtures: [{ id: "d", type: "fx-door", name: "大門", w: 90, d: 10, x: 160, y: 290, rot: 0 as const, stationId: null }] };
     expect(checkLayout(door).issues.some((x) => x.kind === "door")).toBe(true);
     expect(checkLayout({ ...door, items: [] }).issues).toEqual([]);
+  });
+
+  it("門：0° 往上開、180° 往下開（可以超出場地）、鏡像換鉸鏈；旋轉 180° 位置不變", () => {
+    const d = { id: "d", type: "fx-door", name: "門", w: 90, d: 10, x: 100, y: 590, rot: 0 as const, stationId: null };
+    const up = doorSwing(d)!;
+    expect(up.area.y1).toBeCloseTo(500);
+    expect(up.leaves[0].hinge.x).toBe(100);
+    const down = doorSwing(rotateItemInPlace(d, 180))!;
+    expect(down.area.y2).toBeCloseTo(690);
+    expect(rotateItemInPlace(d, 180)).toMatchObject({ x: 100, y: 590, rot: 180 });
+    expect(doorSwing({ ...d, flip: true })!.leaves[0].hinge.x).toBe(190);
+    // 往外開的門不算超出場地
+    expect(checkLayout({ widthCm: 400, depthCm: 600, aisleCm: 90, items: [], fixtures: [{ ...d, rot: 180 }] }).issues).toEqual([]);
   });
 });
