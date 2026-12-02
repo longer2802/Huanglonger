@@ -608,8 +608,10 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   // 有明顯斜度才顯示橫、直分量
                   const slanted = Math.min(Math.abs(dx), Math.abs(dy)) / len > 0.1;
                   const label = `${no}${Math.round(len)} cm` + (slanted ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
-                  const tw = label.length * fs * 0.55 + fs;
-                  const th = fs * 1.3;
+                  // 細明體、字小一點：寬度依字數估算
+                  const mfs = fs * 0.7;
+                  const tw = label.length * mfs * 0.6 + mfs;
+                  const th = mfs * 1.6;
                   // 標籤放在量測線旁邊（往場地內側），不蓋住線
                   let nx = -dy / len;
                   let ny = dx / len;
@@ -619,7 +621,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                     nx = -nx;
                     ny = -ny;
                   }
-                  const gap = fs * 0.45;
+                  const gap = fs * 0.3;
                   const off = Math.abs(nx) * (tw / 2 + gap) + Math.abs(ny) * (th / 2 + gap);
                   const Mx = Math.max(40, Math.round(Math.max(view.widthCm, view.depthCm) * 0.06));
                   const lx = Math.min(view.widthCm + Mx - tw / 2, Math.max(-Mx + tw / 2, mx + nx * off));
@@ -636,8 +638,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                       ))}
                       <circle cx={m.a.x} cy={m.a.y} r={fs / 4} fill="#DB2777" />
                       <circle cx={m.b.x} cy={m.b.y} r={fs / 4} fill="#DB2777" />
-                      <rect x={lx - tw / 2} y={ly - th / 2} width={tw} height={th} rx={fs * 0.3} fill="#fff" fillOpacity="0.92" stroke="#DB2777" strokeWidth={fs / 12} />
-                      <text x={lx} y={ly + fs * 0.3} textAnchor="middle" fontSize={fs * 0.85} fontWeight="800" fill="#9D174D" className="num">
+                      <rect x={lx - tw / 2} y={ly - th / 2} width={tw} height={th} rx={mfs * 0.3} fill="#fff" fillOpacity="0.92" stroke="#DB2777" strokeWidth={fs / 16} />
+                      <text x={lx} y={ly + mfs * 0.36} textAnchor="middle" fontSize={mfs} fontWeight="600" fill="#831843" fontFamily="'PMingLiU','MingLiU','新細明體','細明體','Songti TC','Noto Serif TC',serif" style={{ fontVariantNumeric: "tabular-nums" }}>
                         {label}
                       </text>
                     </g>
