@@ -70,7 +70,32 @@ export function nextLabel(project: Project) {
   return `方案${project.scenarios.length + 1}`;
 }
 
-export function downloadText(filename: string, text: string, type = "text/plain") {
+/**
+ * 在 Claude 預覽頁裡，網頁不能自己觸發下載，要透過預覽頁提供的「下載」功能（會先問使用者確認）；
+ * 在平台或下載的 HTML 檔裡，直接用瀏覽器下載。
+ */
+type ClaudeDownloads = { save: (r: { filename: string; data: string | Blob }) => Promise<{ status: string }> };
+let downloadsPromise: Promise<ClaudeDownloads | null> | null = null;
+function claudeDownloads(): Promise<ClaudeDownloads | null> {
+  const w = window as unknown as { claude?: { use?: (name: string) => Promise<unknown> } };
+  if (!w.claude?.use) return Promise.resolve(null);
+  downloadsPromise ??= w.claude.use("downloads").then((d) => (d as ClaudeDownloads) ?? null, () => null);
+  return downloadsPromise;
+}
+// 預先取得，按下按鈕時就不用等
+if (typeof window !== "undefined") setTimeout(() => void claudeDownloads(), 0);
+
+/** 回傳 "saved"（已存）、"declined"（使用者取消）或 "failed"（這裡無法下載） */
+export async function downloadText(filename: string, text: string, type = "text/plain"): Promise<"saved" | "declined" | "failed"> {
+  const d = await claudeDownloads();
+  if (d) {
+    try {
+      await d.save({ filename, data: new Blob([text], { type }) });
+      return "saved";
+    } catch (e) {
+      return (e as { code?: string })?.code === "declined" ? "declined" : "failed";
+    }
+  }
   const blob = new Blob([text], { type: `${type};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -80,6 +105,7 @@ export function downloadText(filename: string, text: string, type = "text/plain"
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+  return "saved";
 }
 
 export function csvEscape(v: unknown) {

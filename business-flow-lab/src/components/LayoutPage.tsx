@@ -341,11 +341,17 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
 
   // ---- 儲存、下載、匯入 ----
   const save = () => setNotice(onSave() ? { text: "已暫時儲存在這台裝置。下次打開時會直接接著這張平面圖繼續。", tone: "ok" } : { text: "這個瀏覽器無法儲存（可能是無痕模式），請改用「下載平面圖」保存。", tone: "bad" });
-  const download = () => {
+  const download = async () => {
     if (!svgRef.current) return;
     // 檔名用英數字：部分瀏覽器會把中文檔名換成「download」
-    downloadText(`floor-plan-${W}x${H}-${new Date().toISOString().slice(0, 10)}.svg`, buildPlanSvg(svgRef.current, c.name, layout, c.stations), "image/svg+xml");
-    setNotice({ text: "已下載平面圖。這個檔案可以直接看，之後也能用「匯入平面圖」原樣載回來。", tone: "ok" });
+    const r = await downloadText(`floor-plan-${W}x${H}-${new Date().toISOString().slice(0, 10)}.svg`, buildPlanSvg(svgRef.current, c.name, layout, c.stations), "image/svg+xml");
+    setNotice(
+      r === "saved"
+        ? { text: "已下載平面圖（iPhone／iPad 在「檔案」App 的下載項目）。這個檔案可以直接看，之後也能用「匯入平面圖」原樣載回來。", tone: "ok" }
+        : r === "declined"
+          ? { text: "已取消下載。", tone: "bad" }
+          : { text: "這個畫面無法下載檔案。請改在瀏覽器（Safari、Chrome）或電腦上打開再下載。", tone: "bad" },
+    );
   };
   const readFile = async (f: File) => {
     try {
