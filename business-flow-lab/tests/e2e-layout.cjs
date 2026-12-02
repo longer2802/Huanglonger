@@ -137,7 +137,15 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     const ml = await plan.locator("g[aria-label^='量測']").getAttribute("aria-label").catch(() => "沒有");
     check(`${name}：量尺寸（牆到櫃檯 60 公分）`, ml === "量測 60 公分", ml);
     await p.screenshot({ path: `${OUT}/${name}-measure.png`, fullPage: false });
-    await p.getByRole("button", { name: "清除量測" }).click();
+    // 再量一條（櫃檯到出餐檯），兩條都顯示，只刪第 1 條
+    const m3 = await toScreen(p, 180, 380); const m4 = await toScreen(p, 515, 382);
+    await p.mouse.move(m3.x, m3.y); await p.mouse.down(); await p.mouse.move(m4.x, m4.y, { steps: 6 }); await p.mouse.up();
+    const chips = () => p.locator("button[aria-label$='條量測']").count();
+    check(`${name}：量測可以留兩條以上`, (await chips()) === 2 && (await plan.locator("g[aria-label^='量測']").count()) === 2);
+    await p.getByRole("button", { name: "刪除第 1 條量測" }).click();
+    const left = await plan.locator("g[aria-label^='量測']").getAttribute("aria-label");
+    check(`${name}：只刪除選的那一條量測（留下第 2 條）`, (await chips()) === 1 && left !== "量測 60 公分", left);
+    await p.getByRole("button", { name: "刪除第 1 條量測" }).click();
     await p.getByRole("radio", { name: "選取／移動" }).click();
     // 選取四人桌後按工具列的旋轉：只轉這張桌子，場地不變
     const t2 = plan.locator("g[aria-label^='四人桌2']");
@@ -176,6 +184,12 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     const deep = await p.getByRole("spinbutton", { name: /場地深/ }).inputValue();
     check(`${name}：拖曳邊框把場地拉深`, Number(deep) > 600, `深 ${deep}`);
     await undoBtn.click();
+    // 椅子物件
+    await p.getByLabel("選擇要新增的機具設備").selectOption("chair");
+    await p.getByRole("button", { name: "新增", exact: true }).first().click();
+    check(`${name}：新增椅子 45×45`, (await plan.locator("g[aria-label^='椅子 45×45']").count()) === 1);
+    await undoBtn.click();
+
     // 標題括號只留坪數
     check(`${name}：場地標題只顯示坪數`, (await p.getByText(/^場地 800 × 600 公分（約 14\.5 坪）$/).count()) === 1);
     // 裝修配置：按鈕打開新增列 → 新增隔間牆 → 點門編輯 → 拖門靠牆自動貼齊 → Delete 刪除
@@ -193,14 +207,13 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await p.mouse.click(db.x + db.width / 2, db.y + db.height / 2);
     check(`${name}：點門跳出「編輯裝修配置」`, await p.getByRole("dialog", { name: "編輯裝修" }).isVisible());
     await p.getByRole("dialog").getByRole("button", { name: "取消" }).click();
-    // 把門拖到右牆附近 → 自動貼齊右牆並轉成直的（關掉視窗後上方會出現選取列，位置要重新量）
+    // 門拖到牆邊不會自動貼齊（停在放開的位置、方向不變）
     await doorG.scrollIntoViewIfNeeded();
     const db2 = await doorG.locator("rect").first().boundingBox();
-    Object.assign(db, db2);
-    const target = await toScreen(p, 770, 300);
-    await p.mouse.move(db.x + db.width / 2, db.y + db.height / 2); await p.mouse.down(); await p.mouse.move(target.x, target.y, { steps: 8 }); await p.mouse.up();
-    const dr = await doorG.locator("rect").nth(1).evaluate((el) => ({ x: +el.getAttribute("x"), w: +el.getAttribute("width"), h: +el.getAttribute("height") }));
-    check(`${name}：門拖到牆邊自動貼齊並轉向`, dr.x + dr.w === 800 && dr.h > dr.w, JSON.stringify(dr));
+    const target = await toScreen(p, 740, 300);
+    await p.mouse.move(db2.x + db2.width / 2, db2.y + db2.height / 2); await p.mouse.down(); await p.mouse.move(target.x, target.y, { steps: 8 }); await p.mouse.up();
+    const dr = await doorG.locator("rect").nth(1).evaluate((el) => ({ x: +el.getAttribute("x"), y: +el.getAttribute("y"), w: +el.getAttribute("width"), h: +el.getAttribute("height") }));
+    check(`${name}：門拖到牆邊不會自動貼齊`, dr.x + dr.w < 800 && dr.w > dr.h && dr.y < 590, JSON.stringify(dr));
     await undoBtn.click();
 
     // 鎖定場地尺寸：欄位停用、把手消失；解鎖後恢復

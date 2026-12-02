@@ -136,19 +136,6 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setSel({ kind: "item", id: it.id });
     setNotice({ text: `已放入「${it.name}」，拖曳到想要的位置`, tone: "ok" });
   };
-  /** 門窗靠牆（60 公分內）時貼齊牆面，並轉成沿著牆的方向 */
-  const snapToWall = (f: LayoutItem): LayoutItem => {
-    const k = fixtureKind(f.type);
-    if (k !== "door" && k !== "window") return f;
-    const r = rectOf(f);
-    const d = { top: r.y1, bottom: H - r.y2, left: r.x1, right: W - r.x2 };
-    const [side, dist] = Object.entries(d).sort((a, b) => a[1] - b[1])[0];
-    if (dist > 60) return f;
-    const cx = (r.x1 + r.x2) / 2;
-    const cy = (r.y1 + r.y2) / 2;
-    if (side === "top" || side === "bottom") return clampItem({ ...f, rot: 0, x: cx - f.w / 2, y: side === "top" ? 0 : H - f.d });
-    return clampItem({ ...f, rot: 90, x: side === "left" ? 0 : W - f.d, y: cy - f.w / 2 });
-  };
   const addFixture = (base: { type: string; name: string; w: number; d: number }) => {
     const k = fixtureKind(base.type);
     // 門窗預設放在下方牆面中間（大門通常在前面），其他放場地中央
@@ -157,7 +144,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setLayout({ ...layout, fixtures: [...fixtures, f] });
     setSel({ kind: "fixture", id: f.id });
     setShowFitout(true);
-    setNotice({ text: `已放入「${f.name}」，拖曳到想要的位置${k === "door" || k === "window" ? "（靠近牆會自動貼齊）" : ""}`, tone: "ok" });
+    setNotice({ text: `已放入「${f.name}」，拖曳到想要的位置`, tone: "ok" });
   };
   const addAisle = (rect: { x: number; y: number; w: number; d: number }) => {
     const a: Aisle = { id: itemId(), name: `走道${aisles.length + 1}`, x: rect.x, y: rect.y, w: rect.w, d: rect.d };
@@ -291,7 +278,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     }
     if (measuring) {
       const len = Math.hypot(measuring.b.x - measuring.a.x, measuring.b.y - measuring.a.y);
-      if (len >= 5) setMeasures((m) => [...m.slice(-4), measuring]);
+      if (len >= 5) setMeasures((m) => [...m.slice(-19), measuring]);
       setMeasuring(null);
       return;
     }
@@ -304,10 +291,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     }
     // 點一下（沒有拖曳）就跳出編輯視窗
     if (drag.current && !drag.current.moved) setDialog({ kind: drag.current.kind, id: drag.current.id });
-    if (drag.current?.moved && draft) {
-      const id = drag.current.id;
-      setLayout(drag.current.kind === "fixture" ? { ...draft, fixtures: (draft.fixtures ?? []).map((f) => (f.id === id ? snapToWall(f) : f)) } : draft);
-    }
+    if (drag.current?.moved && draft) setLayout(draft);
     drag.current = null;
     setDraft(null);
   };
@@ -620,7 +604,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   if (len < 1) return null;
                   const mx = (m.a.x + m.b.x) / 2;
                   const my = (m.a.y + m.b.y) / 2;
-                  const label = `${Math.round(len)} cm` + (Math.abs(dx) > 1 && Math.abs(dy) > 1 ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
+                  const no = k < measures.length ? `${k + 1}｜` : "";
+                  const label = `${no}${Math.round(len)} cm` + (Math.abs(dx) > 1 && Math.abs(dy) > 1 ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
                   const tw = label.length * fs * 0.55 + fs;
                   return (
                     <g key={`m${k}`} pointerEvents="none" aria-label={`量測 ${Math.round(len)} 公分`}>
@@ -650,13 +635,18 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-pink-800">
             <Ruler className="h-4 w-4" />
             {measures.map((m, k) => (
-              <span key={k} className="chip bg-pink-50 text-pink-800">
-                {Math.round(Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y))} cm
+              <span key={k} className="chip gap-1 border border-pink-200 bg-pink-50 py-1 text-pink-800">
+                <b className="num">{k + 1}</b>｜{Math.round(Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y))} cm
+                <button aria-label={`刪除第 ${k + 1} 條量測`} title="只刪除這一條" className="ml-0.5 text-pink-400 hover:text-red-600" onClick={() => setMeasures((ms) => ms.filter((_, i) => i !== k))}>
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </span>
             ))}
-            <button className="text-xs font-semibold underline" onClick={() => setMeasures([])}>
-              清除量測
-            </button>
+            {measures.length > 1 ? (
+              <button className="text-xs font-semibold underline" onClick={() => setMeasures([])}>
+                全部清除
+              </button>
+            ) : null}
             <span className="text-slate-400">（量測線只顯示在畫面上，不會存檔）</span>
           </div>
         ) : null}
@@ -761,7 +751,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                 ))}
               </div>
             ) : (
-              <p className="mt-2 text-[11px] text-amber-900/70">門窗靠近牆面會自動貼齊；隔間牆、柱子會擋住人員走路，模擬時會繞過；門與燈只做標示。</p>
+              <p className="mt-2 text-[11px] text-amber-900/70">門窗可以拖到任何位置、用旋轉鈕轉向；隔間牆、柱子會擋住人員走路，模擬時會繞過；門與燈只做標示。</p>
             )}
           </div>
         ) : null}

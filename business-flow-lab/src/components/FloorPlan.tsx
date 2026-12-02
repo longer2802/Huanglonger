@@ -3,7 +3,7 @@
  * 座標單位是公分，SVG viewBox 直接用公分，所以人員圓點的大小就是真實肩寬。
  */
 import type { PointerEvent as ReactPointerEvent, ReactNode, Ref } from "react";
-import { doorSwing, fixtureKind, footprint, isTable, rectOf, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { doorSwing, fixtureKind, footprint, isSeat, isTable, rectOf, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import type { Station } from "../engine/types";
 import { stationColor } from "./ui";
 
@@ -99,7 +99,8 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
         const f = footprint(it);
         const j = sIndex(it.stationId);
         const table = isTable(it);
-        const color = table ? "#A16207" : stationColor(j);
+        const seat = isSeat(it);
+        const color = table ? "#A16207" : seat ? "#B45309" : stationColor(j);
         const bad = badIds?.has(it.id);
         const warn = warnIds?.has(it.id);
         const sel = it.id === selectedId;
@@ -109,7 +110,7 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
         const maxChars = Math.max(2, Math.floor(f.w / tfs));
         return (
           <g key={it.id} onPointerDown={onItemDown ? (e) => onItemDown(e, it) : undefined} style={{ cursor: onItemDown ? "move" : undefined }} opacity={dim ? 0.55 : 1} role={onItemDown ? "button" : undefined} aria-label={`${it.name} ${it.w}×${it.d} 公分`}>
-            <rect x={it.x} y={it.y} width={f.w} height={f.h} rx={table ? small / 6 : Math.min(6, small / 8)} fill={color} fillOpacity={sel ? 0.34 : table ? 0.12 : j >= 0 ? 0.2 : 0.1} stroke={bad ? "#DC2626" : warn ? "#F59E0B" : color} strokeWidth={(sel ? fs / 3.5 : fs / 7) * (bad ? 1.6 : 1)} strokeDasharray={sel ? `${fs / 1.5} ${fs / 3}` : j < 0 && !table ? `${fs / 3} ${fs / 4}` : undefined} />
+            <rect x={it.x} y={it.y} width={f.w} height={f.h} rx={table || seat ? small / 6 : Math.min(6, small / 8)} fill={color} fillOpacity={sel ? 0.34 : table || seat ? 0.12 : j >= 0 ? 0.2 : 0.1} stroke={bad ? "#DC2626" : warn ? "#F59E0B" : color} strokeWidth={(sel ? fs / 3.5 : fs / 7) * (bad ? 1.6 : 1)} strokeDasharray={sel ? `${fs / 1.5} ${fs / 3}` : j < 0 && !table && !seat ? `${fs / 3} ${fs / 4}` : undefined} />
             {j >= 0 ? (
               <>
                 <circle cx={it.x + tfs * 0.9} cy={it.y + tfs * 0.9} r={tfs * 0.7} fill={color} />

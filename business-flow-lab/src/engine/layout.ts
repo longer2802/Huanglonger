@@ -81,6 +81,9 @@ export const EQUIPMENT_LIBRARY: EquipmentSpec[] = [
   { key: "table2", name: "兩人桌", w: 70, d: 70, group: "用餐區" },
   { key: "table4", name: "四人桌", w: 120, d: 75, group: "用餐區" },
   { key: "table6", name: "六人長桌", w: 180, d: 75, group: "用餐區" },
+  { key: "chair", name: "椅子", w: 45, d: 45, group: "用餐區" },
+  { key: "stool", name: "吧台椅", w: 40, d: 40, group: "用餐區" },
+  { key: "longbench", name: "長椅", w: 120, d: 40, group: "用餐區" },
   { key: "trash", name: "回收台", w: 60, d: 40, group: "用餐區" },
 ];
 
@@ -128,9 +131,11 @@ export function doorSwing(it: LayoutItem, W: number, H: number) {
 }
 
 /** 常見高度（公分）；沒列出的工作台類用 85 公分。 */
-const HEIGHTS: Record<string, number> = { "fx-door": 210, "fx-door2": 210, "fx-slide": 210, "fx-auto": 220, "fx-window": 120, "fx-wall": 270, "fx-half": 110, "fx-glass": 270, "fx-pillar": 300, "fx-ceiling": 270, "fx-down": 270, "fx-pendant": 200, "fx-track": 270, fridge1: 185, fridge2: 185, showcase: 120, shelf: 180, ice: 90, coffee: 60, table2: 75, table4: 75, table6: 75, toaster: 30, microwave: 30, pickup: 150, hood: 60 };
+const HEIGHTS: Record<string, number> = { chair: 85, stool: 75, longbench: 45, "fx-door": 210, "fx-door2": 210, "fx-slide": 210, "fx-auto": 220, "fx-window": 120, "fx-wall": 270, "fx-half": 110, "fx-glass": 270, "fx-pillar": 300, "fx-ceiling": 270, "fx-down": 270, "fx-pendant": 200, "fx-track": 270, fridge1: 185, fridge2: 185, showcase: 120, shelf: 180, ice: 90, coffee: 60, table2: 75, table4: 75, table6: 75, toaster: 30, microwave: 30, pickup: 150, hood: 60 };
 export const defaultHeight = (key: string) => HEIGHTS[key] ?? 85;
 export const isTable = (it: LayoutItem) => it.type.startsWith("table");
+/** 椅子類（畫成座位顏色；會擋路，但不是送餐目的地） */
+export const isSeat = (it: LayoutItem) => it.type === "chair" || it.type === "stool" || it.type === "longbench";
 
 /** 建議配置時，依工作站圖示放哪一種機具。 */
 const ICON_TO_EQUIPMENT: Record<string, string> = {
