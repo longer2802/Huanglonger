@@ -611,7 +611,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                         ["corner", view.widthCm, view.depthCm, "nwse-resize"],
                       ] as const
                     ).map(([edge, x, y, cur]) => (
-                      <g key={edge} onPointerDown={(e) => onResizeDown(e, edge)} style={{ cursor: cur }} role="button" aria-label={edge === "right" ? "拖曳調整場地寬" : edge === "bottom" ? "拖曳調整場地深" : "拖曳調整場地寬和深"}>
+                      <g key={edge} data-noexport="" onPointerDown={(e) => onResizeDown(e, edge)} style={{ cursor: cur }} role="button" aria-label={edge === "right" ? "拖曳調整場地寬" : edge === "bottom" ? "拖曳調整場地深" : "拖曳調整場地寬和深"}>
                         <circle cx={x} cy={y} r={fs * 1.6} fill="transparent" />
                         <rect x={x - fs * 0.55} y={y - fs * 0.55} width={fs * 1.1} height={fs * 1.1} rx={fs * 0.25} fill="#fff" stroke="#1D4432" strokeWidth={fs / 6} />
                         <path d={edge === "right" ? `M${x - fs * 0.25} ${y}h${fs * 0.5}` : edge === "bottom" ? `M${x} ${y - fs * 0.25}v${fs * 0.5}` : `M${x - fs * 0.25} ${y - fs * 0.25}l${fs * 0.5} ${fs * 0.5}`} stroke="#1D4432" strokeWidth={fs / 7} />
@@ -656,7 +656,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   const ux = dx / len;
                   const uy = dy / len;
                   return (
-                    <g key={`m${k}`} aria-label={`量測 ${fmtLen(len)} 公分`}>
+                    <g key={`m${k}`} data-noexport="" aria-label={`量測 ${fmtLen(len)} 公分`}>
                       <line x1={m.a.x} y1={m.a.y} x2={m.b.x} y2={m.b.y} stroke="#DB2777" strokeWidth={fs / 6} pointerEvents="none" />
                       {/* 兩端短垂直線（尺寸標註樣式） */}
                       {[m.a, m.b].map((q, i) => (

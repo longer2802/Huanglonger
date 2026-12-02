@@ -20,6 +20,8 @@ export interface PlanFile {
 
 export function buildPlanSvg(svg: SVGSVGElement, name: string, layout: FloorLayout, stations: Station[]) {
   const clone = svg.cloneNode(true) as SVGSVGElement;
+  // 量測線、邊框把手這些只在畫面上操作用的東西不放進檔案
+  clone.querySelectorAll("[data-noexport]").forEach((el) => el.remove());
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   const vb = clone.viewBox.baseVal;
   clone.setAttribute("width", String(Math.round(vb.width)));

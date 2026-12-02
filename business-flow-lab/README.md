@@ -52,6 +52,7 @@ npm run build          # dist/（靜態網站）
 npm run build:single   # dist-single/index.html（單一 HTML，可下載離線用）
 node tests/e2e.cjs http://localhost:5173/ screenshots          # 五步驟實機操作測試（手機＋電腦，需先 npm run dev）
 node tests/e2e-layout.cjs http://localhost:5173/ screenshots   # 工作區工具測試：回復、畫走道（觸控＋滑鼠）、儲存、下載再匯入
+node tests/e2e-crossdevice.cjs http://localhost:5173/ screenshots  # 跨裝置：電腦下載平面圖 → 手機匯入，資料完全一致
 npx vite-node scripts/demo-report.ts                     # 印出示範店與改善方案的模擬結果
 ```
 
