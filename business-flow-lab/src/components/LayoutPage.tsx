@@ -30,6 +30,8 @@ const snap = (v: number) => Math.round(v / SNAP) * SNAP;
 const GROUPS = Array.from(new Set(EQUIPMENT_LIBRARY.map((e) => e.group)));
 const FX_GROUPS = Array.from(new Set(FIXTURE_LIBRARY.map((e) => e.group)));
 const MAX_HISTORY = 60;
+/** 量測長度顯示：整數就不帶小數，手動輸入 123.5 這種會顯示一位小數 */
+const fmtLen = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 
 export default function LayoutPage({ config: c, onChange, onNext, onSave, savedAt }: Props) {
   const layout = c.layout;
@@ -62,6 +64,8 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
   const resizing = useRef<{ edge: "right" | "bottom" | "corner"; inv: DOMMatrix } | null>(null);
   const [measures, setMeasures] = useState<Measure[]>([]);
   const [measuring, setMeasuring] = useState<Measure | null>(null);
+  /** 正在手動輸入長度的量測（索引） */
+  const [editMeasure, setEditMeasure] = useState<number | null>(null);
 
   const view = draft ?? layout;
   const check = useMemo(() => checkLayout(view), [view]);
@@ -629,7 +633,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   const no = k < measures.length ? `${k + 1}｜` : "";
                   // 有明顯斜度才顯示橫、直分量
                   const slanted = Math.min(Math.abs(dx), Math.abs(dy)) / len > 0.1;
-                  const label = `${no}${Math.round(len)} cm` + (slanted ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
+                  const label = `${no}${fmtLen(len)} cm` + (slanted ? `（橫 ${Math.round(Math.abs(dx))}・直 ${Math.round(Math.abs(dy))}）` : "");
                   // 細明體、字小一點：寬度依字數估算
                   const mfs = fs * 0.7;
                   const tw = label.length * mfs * 0.6 + mfs;
@@ -652,18 +656,28 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   const ux = dx / len;
                   const uy = dy / len;
                   return (
-                    <g key={`m${k}`} pointerEvents="none" aria-label={`量測 ${Math.round(len)} 公分`}>
-                      <line x1={m.a.x} y1={m.a.y} x2={m.b.x} y2={m.b.y} stroke="#DB2777" strokeWidth={fs / 6} />
+                    <g key={`m${k}`} aria-label={`量測 ${fmtLen(len)} 公分`}>
+                      <line x1={m.a.x} y1={m.a.y} x2={m.b.x} y2={m.b.y} stroke="#DB2777" strokeWidth={fs / 6} pointerEvents="none" />
                       {/* 兩端短垂直線（尺寸標註樣式） */}
                       {[m.a, m.b].map((q, i) => (
                         <line key={i} x1={q.x - uy * tick} y1={q.y + ux * tick} x2={q.x + uy * tick} y2={q.y - ux * tick} stroke="#DB2777" strokeWidth={fs / 6} />
                       ))}
                       <circle cx={m.a.x} cy={m.a.y} r={fs / 4} fill="#DB2777" />
                       <circle cx={m.b.x} cy={m.b.y} r={fs / 4} fill="#DB2777" />
+                      {/* 點數字可以手動輸入精準長度（量測中的那條不能點） */}
+                      <g
+                        role={k < measures.length ? "button" : undefined}
+                        aria-label={k < measures.length ? `修改第 ${k + 1} 條量測長度` : undefined}
+                        style={{ cursor: k < measures.length ? "pointer" : undefined }}
+                        pointerEvents={k < measures.length ? "all" : "none"}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => k < measures.length && setEditMeasure(k)}
+                      >
                       <rect x={lx - tw / 2} y={ly - th / 2} width={tw} height={th} rx={mfs * 0.3} fill="#fff" fillOpacity="0.92" stroke="#DB2777" strokeWidth={fs / 16} />
                       <text x={lx} y={ly + mfs * 0.36} textAnchor="middle" fontSize={mfs} fontWeight="600" fill="#831843" fontFamily="'PMingLiU','MingLiU','新細明體','細明體','Songti TC','Noto Serif TC',serif" style={{ fontVariantNumeric: "tabular-nums" }}>
                         {label}
                       </text>
+                      </g>
                     </g>
                   );
                 })}
@@ -684,7 +698,9 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             <Ruler className="h-4 w-4" />
             {measures.map((m, k) => (
               <span key={k} className="chip gap-1 border border-pink-200 bg-pink-50 py-1 text-pink-800">
-                <b className="num">{k + 1}</b>｜{Math.round(Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y))} cm
+                <button title="點一下輸入精準長度" aria-label={`修改第 ${k + 1} 條量測長度（目前 ${Math.round(Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y))} 公分）`} onClick={() => setEditMeasure(k)}>
+                  <b className="num">{k + 1}</b>｜<span className="underline decoration-dotted underline-offset-2">{fmtLen(Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y))} cm</span>
+                </button>
                 <button aria-label={`刪除第 ${k + 1} 條量測`} title="只刪除這一條" className="ml-0.5 text-pink-400 hover:text-red-600" onClick={() => setMeasures((ms) => ms.filter((_, i) => i !== k))}>
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -901,6 +917,17 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
         </button>
       </div>
 
+      {editMeasure !== null && measures[editMeasure] ? (
+        <MeasureDialog
+          index={editMeasure}
+          m={measures[editMeasure]}
+          onClose={() => setEditMeasure(null)}
+          onApply={(nm) => {
+            setMeasures((ms) => ms.map((x, i) => (i === editMeasure ? nm : x)));
+            setEditMeasure(null);
+          }}
+        />
+      ) : null}
       {dialog ? (
         <EditDialog
           key={dialog.id}
@@ -1083,5 +1110,79 @@ function SizeField({ label, value, min, max, onCommit, disabled }: { label: stri
       </span>
       {!ok && focused ? <span className="mt-0.5 block text-[11px] text-red-600">請輸入 {min}～{max}</span> : null}
     </label>
+  );
+}
+
+/** 手動輸入量測長度：沿著原本的方向延伸或縮短，可以選擇固定哪一端。 */
+function MeasureDialog({ index, m, onClose, onApply }: { index: number; m: Measure; onClose: () => void; onApply: (m: Measure) => void }) {
+  const len0 = Math.hypot(m.b.x - m.a.x, m.b.y - m.a.y);
+  const [len, setLen] = useState(Math.round(len0 * 10) / 10);
+  const [anchor, setAnchor] = useState<"start" | "end" | "center">("start");
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const ux = (m.b.x - m.a.x) / len0;
+  const uy = (m.b.y - m.a.y) / len0;
+  const ok = Number.isFinite(len) && len >= 1 && len <= 10000;
+  const apply = () => {
+    if (!ok) return;
+    if (anchor === "start") onApply({ a: m.a, b: { x: m.a.x + ux * len, y: m.a.y + uy * len } });
+    else if (anchor === "end") onApply({ a: { x: m.b.x - ux * len, y: m.b.y - uy * len }, b: m.b });
+    else {
+      const cx = (m.a.x + m.b.x) / 2;
+      const cy = (m.a.y + m.b.y) / 2;
+      onApply({ a: { x: cx - (ux * len) / 2, y: cy - (uy * len) / 2 }, b: { x: cx + (ux * len) / 2, y: cy + (uy * len) / 2 } });
+    }
+  };
+  const diff = ok ? len - len0 : 0;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="修改量測長度" className="w-full max-w-sm rounded-t-2xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-bold text-pink-800">第 {index + 1} 條量測：輸入精準長度</h2>
+          <button className="btn-ghost px-2 py-1" aria-label="關閉" onClick={onClose}>
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply();
+          }}
+        >
+          <label className="block">
+            <span className="label">長度（公分）・目前 {Math.round(len0 * 10) / 10} cm</span>
+            <input id="measure-len" type="number" inputMode="decimal" step="0.5" min={1} autoFocus className="field num text-lg" value={Number.isFinite(len) ? len : ""} onChange={(e) => setLen(e.target.value === "" ? NaN : Number(e.target.value))} />
+          </label>
+          <div className="mt-3">
+            <span className="label">固定哪一端</span>
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-cream-200 p-1" role="radiogroup" aria-label="固定哪一端">
+              {(
+                [
+                  ["start", "起點不動"],
+                  ["end", "終點不動"],
+                  ["center", "兩端平均"],
+                ] as const
+              ).map(([v, t]) => (
+                <button key={v} type="button" role="radio" aria-checked={anchor === v} onClick={() => setAnchor(v)} className={`rounded-md px-2 py-1.5 text-sm font-semibold ${anchor === v ? "bg-white text-pink-700 shadow-sm" : "text-slate-600"}`}>
+                  {t}
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="mt-2 text-xs text-slate-500">{!ok ? "請輸入 1～10000 公分" : Math.abs(diff) < 0.05 ? "長度沒有變" : `沿著原本的方向${diff > 0 ? "延伸" : "縮短"} ${Math.round(Math.abs(diff) * 10) / 10} 公分`}</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" className="btn-ghost py-2.5" onClick={onClose}>
+              取消
+            </button>
+            <button type="submit" className="btn py-2.5 text-white disabled:opacity-40" style={{ background: "#DB2777" }} disabled={!ok}>
+              套用
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }

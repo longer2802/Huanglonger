@@ -142,9 +142,21 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await p.mouse.move(m3.x, m3.y); await p.mouse.down(); await p.mouse.move(m4.x, m4.y, { steps: 6 }); await p.mouse.up();
     const chips = () => p.locator("button[aria-label$='條量測']").count();
     check(`${name}：量測可以留兩條以上`, (await chips()) === 2 && (await plan.locator("g[aria-label^='量測']").count()) === 2);
+    // 點數字輸入精準長度：第 2 條改成 300 cm（起點不動）
+    await plan.getByRole("button", { name: "修改第 2 條量測長度" }).click();
+    const md = p.getByRole("dialog", { name: "修改量測長度" });
+    await md.getByRole("spinbutton").fill("300");
+    await md.getByRole("button", { name: "套用" }).click();
+    check(`${name}：點數字輸入 300 公分，量測線縮短到 300`, (await plan.locator("g[aria-label='量測 300 公分']").count()) === 1);
+    // 從下方標籤也能改：第 1 條延伸到 123.5（終點不動）
+    await p.getByRole("button", { name: /修改第 1 條量測長度（目前/ }).click();
+    await md.getByRole("spinbutton").fill("123.5");
+    await md.getByRole("radio", { name: "終點不動" }).click();
+    await md.getByRole("button", { name: "套用" }).click();
+    check(`${name}：從標籤輸入 123.5 公分（終點不動）`, (await plan.locator("g[aria-label='量測 123.5 公分']").count()) === 1);
     await p.getByRole("button", { name: "刪除第 1 條量測" }).click();
     const left = await plan.locator("g[aria-label^='量測']").getAttribute("aria-label");
-    check(`${name}：只刪除選的那一條量測（留下第 2 條）`, (await chips()) === 1 && left !== "量測 60 公分", left);
+    check(`${name}：只刪除選的那一條量測（留下第 2 條）`, (await chips()) === 1 && left === "量測 300 公分", left);
     await p.getByRole("button", { name: "刪除第 1 條量測" }).click();
     await p.getByRole("radio", { name: "選取／移動" }).click();
     // 選取四人桌後按工具列的旋轉：只轉這張桌子，場地不變
