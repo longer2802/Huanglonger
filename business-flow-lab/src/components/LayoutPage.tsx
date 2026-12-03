@@ -2,9 +2,9 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Minus, Copy, Download, LayoutGrid, DoorOpen, FlipHorizontal2, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BringToFront, ChevronRight, Minus, SendToBack, Copy, Download, LayoutGrid, DoorOpen, FlipHorizontal2, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, isSeat, isTable, itemStationIds, withStation, withoutStation, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, isSeat, isTable, isPlatform, layerOf, itemStationIds, withStation, withoutStation, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -221,6 +221,14 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     if (!selItem) return;
     updateItem(selItem.id, clampItem(rotateItemInPlace(selItem, deg)));
     setNotice({ text: `「${selItem.name}」已轉 ${deg}°（目前 ${(selItem.rot + deg) % 360}°）`, tone: "ok" });
+  };
+  /** 重疊時調整上下層：移到最上層／最下層。 */
+  const layerSelected = (dir: 1 | -1) => {
+    if (!selItem) return;
+    const others = layout.items.filter((x) => x.id !== selItem.id).map(layerOf);
+    const layer = dir > 0 ? Math.max(0, ...others) + 1 : Math.min(-1, ...others) - 1;
+    updateItem(selItem.id, { layer });
+    setNotice({ text: `「${selItem.name}」已移到${dir > 0 ? "最上層（重疊時會蓋在上面）" : "最下層"}`, tone: "ok" });
   };
   const mirrorSelected = () => {
     if (!selItem) return;
@@ -587,6 +595,16 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   <button className={`btn-ghost shrink-0 px-2 py-1 text-xs ${selItem.flip ? "border-forest-600 text-forest-700" : ""}`} title="左右鏡像（門的鉸鏈換邊）" aria-pressed={!!selItem.flip} onClick={mirrorSelected}>
                     <FlipHorizontal2 className="h-3.5 w-3.5" /> 鏡像
                   </button>
+                  {sel?.kind === "item" ? (
+                    <>
+                      <button className="btn-ghost shrink-0 px-2 py-1 text-xs" title="重疊時蓋在最上面" onClick={() => layerSelected(1)}>
+                        <BringToFront className="h-3.5 w-3.5" /> 上層
+                      </button>
+                      <button className="btn-ghost shrink-0 px-2 py-1 text-xs" title="重疊時壓到最下面" onClick={() => layerSelected(-1)}>
+                        <SendToBack className="h-3.5 w-3.5" /> 下層
+                      </button>
+                    </>
+                  ) : null}
                 </>
               ) : null}
               <button className="btn-ghost shrink-0 px-2 py-1 text-xs" onClick={() => setDialog(sel)}>
@@ -595,10 +613,10 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
               <button className="btn-danger shrink-0 px-2 py-1 text-xs" onClick={() => sel && deleteTarget(sel)}>
                 <Trash2 className="h-3.5 w-3.5" /> 刪除
               </button>
-              <span className="hidden shrink-0 text-xs text-slate-500 lg:inline">電腦：Delete 刪除、R 轉 90°、Shift+R 轉 180°、M 鏡像</span>
+              <span className="hidden shrink-0 text-xs text-slate-500 xl:inline">電腦：Delete 刪除、R 轉 90°、Shift+R 轉 180°、M 鏡像</span>
             </>
           ) : (
-            <span className="truncate text-xs text-slate-500">點一下機具、門窗或走道就能選取，這裡會出現旋轉 90°／180°、鏡像、編輯、刪除。</span>
+            <span className="truncate text-xs text-slate-500">點一下機具、門窗或走道就能選取，這裡會出現旋轉、鏡像、上下層、編輯、刪除。</span>
           )}
         </div>
         <div className={`overflow-hidden rounded-xl border bg-cream-50 ${mode === "aisle" ? "border-sky-400 ring-2 ring-sky-200" : mode === "measure" ? "border-pink-400 ring-2 ring-pink-200" : "border-cream-200"}`} tabIndex={0} onKeyDown={onKey} aria-label="平面圖：選取後可用方向鍵移動、R 旋轉、Delete 移除">
@@ -1100,6 +1118,15 @@ function EditDialog({ kind, item, aisle, stationSelect, stations, onClose, onSav
                         })}
                     </div>
                   </div>
+                )}
+                {kind === "fixture" || isTable(it) || isSeat(it) ? null : (
+                  <label className="col-span-2 flex items-center gap-2 text-sm">
+                    <input type="checkbox" className="h-5 w-5 accent-forest-600" checked={isPlatform(it)} onChange={(e) => setIt({ ...it, platform: e.target.checked })} />
+                    <span>
+                      當作平台（工作台）
+                      <span className="block text-xs text-slate-500">上面可以放機具（不算重疊），沒指定工作站或上面有機具時顯示成灰色</span>
+                    </span>
+                  </label>
                 )}
                 <NumField label="距左牆" value={Math.round(it.x)} min={0} suffix="cm" onChange={(x) => setIt({ ...it, x })} />
                 <NumField label="距上牆" value={Math.round(it.y)} min={0} suffix="cm" onChange={(y) => setIt({ ...it, y })} />

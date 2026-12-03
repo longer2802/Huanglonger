@@ -324,4 +324,23 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(only2.stationId).toBe("s2");
     expect(only2.shareStationIds).toBeUndefined();
   });
+
+  it("平台上放機具：不算重疊、照圖層排序，模擬照常走到機具旁作業", async () => {
+    const { drawOrder, stackedOn } = await import("../src/engine/layout");
+    const bench = { id: "bench", type: "bench", name: "工作台", w: 150, d: 70, x: 120, y: 0, rot: 0 as const, stationId: null };
+    const toaster = { id: "toast", type: "toaster", name: "烤麵包機", w: 45, d: 40, x: 170, y: 10, rot: 0 as const, stationId: "s1" };
+    const layout = { widthCm: 400, depthCm: 300, aisleCm: 90, items: [toaster, bench] };
+    expect(checkLayout(layout).issues.filter((x) => x.kind === "overlap")).toEqual([]);
+    expect(drawOrder(layout.items).map((x) => x.id)).toEqual(["bench", "toast"]);
+    expect(stackedOn(layout.items).get("toast")).toBe("bench");
+    // 指定圖層後可以反過來
+    expect(drawOrder([{ ...toaster, layer: -5 }, bench]).map((x) => x.id)).toEqual(["toast", "bench"]);
+    // 兩台一般機具重疊仍然要提醒
+    expect(checkLayout({ ...layout, items: [toaster, { ...toaster, id: "t2" }] }).issues.some((x) => x.kind === "overlap")).toBe(true);
+    const c = tiny({ layout, demand: [{ start: "07:00", end: "08:00", orders: 10 }] });
+    const r = simulate(c);
+    expect(r.anomaly).toBeNull();
+    expect(r.orders.every((o) => o.finish !== null)).toBe(true);
+    expect(r.works.every((w) => w.itemId === "toast")).toBe(true);
+  });
 });

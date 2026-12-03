@@ -26,6 +26,10 @@ export interface LayoutItem {
   flip?: boolean;
   /** 屬於哪一個工作站；桌位、冰箱、層架等設施為 null */
   stationId: string | null;
+  /** 圖層：數字大的畫在上面（重疊時看得到）；沒設定時平台在下、其他在上 */
+  layer?: number;
+  /** 當作平台（工作台等，上面可以放機具）；沒設定時依種類判斷 */
+  platform?: boolean;
   /** 也可以共用這台機具的其他工作站（同一時間只能一站在用） */
   shareStationIds?: string[];
 }
@@ -158,6 +162,32 @@ const HEIGHTS: Record<string, number> = { chair: 85, stool: 75, longbench: 45, "
 export const defaultHeight = (key: string) => HEIGHTS[key] ?? 85;
 export const isTable = (it: LayoutItem) => it.type.startsWith("table");
 /** 椅子類（畫成座位顏色；會擋路，但不是送餐目的地） */
+/** 預設當作平台的種類：上面可以放烤麵包機、咖啡機等機具。 */
+export const PLATFORM_TYPES = new Set(["bench", "prep", "packing", "underfridge"]);
+export const isPlatform = (it: LayoutItem) => it.platform ?? PLATFORM_TYPES.has(it.type);
+export const layerOf = (it: LayoutItem) => it.layer ?? (isPlatform(it) ? -1 : 0);
+/** 依圖層排序（下層先畫），同一層維持原本順序。 */
+export function drawOrder<T extends LayoutItem>(items: T[]): T[] {
+  return items.map((it, i) => ({ it, i })).sort((a, b) => layerOf(a.it) - layerOf(b.it) || a.i - b.i).map((x) => x.it);
+}
+/** 放在平台上的機具 id（和某個平台重疊、本身不是平台）。 */
+export function stackedOn(items: LayoutItem[]) {
+  const out = new Map<string, string>();
+  for (const a of items) {
+    if (isPlatform(a)) continue;
+    const ra = rectOf(a);
+    for (const b of items) {
+      if (b === a || !isPlatform(b)) continue;
+      const rb = rectOf(b);
+      if (Math.min(ra.x2, rb.x2) - Math.max(ra.x1, rb.x1) > 0.5 && Math.min(ra.y2, rb.y2) - Math.max(ra.y1, rb.y1) > 0.5) {
+        out.set(a.id, b.id);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 export const isSeat = (it: LayoutItem) => it.type === "chair" || it.type === "stool" || it.type === "longbench";
 
 /** 建議配置時，依工作站圖示放哪一種機具。 */
@@ -322,6 +352,8 @@ export function checkLayout(layout: FloorLayout): LayoutCheck {
       const ox = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
       const oy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
       if (ox > 0.5 && oy > 0.5) {
+        // 機具放在平台（工作台）上：正常，不算重疊
+        if (isPlatform(items[i]) !== isPlatform(items[j])) continue;
         issues.push({ kind: "overlap", ids: [items[i].id, items[j].id], text: `「${items[i].name}」和「${items[j].name}」重疊` });
         continue;
       }

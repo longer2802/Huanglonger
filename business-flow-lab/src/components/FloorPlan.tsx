@@ -3,7 +3,8 @@
  * 座標單位是公分，SVG viewBox 直接用公分，所以人員圓點的大小就是真實肩寬。
  */
 import type { PointerEvent as ReactPointerEvent, ReactNode, Ref } from "react";
-import { doorSwing, fixtureKind, footprint, isSeat, isTable, rectOf, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { useMemo } from "react";
+import { doorSwing, drawOrder, fixtureKind, footprint, isPlatform, isSeat, isTable, rectOf, stackedOn, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import type { Station } from "../engine/types";
 import { stationColor } from "./ui";
 
@@ -57,6 +58,17 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
   }
   const fs = planFont(layout);
   const sIndex = (id: string | null) => stations.findIndex((s) => s.id === id);
+  /** 平台 → 上面機具的中心 x（決定平台名稱放左邊或右邊，避免被蓋住） */
+  const hasOnTop = useMemo(() => {
+    const m = new Map<string, number[]>();
+    for (const [top, base] of stackedOn(layout.items)) {
+      const it = layout.items.find((x) => x.id === top)!;
+      const r = rectOf(it);
+      m.set(base, [...(m.get(base) ?? []), (r.x1 + r.x2) / 2]);
+    }
+    return m;
+  }, [layout.items]);
+  const onTop = useMemo(() => new Set(stackedOn(layout.items).keys()), [layout.items]);
   return (
     <svg
       ref={svgRef}
@@ -108,12 +120,14 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
           </g>
         );
       })}
-      {layout.items.map((it) => {
+      {drawOrder(layout.items).map((it) => {
         const f = footprint(it);
         const j = sIndex(it.stationId);
         const table = isTable(it);
         const seat = isSeat(it);
-        const color = table ? "#A16207" : seat ? "#B45309" : stationColor(j);
+        // 平台（工作台）沒指定工作站、或上面放了機具時，用灰色淡淡顯示，讓上面的操作機具更明顯
+        const plain = isPlatform(it) && (j < 0 || hasOnTop.has(it.id));
+        const color = table ? "#A16207" : seat ? "#B45309" : plain ? "#94A3B8" : stationColor(j);
         const bad = badIds?.has(it.id);
         const warn = warnIds?.has(it.id);
         const sel = it.id === selectedId;
@@ -123,7 +137,8 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
         const maxChars = Math.max(2, Math.floor(f.w / tfs));
         return (
           <g key={it.id} onPointerDown={onItemDown ? (e) => onItemDown(e, it) : undefined} style={{ cursor: onItemDown ? "move" : undefined }} opacity={dim ? 0.55 : 1} role={onItemDown ? "button" : undefined} aria-label={`${it.name} ${it.w}×${it.d} 公分`}>
-            <rect x={it.x} y={it.y} width={f.w} height={f.h} rx={table || seat ? small / 6 : Math.min(6, small / 8)} fill={color} fillOpacity={sel ? 0.34 : table || seat ? 0.12 : j >= 0 ? 0.2 : 0.1} stroke={bad ? "#DC2626" : warn ? "#F59E0B" : color} strokeWidth={(sel ? fs / 3.5 : fs / 7) * (bad ? 1.6 : 1)} strokeDasharray={sel ? `${fs / 1.5} ${fs / 3}` : j < 0 && !table && !seat ? `${fs / 3} ${fs / 4}` : undefined} />
+            {onTop.has(it.id) ? <rect x={it.x} y={it.y} width={f.w} height={f.h} rx={Math.min(6, small / 8)} fill="#fff" /> : null}
+            <rect x={it.x} y={it.y} width={f.w} height={f.h} rx={table || seat ? small / 6 : Math.min(6, small / 8)} fill={color} fillOpacity={sel ? 0.34 : table || seat ? 0.12 : plain ? 0.16 : j >= 0 ? 0.2 : 0.1} stroke={bad ? "#DC2626" : warn ? "#F59E0B" : color} strokeWidth={(sel ? fs / 3.5 : fs / 7) * (bad ? 1.6 : 1)} strokeDasharray={sel ? `${fs / 1.5} ${fs / 3}` : j < 0 && !table && !seat && !plain ? `${fs / 3} ${fs / 4}` : undefined} />
             {[j, ...(it.shareStationIds ?? []).map(sIndex)]
               .filter((k) => k >= 0)
               .map((k, n) => (
@@ -134,12 +149,20 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
                   </text>
                 </g>
               ))}
-            <text x={it.x + f.w / 2} y={it.y + f.h / 2 + tfs * 0.1} textAnchor="middle" fontSize={tfs} fontWeight="700" fill="#1F2937">
+            <text {...(() => {
+              const tops = hasOnTop.get(it.id);
+              if (!tops) return { x: it.x + f.w / 2, y: it.y + f.h / 2 + tfs * 0.1, textAnchor: "middle" as const };
+              const mid = it.x + f.w / 2;
+              const avg = tops.reduce((a, b) => a + b, 0) / tops.length;
+              return avg >= mid ? { x: it.x + tfs * 0.4, y: it.y + f.h - tfs * 0.35, textAnchor: "start" as const } : { x: it.x + f.w - tfs * 0.4, y: it.y + f.h - tfs * 0.35, textAnchor: "end" as const };
+            })()} fontSize={plain ? tfs * 0.85 : tfs} fontWeight={plain ? "500" : "700"} fill={plain ? "#94A3B8" : "#1F2937"}>
               {name.length > maxChars ? name.slice(0, maxChars - 1) + "…" : name}
             </text>
-            <text x={it.x + f.w / 2} y={it.y + f.h / 2 + tfs * 1.15} textAnchor="middle" fontSize={tfs * 0.72} fill="#64748B" className="num">
-              {f.w}×{f.h}
-            </text>
+            {hasOnTop.has(it.id) ? null : (
+              <text x={it.x + f.w / 2} y={it.y + f.h / 2 + tfs * 1.15} textAnchor="middle" fontSize={tfs * 0.72} fill={plain ? "#CBD5E1" : "#64748B"} className="num">
+                {f.w}×{f.h}
+              </text>
+            )}
           </g>
         );
       })}
