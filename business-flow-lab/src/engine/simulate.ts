@@ -243,7 +243,7 @@ export function prepare(config: ProjectConfig): Prepared {
   const grid = buildGrid(config.layout, config.body);
   const spots = new Map<string, Pt>();
   // 站位朝向：各工作站機具的中心（櫃檯、出餐檯的人員會站在廚房那一側）
-  const stationOwned = config.layout.items.filter((it) => it.stationId);
+  const stationOwned = config.layout.items.filter((it) => it.stationId || it.shareStationIds?.length);
   const target = stationOwned.length
     ? stationOwned.reduce((a, it) => { const c = itemCenter(it); return { x: a.x + c.x / stationOwned.length, y: a.y + c.y / stationOwned.length }; }, { x: 0, y: 0 })
     : { x: config.layout.widthCm / 2, y: config.layout.depthCm / 2 };
@@ -252,7 +252,7 @@ export function prepare(config: ProjectConfig): Prepared {
     if (p) spots.set(it.id, p);
   }
   // 有人作業的位置（屬於工作站的機具站位）：走路會盡量繞開
-  const occupied = config.layout.items.filter((it) => it.stationId && spots.has(it.id)).map((it) => ({ id: it.id, p: spots.get(it.id)! }));
+  const occupied = config.layout.items.filter((it) => (it.stationId || it.shareStationIds?.length) && spots.has(it.id)).map((it) => ({ id: it.id, p: spots.get(it.id)! }));
   markOccupied(grid, occupied.map((o) => o.p));
   const drops = new Map<string, Pt[]>();
   const keep = config.body.shoulderCm + 15;

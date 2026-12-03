@@ -26,6 +26,8 @@ export interface LayoutItem {
   flip?: boolean;
   /** 屬於哪一個工作站；桌位、冰箱、層架等設施為 null */
   stationId: string | null;
+  /** 也可以共用這台機具的其他工作站（同一時間只能一站在用） */
+  shareStationIds?: string[];
 }
 
 /** 標示的走道（長方形）。只是標示，人員走路不受限於走道；配置檢查會提醒機具佔到走道。 */
@@ -191,7 +193,26 @@ export function rectOf(it: LayoutItem) {
 
 /** 某一站在工作區裡的機具（台數＝同時處理量）。 */
 export function stationItems(layout: FloorLayout, stationId: string) {
-  return layout.items.filter((it) => it.stationId === stationId);
+  return layout.items.filter((it) => it.stationId === stationId || !!it.shareStationIds?.includes(stationId));
+}
+
+/** 這台機具給哪些工作站用（主要站在前）。 */
+export function itemStationIds(it: LayoutItem): string[] {
+  return it.stationId ? [it.stationId, ...(it.shareStationIds ?? []).filter((x) => x !== it.stationId)] : [...(it.shareStationIds ?? [])];
+}
+
+/** 把某一站從機具上拿掉；如果是主要站，換下一個共用站當主要站。 */
+export function withoutStation(it: LayoutItem, stationId: string): LayoutItem {
+  const rest = itemStationIds(it).filter((x) => x !== stationId);
+  return { ...it, stationId: rest[0] ?? null, shareStationIds: rest.length > 1 ? rest.slice(1) : undefined };
+}
+
+/** 把某一站加進機具（沒有主要站就當主要站，否則變共用）。 */
+export function withStation(it: LayoutItem, stationId: string): LayoutItem {
+  const ids = itemStationIds(it);
+  if (ids.includes(stationId)) return it;
+  const all = [...ids, stationId];
+  return { ...it, stationId: all[0], shareStationIds: all.length > 1 ? all.slice(1) : undefined };
 }
 
 /**

@@ -4,7 +4,7 @@
  */
 import { ChevronsRight, FastForward, Pause, Play, RotateCcw, Square, StepForward } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { rectOf } from "../engine/layout";
+import { rectOf, stationItems } from "../engine/layout";
 import { stateAt, type SeriesPoint, type StaffStatus } from "../engine/metrics";
 import { CHANNELS, CHANNEL_LABELS, type SimResult } from "../engine/types";
 import { duration, int, simClock } from "../lib/time";
@@ -84,7 +84,7 @@ export default function SimulationPage({ result, series, autoPlay, onAutoPlayDon
   }, [result]);
   const live = useMemo(() => stateAt(result, t), [result, t]);
   const dash = useMemo(() => stateAt(result, dashT), [result, dashT]);
-  const firstItem = useMemo(() => c.stations.map((s) => c.layout.items.find((it) => it.stationId === s.id) ?? null), [c]);
+  const firstItem = useMemo(() => c.stations.map((s) => stationItems(c.layout, s.id)[0] ?? null), [c]);
 
   const done = t >= end;
   const started = t > 0;

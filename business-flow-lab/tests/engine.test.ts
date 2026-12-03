@@ -290,4 +290,38 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     const dine = r.orders.find((o) => o.channel === "dineIn")!;
     expect(dine.route).toContain(c.stations.findIndex((s) => s.id === "s6"));
   });
+
+  it("共用機具：兩站都能用同一台，但同一時間只有一站在用", () => {
+    const base = demo();
+    const c = tiny({
+      stations: [
+        { ...base.stations[0], stdSec: 60, minSec: 60, maxSec: 60 },
+        { ...base.stations[1], stdSec: 60, minSec: 60, maxSec: 60 },
+      ],
+      staff: [
+        { id: "P01", name: "A", homeStationId: "s1", supportStationIds: [] },
+        { id: "P02", name: "B", homeStationId: "s2", supportStationIds: [] },
+      ],
+      layout: { widthCm: 400, depthCm: 300, aisleCm: 90, items: [{ id: "a", type: "counter", name: "工作台", w: 120, d: 60, x: 140, y: 0, rot: 0, stationId: "s1", shareStationIds: ["s2"] }] },
+      demand: [{ start: "07:00", end: "08:00", orders: 20 }],
+    });
+    expect(validateConfig(c).errors).toEqual([]);
+    const r = simulate(c);
+    expect(r.anomaly).toBeNull();
+    expect(r.orders.every((o) => o.finish !== null)).toBe(true);
+    const ws = r.works.filter((w) => w.itemId === "a").sort((x, y) => x.start - y.start);
+    expect(new Set(ws.map((w) => w.stationIndex))).toEqual(new Set([0, 1]));
+    for (let k = 1; k < ws.length; k++) expect(ws[k].start).toBeGreaterThanOrEqual(ws[k - 1].end - 1e-6);
+  });
+
+  it("共用機具的增減：移除主要站會換共用站當主要站", async () => {
+    const { withStation, withoutStation, itemStationIds, stationItems } = await import("../src/engine/layout");
+    const it = { id: "x", type: "bench", name: "台", w: 100, d: 60, x: 0, y: 0, rot: 0 as const, stationId: "s1" };
+    const both = withStation(it, "s2");
+    expect(itemStationIds(both)).toEqual(["s1", "s2"]);
+    expect(stationItems({ widthCm: 400, depthCm: 300, aisleCm: 90, items: [both] }, "s2").length).toBe(1);
+    const only2 = withoutStation(both, "s1");
+    expect(only2.stationId).toBe("s2");
+    expect(only2.shareStationIds).toBeUndefined();
+  });
 });

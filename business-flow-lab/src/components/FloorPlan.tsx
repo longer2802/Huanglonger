@@ -124,14 +124,16 @@ export default function FloorPlan({ layout, stations, selectedId, badIds, warnId
         return (
           <g key={it.id} onPointerDown={onItemDown ? (e) => onItemDown(e, it) : undefined} style={{ cursor: onItemDown ? "move" : undefined }} opacity={dim ? 0.55 : 1} role={onItemDown ? "button" : undefined} aria-label={`${it.name} ${it.w}×${it.d} 公分`}>
             <rect x={it.x} y={it.y} width={f.w} height={f.h} rx={table || seat ? small / 6 : Math.min(6, small / 8)} fill={color} fillOpacity={sel ? 0.34 : table || seat ? 0.12 : j >= 0 ? 0.2 : 0.1} stroke={bad ? "#DC2626" : warn ? "#F59E0B" : color} strokeWidth={(sel ? fs / 3.5 : fs / 7) * (bad ? 1.6 : 1)} strokeDasharray={sel ? `${fs / 1.5} ${fs / 3}` : j < 0 && !table && !seat ? `${fs / 3} ${fs / 4}` : undefined} />
-            {j >= 0 ? (
-              <>
-                <circle cx={it.x + tfs * 0.9} cy={it.y + tfs * 0.9} r={tfs * 0.7} fill={color} />
-                <text x={it.x + tfs * 0.9} y={it.y + tfs * 1.17} textAnchor="middle" fontSize={tfs * 0.8} fontWeight="700" fill="#fff">
-                  {j + 1}
-                </text>
-              </>
-            ) : null}
+            {[j, ...(it.shareStationIds ?? []).map(sIndex)]
+              .filter((k) => k >= 0)
+              .map((k, n) => (
+                <g key={n}>
+                  <circle cx={it.x + tfs * (0.9 + n * 1.5)} cy={it.y + tfs * 0.9} r={tfs * 0.7} fill={stationColor(k)} stroke="#fff" strokeWidth={tfs / 12} />
+                  <text x={it.x + tfs * (0.9 + n * 1.5)} y={it.y + tfs * 1.17} textAnchor="middle" fontSize={tfs * 0.8} fontWeight="700" fill="#fff">
+                    {k + 1}
+                  </text>
+                </g>
+              ))}
             <text x={it.x + f.w / 2} y={it.y + f.h / 2 + tfs * 0.1} textAnchor="middle" fontSize={tfs} fontWeight="700" fill="#1F2937">
               {name.length > maxChars ? name.slice(0, maxChars - 1) + "…" : name}
             </text>

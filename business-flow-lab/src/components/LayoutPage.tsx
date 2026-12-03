@@ -4,7 +4,7 @@
  */
 import { ArrowDown, ArrowUp, ChevronRight, Minus, Copy, Download, LayoutGrid, DoorOpen, FlipHorizontal2, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, isSeat, isTable, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, isSeat, isTable, itemStationIds, withStation, withoutStation, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -157,6 +157,15 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     setLayout({ ...layout, aisles: [...aisles, a] });
     setSel({ kind: "aisle", id: a.id });
     setNotice({ text: `已標示「${a.name}」（${a.w}×${a.d} 公分）`, tone: "ok" });
+  };
+  /** 從某一站移除機具：只有這站用就刪掉機具，和別站共用就只取消這站。 */
+  const removeFromStation = (it: LayoutItem, stationId: string) => {
+    const ids = itemStationIds(it);
+    if (ids.length <= 1) return deleteTarget({ kind: "item", id: it.id });
+    const st = c.stations.find((x) => x.id === stationId)?.name ?? "";
+    const rest = ids.filter((x) => x !== stationId).map((x) => c.stations.find((y) => y.id === x)?.name ?? "").join("、");
+    setLayout({ ...layout, items: layout.items.map((x) => (x.id === it.id ? withoutStation(x, stationId) : x)) });
+    setNotice({ text: `「${it.name}」不再給「${st}」用，仍由「${rest}」使用`, tone: "ok" });
   };
   const deleteTarget = (t: NonNullable<Sel>) => {
     const name = t.kind === "item" ? layout.items.find((it) => it.id === t.id)?.name : t.kind === "fixture" ? fixtures.find((f) => f.id === t.id)?.name : aisles.find((a) => a.id === t.id)?.name;
@@ -334,7 +343,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     change({
       ...c,
       stations: c.stations.filter((_, k) => k !== j),
-      layout: { ...layout, items: layout.items.map((it) => (it.stationId === id ? { ...it, stationId: null } : it)) },
+      layout: { ...layout, items: layout.items.map((it) => (itemStationIds(it).includes(id) ? withoutStation(it, id) : it)) },
       staff: c.staff.map((p) => ({ ...p, homeStationId: p.homeStationId === id ? null : p.homeStationId, supportStationIds: p.supportStationIds.filter((x) => x !== id) })),
     });
   };
@@ -377,12 +386,13 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
     } else {
       const byId = new Set(c.stations.map((s) => s.id));
       const fileName = new Map(f.stations.map((s) => [s.id, s.name]));
+      const mapId = (id: string) => (byId.has(id) ? id : c.stations.find((s) => s.name === fileName.get(id))?.id ?? null);
       const items = f.layout.items.map((it) => {
-        if (!it.stationId || byId.has(it.stationId)) return it;
-        const match = c.stations.find((s) => s.name === fileName.get(it.stationId!));
-        if (match) return { ...it, stationId: match.id };
-        lost++;
-        return { ...it, stationId: null };
+        const ids = itemStationIds(it);
+        if (!ids.length) return it;
+        const mapped = ids.map(mapId).filter((x): x is string => !!x);
+        if (!mapped.length) lost++;
+        return { ...it, stationId: mapped[0] ?? null, shareStationIds: mapped.length > 1 ? Array.from(new Set(mapped.slice(1))) : undefined };
       });
       next = { ...c, layout: { ...f.layout, items } };
     }
@@ -837,7 +847,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             </button>
           }
         >
-          <p className="mb-2 text-xs text-slate-500">訂單依序經過這些站。每站的「操作機具」就是人員要走去作業的機台，台數＝同時能做幾張單；冰箱、水槽等沒指定的機具只是擺設。</p>
+          <p className="mb-2 text-xs text-slate-500">訂單依序經過這些站。每站的「操作機具」就是人員要走去作業的機台，台數＝同時能做幾張單。同一台機具可以給好幾站<b>共用</b>（同一時間只能一站在用，另一站要等）；冰箱、水槽等沒指定的機具只是擺設。</p>
           <ul className="space-y-2">
             {c.stations.map((s, j) => {
               const n = stationItems(layout, s.id).length;
@@ -876,7 +886,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                       onClick={() => {
                         const its = stationItems(layout, s.id);
                         const last = its[its.length - 1];
-                        if (last) deleteTarget({ kind: "item", id: last.id });
+                        if (last) removeFromStation(last, s.id);
                       }}
                     >
                       <Minus className="h-3 w-3" /> 減少
@@ -894,18 +904,36 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
                     <span className="text-slate-500">操作機具：</span>
-                    {stationItems(layout, s.id).map((it) => (
-                      <span key={it.id} className={`inline-flex items-center overflow-hidden rounded-full border ${sel?.kind === "item" && sel.id === it.id ? "border-forest-600 bg-forest-50" : "border-slate-300 bg-white"}`}>
-                        <button className="py-0.5 pl-2 pr-1 font-semibold text-slate-700" title="在平面圖選取這台機具" onClick={() => setSel({ kind: "item", id: it.id })}>
-                          {it.name}
-                        </button>
-                        <button className="px-1.5 py-0.5 text-slate-400 hover:text-red-600" aria-label={`刪除機具 ${it.name}`} title="刪除這台機具" onClick={() => deleteTarget({ kind: "item", id: it.id })}>
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
+                    {stationItems(layout, s.id).map((it) => {
+                      const shared = itemStationIds(it).filter((x) => x !== s.id).map((x) => c.stations.findIndex((y) => y.id === x)).filter((k) => k >= 0);
+                      return (
+                        <span key={it.id} className={`inline-flex items-center overflow-hidden rounded-full border ${sel?.kind === "item" && sel.id === it.id ? "border-forest-600 bg-forest-50" : "border-slate-300 bg-white"}`}>
+                          <button className="flex items-center gap-1 py-0.5 pl-2 pr-1 font-semibold text-slate-700" title="在平面圖選取這台機具" onClick={() => setSel({ kind: "item", id: it.id })}>
+                            {it.name}
+                            {shared.length ? (
+                              <span className="flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-amber-800" title={`和 ${shared.map((k) => c.stations[k].name).join("、")} 共用`}>
+                                共用
+                                {shared.map((k) => (
+                                  <span key={k} className="flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] text-white" style={{ background: stationColor(k) }}>
+                                    {k + 1}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                          </button>
+                          <button
+                            className="px-1.5 py-0.5 text-slate-400 hover:text-red-600"
+                            aria-label={shared.length ? `${s.name}不再使用 ${it.name}` : `刪除機具 ${it.name}`}
+                            title={shared.length ? "這站不再使用（機具保留給共用的站）" : "刪除這台機具"}
+                            onClick={() => removeFromStation(it, s.id)}
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
                     {(() => {
-                      const others = layout.items.filter((it) => it.stationId !== s.id && !isTable(it) && !isSeat(it));
+                      const others = layout.items.filter((it) => !itemStationIds(it).includes(s.id) && !isTable(it) && !isSeat(it));
                       return others.length ? (
                         <select
                           className="field h-7 w-auto max-w-[12rem] px-1.5 py-0 text-xs"
@@ -914,17 +942,18 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                           onChange={(e) => {
                             const it = layout.items.find((x) => x.id === e.target.value);
                             if (!it) return;
-                            updateItem(it.id, { stationId: s.id });
-                            setNotice({ text: `「${it.name}」改由「${s.name}」使用`, tone: "ok" });
+                            const from = itemStationIds(it).map((x) => c.stations.find((y) => y.id === x)?.name).filter(Boolean);
+                            setLayout({ ...layout, items: layout.items.map((x) => (x.id === it.id ? withStation(x, s.id) : x)) });
+                            setNotice({ text: from.length ? `「${it.name}」現在由「${from.join("、")}」和「${s.name}」共用（同一時間只能一站在用）` : `「${it.name}」改由「${s.name}」使用`, tone: "ok" });
                           }}
                         >
-                          <option value="">＋ 指定現有機具…</option>
+                          <option value="">＋ 指定／共用現有機具…</option>
                           {others.map((it) => {
-                            const from = c.stations.find((x) => x.id === it.stationId);
+                            const from = itemStationIds(it).map((x) => c.stations.find((y) => y.id === x)?.name).filter(Boolean);
                             return (
                               <option key={it.id} value={it.id}>
                                 {it.name}
-                                {from ? `（目前：${from.name}）` : "（未指定）"}
+                                {from.length ? `（和${from.join("、")}共用）` : "（未指定）"}
                               </option>
                             );
                           })}
@@ -993,6 +1022,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
           item={dialog.kind === "item" ? layout.items.find((it) => it.id === dialog.id) ?? null : dialog.kind === "fixture" ? fixtures.find((f) => f.id === dialog.id) ?? null : null}
           aisle={dialog.kind === "aisle" ? aisles.find((a) => a.id === dialog.id) ?? null : null}
           stationSelect={stationSelect}
+          stations={c.stations}
           onClose={() => setDialog(null)}
           onSaveItem={(it) => updateItem(it.id, clampItem(it))}
           onSaveAisle={(a) => updateAisle(a.id, clampAisle(a))}
@@ -1005,7 +1035,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
 }
 
 /** 點選機具或走道後跳出的編輯視窗：改好按「儲存」才套用。 */
-function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onSaveAisle, onCopy, onRemove }: { kind: "item" | "aisle" | "fixture"; item: LayoutItem | null; aisle: Aisle | null; stationSelect: (v: string, on: (v: string) => void, id: string) => JSX.Element; onClose: () => void; onSaveItem: (it: LayoutItem) => void; onSaveAisle: (a: Aisle) => void; onCopy: (it: LayoutItem) => void; onRemove: () => void }) {
+function EditDialog({ kind, item, aisle, stationSelect, stations, onClose, onSaveItem, onSaveAisle, onCopy, onRemove }: { kind: "item" | "aisle" | "fixture"; item: LayoutItem | null; aisle: Aisle | null; stationSelect: (v: string, on: (v: string) => void, id: string) => JSX.Element; stations: ProjectConfig["stations"]; onClose: () => void; onSaveItem: (it: LayoutItem) => void; onSaveAisle: (a: Aisle) => void; onCopy: (it: LayoutItem) => void; onRemove: () => void }) {
   const [it, setIt] = useState<LayoutItem | null>(item ? { ...item, h: item.h ?? defaultHeight(item.type) } : null);
   const [a, setA] = useState<Aisle | null>(aisle);
   useEffect(() => {
@@ -1048,8 +1078,28 @@ function EditDialog({ kind, item, aisle, stationSelect, onClose, onSaveItem, onS
                 {kind === "fixture" ? null : (
                   <label className="col-span-2 block">
                     <span className="label">屬於工作站</span>
-                    {stationSelect(it.stationId ?? "", (v) => setIt({ ...it, stationId: v || null }), "dlg-station")}
+                    {stationSelect(it.stationId ?? "", (v) => {
+                      const rest = (it.shareStationIds ?? []).filter((x) => x !== v);
+                      setIt(v ? { ...it, stationId: v, shareStationIds: rest.length ? rest : undefined } : { ...it, stationId: null, shareStationIds: undefined });
+                    }, "dlg-station")}
                   </label>
+                )}
+                {kind === "fixture" || !it.stationId ? null : (
+                  <div className="col-span-2">
+                    <span className="label">也給這些站共用（同一時間只能一站在用）</span>
+                    <div className="flex flex-wrap gap-1">
+                      {stations
+                        .filter((st) => st.id !== it.stationId)
+                        .map((st) => {
+                          const on = !!it.shareStationIds?.includes(st.id);
+                          return (
+                            <button key={st.id} type="button" aria-pressed={on} onClick={() => setIt(on ? withoutStation(it, st.id) : withStation(it, st.id))} className={`chip border text-xs ${on ? "border-forest-600 bg-forest-600 text-white" : "border-slate-300 bg-white text-slate-600"}`}>
+                              {stations.indexOf(st) + 1}. {st.name}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </div>
                 )}
                 <NumField label="距左牆" value={Math.round(it.x)} min={0} suffix="cm" onChange={(x) => setIt({ ...it, x })} />
                 <NumField label="距上牆" value={Math.round(it.y)} min={0} suffix="cm" onChange={(y) => setIt({ ...it, y })} />

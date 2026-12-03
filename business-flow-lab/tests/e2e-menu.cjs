@@ -50,6 +50,23 @@ const cfg = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("business-fl
     check(`${name}：指定現有機具給這一站`, c.layout.items.find((it) => it.id === "i-fridge").stationId === "s3");
     await cookRow.scrollIntoViewIfNeeded();
     await cookRow.screenshot({ path: `${OUT}/${name}-station-items.png` });
+    // 共用：出餐檯給包裝站也能用
+    const packRow = p.locator("li", { has: p.getByLabel("第 5 站名稱") });
+    await packRow.getByLabel("指定現有機具給第 5 站").selectOption({ label: "出餐檯（和出餐送餐共用）" });
+    await p.waitForTimeout(700);
+    c = await cfg(p);
+    const pass = c.layout.items.find((it) => it.id === "i-pass");
+    check(`${name}：機具可以兩站共用`, pass.stationId === "s5" && (pass.shareStationIds || []).includes("s4"), JSON.stringify([pass.stationId, pass.shareStationIds]));
+    check(`${name}：兩站都列出這台並標示共用`, (await packRow.locator("span.bg-amber-100").count()) === 1 && (await p.locator("li", { has: p.getByLabel("第 6 站名稱") }).locator("span.bg-amber-100").count()) === 1);
+    check(`${name}：平面圖上出餐檯有兩個站號`, (await p.locator("svg[aria-label^='工作區平面圖'] g[aria-label^='出餐檯'] circle").count()) === 2);
+    await packRow.scrollIntoViewIfNeeded();
+    await p.locator("li", { has: p.getByLabel("第 5 站名稱") }).screenshot({ path: `${OUT}/${name}-station-share.png` });
+    const n1 = await items.count();
+    await packRow.getByRole("button", { name: "包裝不再使用 出餐檯" }).click();
+    await p.waitForTimeout(700);
+    c = await cfg(p);
+    const pass2 = c.layout.items.find((it) => it.id === "i-pass");
+    check(`${name}：取消共用只移除這站、機具保留`, (await items.count()) === n1 && pass2.stationId === "s5" && !(pass2.shareStationIds || []).length);
 
     // 品項大類
     await p.getByRole("button", { name: /3\s*參數設定/ }).click();
