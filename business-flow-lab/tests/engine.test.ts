@@ -5,7 +5,7 @@ import { buildReport } from "../src/engine/metrics";
 import { buildGrid, findPath } from "../src/engine/path";
 import { ADULT_BODY, preset } from "../src/engine/presets";
 import { checkLayout, doorSwing, rectOf, rotateItemInPlace, rotateLayoutCW } from "../src/engine/layout";
-import { generateArrivals, prepare, simulate, workSeconds } from "../src/engine/simulate";
+import { canJoinBatch, generateArrivals, prepare, simulate, workSeconds } from "../src/engine/simulate";
 import type { ProjectConfig, StaffMove } from "../src/engine/types";
 import { validateConfig } from "../src/engine/validate";
 
@@ -342,5 +342,51 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(r.anomaly).toBeNull();
     expect(r.orders.every((o) => o.finish !== null)).toBe(true);
     expect(r.works.every((w) => w.itemId === "toast")).toBe(true);
+  });
+
+  it("批次出餐：同品項排隊的單自動湊成一批，一批只花一批的時間", () => {
+    const menu = (B?: number) => [{ id: "egg", name: "蛋餅", chancePct: 100, maxQty: 1, ...(B === undefined ? {} : { batchSize: B }), stationSec: { s1: 120 } }];
+    const base = (B?: number) =>
+      tiny({
+        menuEnabled: true,
+        menu: menu(B),
+        demand: [{ start: "07:00", end: "08:00", orders: 0 }],
+        events: [{ id: "R", kind: "rush", time: "07:00", count: 8, spreadMin: 0 }],
+      });
+    const one = simulate(base(1));
+    const four = simulate(base(4));
+    expect(one.works.length).toBe(8);
+    // 第一張單一進來就先做（不等湊滿），後面排隊的 7 張湊成 4＋3 兩批
+    expect(four.works.length).toBe(3);
+    expect(four.works.every((w) => w.end - w.start === 120)).toBe(true);
+    expect(four.orders.every((o) => o.finish !== null)).toBe(true);
+    expect(four.orders.filter((o) => o.steps[0].batchOf).length).toBe(5);
+    expect(Math.max(...four.orders.map((o) => o.finish!))).toBeLessThan(Math.max(...one.orders.map((o) => o.finish!)));
+    // 舊檔沒有單批份數 → 當作 1，結果完全一樣
+    const old = simulate(base(undefined));
+    expect(old.orders.map((o) => o.finish)).toEqual(one.orders.map((o) => o.finish));
+  });
+
+  it("批次出餐：一張單同品項多份也照單批份數算；有其他品項要多花時間的單不會被併進來", () => {
+    const c = tiny({
+      menuEnabled: true,
+      menu: [
+        { id: "egg", name: "蛋餅", chancePct: 100, maxQty: 1, batchSize: 4, stationSec: { s1: 120 } },
+        { id: "soup", name: "湯", chancePct: 0, maxQty: 1, batchSize: 1, stationSec: { s1: 60 } },
+      ],
+    });
+    expect(workSeconds(c, 0, 0, [{ catId: "egg", qty: 3 }])).toBe(120);
+    expect(workSeconds(c, 0, 0, [{ catId: "egg", qty: 5 }])).toBe(240);
+    expect(canJoinBatch(c, "s1", [[{ catId: "egg", qty: 1 }]], [{ catId: "egg", qty: 2 }])).toBe(true);
+    expect(canJoinBatch(c, "s1", [[{ catId: "egg", qty: 3 }]], [{ catId: "egg", qty: 2 }])).toBe(false);
+    expect(canJoinBatch(c, "s1", [[{ catId: "egg", qty: 1 }]], [{ catId: "egg", qty: 1 }, { catId: "soup", qty: 1 }])).toBe(false);
+  });
+
+  it("舊專案檔：品項沒有單批份數時補成 1", async () => {
+    const { normalizeConfig } = await import("../src/engine/presets");
+    const c = demo();
+    const old = { ...c, menu: c.menu!.map(({ batchSize: _b, ...m }) => m) };
+    expect(normalizeConfig(old).menu!.every((m) => m.batchSize === 1)).toBe(true);
+    expect(validateConfig(old).errors).toEqual([]);
   });
 });

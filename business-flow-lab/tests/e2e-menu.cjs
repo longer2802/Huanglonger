@@ -81,6 +81,12 @@ const cfg = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("business-fl
     await p.waitForTimeout(700);
     c = await cfg(p);
     check(`${name}：修改品項秒數`, c.menu.find((m) => m.name === "飲料").stationSec.s6 === 90);
+    const batchInputs = p.getByRole("spinbutton", { name: /單批份數/ });
+    check(`${name}：每個品項都有「單批份數」，預設 1`, (await batchInputs.count()) === 3 && (await batchInputs.first().inputValue()) === "1");
+    await batchInputs.first().fill("4");
+    await p.waitForTimeout(700);
+    c = await cfg(p);
+    check(`${name}：修改單批份數`, c.menu.find((m) => m.name === "主餐").batchSize === 4);
     await p.getByRole("button", { name: "新增品項" }).click();
     await p.getByLabel("品項4在餐點製作的製作秒數").fill("45");
     await p.waitForTimeout(700);

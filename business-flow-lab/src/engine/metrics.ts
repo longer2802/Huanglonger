@@ -3,7 +3,7 @@
  */
 import { positionAt } from "./collisions";
 import { rectOf, stationItems } from "./layout";
-import { EXTRA_QTY_FACTOR, eligibleStaff, menuStation } from "./simulate";
+import { EXTRA_QTY_FACTOR, batchSizeOf, eligibleStaff, menuStation } from "./simulate";
 import { CHANNELS, type Channel, type Collision, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork } from "./types";
 
 export function percentile(sorted: number[], p: number) {
@@ -41,7 +41,8 @@ export function expectedStationSec(config: ProjectConfig, j: number) {
   for (const m of config.menu!) {
     const one = m.stationSec[st.id] || 0;
     const q = (1 + Math.max(1, Math.floor(m.maxQty || 1))) / 2;
-    sec += (Math.min(100, Math.max(0, m.chancePct)) / 100) * one * (1 + EXTRA_QTY_FACTOR * (q - 1));
+    const B = batchSizeOf(m);
+    sec += (Math.min(100, Math.max(0, m.chancePct)) / 100) * one * (B > 1 ? q / B : 1 + EXTRA_QTY_FACTOR * (q - 1));
   }
   return sec || st.stdSec;
 }
@@ -235,7 +236,8 @@ export function stationStats(result: SimResult, series: SeriesPoint[]): StationS
       if (!Number.isFinite(st.start)) continue;
       processed++;
       wait += st.start - st.arrive;
-      busy += Math.min(st.end, T) - st.start;
+      // 同一批只算一次機具時間
+      if (!st.batchOf) busy += Math.min(st.end, T) - st.start;
     }
     let maxQueue = 0;
     let maxQueueAt = 0;

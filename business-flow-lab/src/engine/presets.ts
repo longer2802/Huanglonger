@@ -112,9 +112,9 @@ export function preset(): ProjectConfig {
     preorderLeadMin: 20,
     menuEnabled: true,
     menu: [
-      { id: "m1", name: "主餐", chancePct: 85, maxQty: 2, stationSec: { s2: 20, s3: 120 } },
-      { id: "m2", name: "飲料", chancePct: 60, maxQty: 2, stationSec: { s6: 60 } },
-      { id: "m3", name: "點心", chancePct: 30, maxQty: 1, stationSec: { s2: 10, s3: 60 } },
+      { id: "m1", name: "主餐", chancePct: 85, maxQty: 2, batchSize: 1, stationSec: { s2: 20, s3: 120 } },
+      { id: "m2", name: "飲料", chancePct: 60, maxQty: 2, batchSize: 1, stationSec: { s6: 60 } },
+      { id: "m3", name: "點心", chancePct: 30, maxQty: 1, batchSize: 1, stationSec: { s2: 10, s3: 60 } },
     ],
     channelMix: { dineIn: 40, takeout: 40, delivery: 20 },
     timeVariation: "triangular",
@@ -124,6 +124,8 @@ export function preset(): ProjectConfig {
 
 /** 讀舊資料時轉成新格式：舊的「瞬間爆單」進單方式轉成一筆特殊狀況 */
 export function normalizeConfig(c: ProjectConfig): ProjectConfig {
+  // 舊檔的品項沒有「單批份數」：當作 1
+  if (c.menu?.some((m) => m.batchSize === undefined)) c = { ...c, menu: c.menu.map((m) => (m.batchSize === undefined ? { ...m, batchSize: 1 } : m)) };
   if (c.arrivalMode !== "burst") return c;
   return {
     ...c,
@@ -140,8 +142,8 @@ export function defaultMenu(stations: Station[]): MenuCategory[] {
   const prep = find(/備料|Package/);
   const sec = (pairs: [Station | undefined, number][]) => Object.fromEntries(pairs.filter(([s]) => s).map(([s, n]) => [s!.id, n]));
   return [
-    { id: uid("m"), name: "主餐", chancePct: 85, maxQty: 2, stationSec: sec([[prep, 20], [cook, 120]]) },
-    { id: uid("m"), name: "飲料", chancePct: 60, maxQty: 2, stationSec: sec([[drink ?? cook, 60]]) },
-    { id: uid("m"), name: "點心", chancePct: 30, maxQty: 1, stationSec: sec([[cook, 60]]) },
+    { id: uid("m"), name: "主餐", chancePct: 85, maxQty: 2, batchSize: 1, stationSec: sec([[prep, 20], [cook, 120]]) },
+    { id: uid("m"), name: "飲料", chancePct: 60, maxQty: 2, batchSize: 1, stationSec: sec([[drink ?? cook, 60]]) },
+    { id: uid("m"), name: "點心", chancePct: 30, maxQty: 1, batchSize: 1, stationSec: sec([[cook, 60]]) },
   ];
 }

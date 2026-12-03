@@ -69,6 +69,8 @@ export interface MenuCategory {
   chancePct: number;
   /** 一張單最多幾份（1～maxQty 隨機） */
   maxQty: number;
+  /** 單批份數：同一站一次最多可以同時做幾份，花一批的時間（舊資料沒有時當作 1） */
+  batchSize?: number;
   /** 在各工作站的製作秒數（一份）；0 或沒填＝這類不經過那站 */
   stationSec: Record<string, number>;
 }
@@ -137,6 +139,8 @@ export interface StepRecord {
   staffId: string;
   itemId: string;
   support: boolean;
+  /** 和別張單湊成一批一起做時，帶頭那張單的 id（自己帶頭時沒有） */
+  batchOf?: string;
 }
 
 export type OrderSource = "base" | "pre" | "rush" | "online";

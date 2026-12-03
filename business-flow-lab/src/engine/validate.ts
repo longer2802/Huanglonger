@@ -72,6 +72,7 @@ export function validateConfig(c: ProjectConfig): ValidationResult {
       if (!m.name.trim()) paramErr.push(`第 ${i + 1} 個品項沒有名稱。`);
       if (!(m.chancePct >= 0 && m.chancePct <= 100)) paramErr.push(`${n}的出現機率請設 0～100%。`);
       if (!(isInt(m.maxQty) && m.maxQty >= 1 && m.maxQty <= 9)) paramErr.push(`${n}的最多份數請設 1～9。`);
+      if (m.batchSize !== undefined && !(isInt(m.batchSize) && m.batchSize >= 1 && m.batchSize <= 50)) paramErr.push(`${n}的單批份數請設 1～50。`);
       if (Object.values(m.stationSec).some((x) => !(x >= 0))) paramErr.push(`${n}的製作秒數不可為負數。`);
       if (!c.stations.some((s) => (m.stationSec[s.id] || 0) > 0)) warnings.push(`${n}沒有在任何工作站製作，只會經過共同的站（接單、出餐…）。`);
     });

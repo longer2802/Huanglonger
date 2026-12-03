@@ -111,7 +111,7 @@ export default function ReportDocument({ result, report, capacity, findings, ser
             {c.menuEnabled && c.menu?.length ? (
               <div className="mt-1 text-slate-600">
                 品項大類：
-                {c.menu.map((m) => `${m.name} ${m.chancePct}%（最多 ${m.maxQty} 份；${c.stations.filter((s) => (m.stationSec[s.id] || 0) > 0).map((s) => `${s.name} ${m.stationSec[s.id]} 秒`).join("、") || "不經過製作站"}）`).join("、")}
+                {c.menu.map((m) => `${m.name} ${m.chancePct}%（最多 ${m.maxQty} 份${(m.batchSize ?? 1) > 1 ? `、每批 ${m.batchSize} 份` : ""}；${c.stations.filter((s) => (m.stationSec[s.id] || 0) > 0).map((s) => `${s.name} ${m.stationSec[s.id]} 秒`).join("、") || "不經過製作站"}）`).join("、")}
               </div>
             ) : null}
             {events.length ? (

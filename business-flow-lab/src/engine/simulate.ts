@@ -17,11 +17,11 @@ import { detectCollisions } from "./collisions";
 import { isTable, rectOf, stationItems, type LayoutItem } from "./layout";
 import { PathFinder, buildGrid, isFree, markOccupied, nearestFree, workSpot, type FloorGrid } from "./path";
 import { stream, triangular } from "./rng";
-import { CHANNELS, type Channel, type OrderItem, type OrderRecord, type OrderSource, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
+import { CHANNELS, type Channel, type MenuCategory, type OrderItem, type OrderRecord, type OrderSource, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
 
 type Ev =
   | { kind: "arrival"; t: number; seq: number }
-  | { kind: "done"; t: number; seq: number; order: number; station: number }
+  | { kind: "done"; t: number; seq: number; order: number; station: number; batch: number[] }
   | { kind: "reach"; t: number; seq: number; order: number; station: number }
   | { kind: "free"; t: number; seq: number; staff: string; returning: boolean }
   | { kind: "close"; t: number; seq: number };
@@ -179,25 +179,56 @@ export function orderItems(config: ProjectConfig, index: number): OrderItem[] | 
 /** 同一類多份：每多一份加 50% 時間（同一台可以一起做）。 */
 export const EXTRA_QTY_FACTOR = 0.5;
 
+/** 單批份數（至少 1；舊資料沒有這個欄位時當作 1）。 */
+export function batchSizeOf(m: MenuCategory) {
+  return Math.max(1, Math.floor(Number(m.batchSize) || 1));
+}
+
+/**
+ * 一批（一張或幾張單）在某一站的基本製作秒數（未含時間變動）：
+ * - 單批份數 > 1 的品項：所有單的份數加總，每「單批份數」份算一批的時間。
+ * - 單批份數 = 1 的品項：照原本規則，各張單分開算（同一張單多一份加 50%）。
+ */
+export function batchBaseSec(config: ProjectConfig, stationId: string, list: OrderItem[][]) {
+  let base = 0;
+  for (const m of config.menu ?? []) {
+    const sec = m.stationSec[stationId] || 0;
+    if (!(sec > 0)) continue;
+    const B = batchSizeOf(m);
+    if (B > 1) {
+      const portions = list.reduce((n, items) => n + items.filter((it) => it.catId === m.id).reduce((q, it) => q + it.qty, 0), 0);
+      base += sec * Math.ceil(portions / B);
+    } else {
+      for (const items of list) for (const it of items) if (it.catId === m.id) base += sec * (1 + EXTRA_QTY_FACTOR * (it.qty - 1));
+    }
+  }
+  return base;
+}
+
+/** 一批單在第 stationIndex 站的作業秒數；時間變動用帶頭那張單的亂數。 */
+export function batchWorkSeconds(config: ProjectConfig, leadIndex: number, stationIndex: number, list: OrderItem[][]) {
+  const st = config.stations[stationIndex];
+  const base = batchBaseSec(config, st.id, list);
+  if (base <= 0) return 0;
+  if (config.timeVariation === "fixed" || !(st.stdSec > 0)) return Math.round(base * 10) / 10;
+  const u = stream(config.seed, "work", leadIndex, st.id)();
+  const f = triangular(u, Math.min(1, st.minSec / st.stdSec), 1, Math.max(1, st.maxSec / st.stdSec));
+  return Math.round(base * f * 10) / 10;
+}
+
 export function workSeconds(config: ProjectConfig, orderIndex: number, stationIndex: number, items?: OrderItem[]) {
   const st = config.stations[stationIndex];
-  let base = st.stdSec;
-  if (items && menuStation(config, st.id)) {
-    base = 0;
-    for (const it of items) {
-      const m = config.menu!.find((x) => x.id === it.catId);
-      const sec = m?.stationSec[st.id] || 0;
-      if (sec > 0) base += sec * (1 + EXTRA_QTY_FACTOR * (it.qty - 1));
-    }
-    if (base <= 0) return 0;
-    if (config.timeVariation === "fixed" || !(st.stdSec > 0)) return Math.round(base * 10) / 10;
-    const u = stream(config.seed, "work", orderIndex, st.id)();
-    const f = triangular(u, Math.min(1, st.minSec / st.stdSec), 1, Math.max(1, st.maxSec / st.stdSec));
-    return Math.round(base * f * 10) / 10;
-  }
+  if (items && menuStation(config, st.id)) return batchWorkSeconds(config, orderIndex, stationIndex, [items]);
   if (config.timeVariation === "fixed") return st.stdSec;
   const u = stream(config.seed, "work", orderIndex, st.id)();
   return Math.round(triangular(u, st.minSec, st.stdSec, st.maxSec) * 10) / 10;
+}
+
+/** 排隊中的單能不能併進這一批：要有這站的品項，而且併進來不會多花時間（剛好塞進同品項這批的空位）。 */
+export function canJoinBatch(config: ProjectConfig, stationId: string, list: OrderItem[][], items: OrderItem[]) {
+  const here = items.filter((it) => (config.menu?.find((m) => m.id === it.catId)?.stationSec[stationId] || 0) > 0);
+  if (!here.length) return false;
+  return batchBaseSec(config, stationId, [...list, items]) <= batchBaseSec(config, stationId, list) + 1e-9;
 }
 
 /** 依品項過濾路線：品項決定的站，只有單裡有那類品項才會經過。 */
@@ -380,20 +411,38 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
       if (!pick) break;
       const o = queue[j].shift()!;
       const order = orders[o];
+      // 批次出餐：排隊中同品項、塞得進這一批空位的單，一起做
+      const batch = [o];
+      if (order.items && menuStation(config, config.stations[j].id)) {
+        const sid = config.stations[j].id;
+        const list = [order.items];
+        for (let q = 0; q < queue[j].length; ) {
+          const k = queue[j][q];
+          const its = orders[k].items;
+          if (its && canJoinBatch(config, sid, list, its)) {
+            list.push(its);
+            batch.push(k);
+            queue[j].splice(q, 1);
+          } else q++;
+        }
+      }
       const s = staff.get(pick.id)!;
       s.busy = true;
       itemBusy.add(pick.item.id);
       const start = walk(pick.id, P.spots.get(pick.item.id)!, t, "goto", order);
-      const work = workSeconds(config, o, j, order.items);
-      const step = order.steps[j];
-      step.start = start;
-      step.end = start + work;
-      step.workSec = work;
-      step.staffId = pick.id;
-      step.itemId = pick.item.id;
-      step.support = pick.support;
+      const work = batch.length > 1 ? batchWorkSeconds(config, o, j, batch.map((k) => orders[k].items!)) : workSeconds(config, o, j, order.items);
+      for (const k of batch) {
+        const step = orders[k].steps[j];
+        step.start = start;
+        step.end = start + work;
+        step.workSec = work;
+        step.staffId = pick.id;
+        step.itemId = pick.item.id;
+        step.support = pick.support;
+        if (k !== o) step.batchOf = order.id;
+      }
       works.push({ staffId: pick.id, stationIndex: j, itemId: pick.item.id, orderId: order.id, start, end: start + work, support: pick.support });
-      eq.push({ kind: "done", t: start + work, seq: seq++, order: o, station: j });
+      eq.push({ kind: "done", t: start + work, seq: seq++, order: o, station: j, batch });
       changed = true;
     }
     return changed;
@@ -456,30 +505,38 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
       continue;
     }
     if (ev.kind === "done") {
-      const order = orders[ev.order];
       const j = ev.station;
-      const step = order.steps[j];
+      const lead = orders[ev.order];
+      const step = lead.steps[j];
       itemBusy.delete(step.itemId);
       const id = step.staffId;
       const s = staff.get(id)!;
-      const k = order.route[order.route.indexOf(j) + 1];
-      if (k !== undefined) {
+      let now = t;
+      // 同一批的單：先依下一站分組端過去，再把要送桌的內用單送到桌，其他直接出餐
+      const groups = new Map<number, number[]>();
+      const serve: number[] = [];
+      for (const oi of ev.batch) {
+        const order = orders[oi];
+        const k = order.route[order.route.indexOf(j) + 1];
+        if (k !== undefined) groups.set(k, [...(groups.get(k) ?? []), oi]);
+        else if (order.channel === "dineIn" && P.tables.length) serve.push(oi);
+        else order.finish = t;
+      }
+      for (const [k, list] of groups) {
         // 端到下一站離自己最近的那台機具的交接點
         const targets = P.stationItems[k].flatMap((it) => P.drops.get(it.id)!);
         const drop = targets.reduce((a, b) => (dist(s.pos, a) <= dist(s.pos, b) ? a : b), targets[0] ?? s.pos);
-        const arriveAt = walk(id, drop, t, "carry", order);
-        eq.push({ kind: "reach", t: arriveAt, seq: seq++, order: ev.order, station: k });
-        freeAt(id, arriveAt);
-      } else if (order.channel === "dineIn" && P.tables.length) {
+        now = walk(id, drop, now, "carry", orders[list[0]]);
+        for (const oi of list) eq.push({ kind: "reach", t: now, seq: seq++, order: oi, station: k });
+      }
+      for (const oi of serve) {
+        const order = orders[oi];
         const table = P.tables[Math.floor(stream(config.seed, "table", order.index)() * P.tables.length)];
         order.tableId = table.id;
-        const served = walk(id, table.spot, t, "serve", order);
-        order.finish = served;
-        freeAt(id, served);
-      } else {
-        order.finish = t;
-        freeAt(id, t);
+        now = walk(id, table.spot, now, "serve", order);
+        order.finish = now;
       }
+      freeAt(id, now);
       continue;
     }
     if (ev.kind === "free") {

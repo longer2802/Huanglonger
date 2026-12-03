@@ -186,7 +186,7 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
             {c.menuEnabled ? (
               <>
                 <p className="mb-2 text-xs text-slate-500">
-                  每張單依「出現機率」隨機包含幾類品項（至少一類，份數 1～最多份數）。每類品項填它在哪幾站要做、一份幾秒；<b>空白＝不經過那站</b>。單裡有飲料才會走去飲料站，最後一起到出餐站。同一類多份時，每多一份加 {EXTRA_QTY_FACTOR * 100}% 時間。沒有品項要做的站（接單、包裝、出餐）照各站標準時間。
+                  每張單依「出現機率」隨機包含幾類品項（至少一類，份數 1～最多份數）。每類品項填它在哪幾站要做、一份幾秒；<b>空白＝不經過那站</b>。單裡有飲料才會走去飲料站，最後一起到出餐站。同一類多份時，每多一份加 {EXTRA_QTY_FACTOR * 100}% 時間；「單批份數」大於 1 時，一次最多可以同時做這麼多份、只花一批的時間，排隊中同品項的單會自動湊成一批。沒有品項要做的站（接單、包裝、出餐）照各站標準時間。
                 </p>
                 <div className="space-y-2">
                   {menu.map((m, i) => {
@@ -196,11 +196,12 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
                     const same = dine.join() === take.join();
                     return (
                       <div key={m.id} className="rounded-xl border border-cream-200 bg-cream-50 p-2.5">
-                        <div className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_120px_110px_auto]">
+                        <div className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_120px_110px_110px_auto]">
                           <TextField label="品項大類" value={m.name} onChange={(name) => setMenu(i, { name })} />
-                          <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-span-2">
+                          <div className="col-span-2 grid grid-cols-3 gap-2 sm:col-span-3">
                             <NumField label="出現機率" value={m.chancePct} min={0} suffix="%" onChange={(chancePct) => setMenu(i, { chancePct })} />
                             <NumField label="最多份數" value={m.maxQty} min={1} suffix="份" onChange={(maxQty) => setMenu(i, { maxQty })} />
+                            <NumField label="單批份數" value={m.batchSize ?? 1} min={1} suffix="份" onChange={(batchSize) => setMenu(i, { batchSize })} />
                           </div>
                           <div className="col-start-2 row-start-1 flex items-end sm:col-start-auto sm:row-start-auto">
                             <button className="btn-danger h-10 px-2" aria-label={`刪除品項 ${m.name}`} onClick={() => set({ menu: menu.filter((_, k) => k !== i) })}>
@@ -253,7 +254,7 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
                   })}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button className="btn-ghost" onClick={() => set({ menu: [...menu, { id: uid("m"), name: `品項${menu.length + 1}`, chancePct: 30, maxQty: 1, stationSec: {} }] })}>
+                  <button className="btn-ghost" onClick={() => set({ menu: [...menu, { id: uid("m"), name: `品項${menu.length + 1}`, chancePct: 30, maxQty: 1, batchSize: 1, stationSec: {} }] })}>
                     <Plus className="h-4 w-4" /> 新增品項
                   </button>
                   <button className="btn-ghost" onClick={() => set({ menu: defaultMenu(c.stations) })}>
