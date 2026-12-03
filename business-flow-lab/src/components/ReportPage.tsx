@@ -23,6 +23,8 @@ interface Props {
   activeScenarioId: string;
   onDuplicate: () => void;
   onSelectScenario: (id: string) => void;
+  /** 匯出 PDF 用：拿掉按鈕 */
+  pdf?: boolean;
 }
 
 const LEVEL = {
@@ -34,7 +36,7 @@ const LEVEL = {
 
 const GRADE_COLOR: Record<string, string> = { 順暢: "#2F6B4F", 尚可: "#CA8A04", 卡頓: "#EA580C", 嚴重卡頓: "#DC2626" };
 
-export default function ReportPage({ result, report: r, capacity, findings, series, project, activeScenarioId, onDuplicate, onSelectScenario }: Props) {
+export default function ReportPage({ result, report: r, capacity, findings, series, project, activeScenarioId, onDuplicate, onSelectScenario, pdf }: Props) {
   const c = result.config;
   const sm = r.smoothness;
   const peak = peakHourlyDemand(c);
@@ -42,7 +44,7 @@ export default function ReportPage({ result, report: r, capacity, findings, seri
 
   return (
     <div className="space-y-4">
-      {r.anomaly ? <div className="card border-red-300 bg-red-50 text-sm text-red-700">⚠ {r.anomaly}</div> : null}
+      {r.anomaly ? <div className="card border-red-300 bg-red-50 text-sm text-red-700" data-pdf="">⚠ {r.anomaly}</div> : null}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Section title="流程順暢度" icon={<Gauge className="h-5 w-5" />}>
@@ -163,9 +165,11 @@ export default function ReportPage({ result, report: r, capacity, findings, seri
             );
           })}
         </div>
+        {pdf ? null : (
         <button className="btn-primary mt-3" onClick={onDuplicate}>
           <Copy size={16} /> 複製目前方案並調整
         </button>
+        )}
       </Section>
 
       <div className="grid gap-4 lg:grid-cols-2">

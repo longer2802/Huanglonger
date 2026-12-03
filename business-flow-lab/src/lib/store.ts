@@ -20,8 +20,10 @@ export interface Project {
   updatedAt: string;
   scenarios: Scenario[];
   activeScenarioId: string;
-  /** 最後一次按「暫時儲存」的時間 */
+  /** 最後一次按「儲存」的時間 */
   savedAt?: string;
+  /** 儲存時停在哪一步，下次打開回到這一步 */
+  lastStep?: number;
 }
 
 export interface StoreData {
@@ -75,6 +77,7 @@ export function nextLabel(project: Project) {
  * 在平台或下載的 HTML 檔裡，直接用瀏覽器下載。
  */
 type ClaudeDownloads = { save: (r: { filename: string; data: string | Blob }) => Promise<{ status: string }> };
+export type DownloadResult = "saved" | "declined" | "failed";
 let downloadsPromise: Promise<ClaudeDownloads | null> | null = null;
 function claudeDownloads(): Promise<ClaudeDownloads | null> {
   const w = window as unknown as { claude?: { use?: (name: string) => Promise<unknown> } };
@@ -85,27 +88,45 @@ function claudeDownloads(): Promise<ClaudeDownloads | null> {
 // 預先取得，按下按鈕時就不用等
 if (typeof window !== "undefined") setTimeout(() => void claudeDownloads(), 0);
 
-/** 回傳 "saved"（已存）、"declined"（使用者取消）或 "failed"（這裡無法下載） */
-export async function downloadText(filename: string, text: string, type = "text/plain"): Promise<"saved" | "declined" | "failed"> {
+/** 下載檔案。回傳 "saved"（已存）、"declined"（使用者取消）或 "failed"（這裡無法下載） */
+export async function downloadFile(filename: string, data: Blob): Promise<DownloadResult> {
   const d = await claudeDownloads();
   if (d) {
     try {
-      await d.save({ filename, data: new Blob([text], { type }) });
+      await d.save({ filename, data });
       return "saved";
     } catch (e) {
       return (e as { code?: string })?.code === "declined" ? "declined" : "failed";
     }
   }
-  const blob = new Blob([text], { type: `${type};charset=utf-8` });
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(data);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
   return "saved";
+}
+
+export function downloadText(filename: string, text: string, type = "text/plain") {
+  return downloadFile(filename, new Blob([text], { type: `${type};charset=utf-8` }));
+}
+
+/** 完整專案檔（工作區＋人員＋參數＋各方案的模擬摘要），換裝置時用 */
+export function projectFileText(project: Project) {
+  return JSON.stringify({ app: "business-flow-lab", kind: "project", version: 2, exportedAt: new Date().toISOString(), project }, null, 1);
+}
+
+export function parseProjectFile(text: string): Project {
+  const data = JSON.parse(text);
+  const p = (data?.kind === "project" ? data.project : data) as Project;
+  if (data?.app !== "business-flow-lab" || !p || !Array.isArray(p.scenarios) || !p.scenarios.length || !p.scenarios.every((s) => s.config?.version === 2 && s.config.layout && Array.isArray(s.config.stations))) {
+    throw new Error("這不是本 App 匯出的專案檔。");
+  }
+  if (!p.scenarios.some((s) => s.id === p.activeScenarioId)) p.activeScenarioId = p.scenarios[0].id;
+  return p;
 }
 
 export function csvEscape(v: unknown) {

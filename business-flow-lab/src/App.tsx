@@ -1,4 +1,6 @@
-import { BarChart3, LayoutGrid, PlayCircle, SlidersHorizontal, Users, X } from "lucide-react";
+import { BarChart3, FileDown, FileText, FolderDown, FolderUp, LayoutGrid, Loader2, PlayCircle, Save, SlidersHorizontal, Users, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import ReportDocument from "./components/ReportDocument";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LayoutPage from "./components/LayoutPage";
 import ParamsPage from "./components/ParamsPage";
@@ -12,7 +14,8 @@ import { preset, uid } from "./engine/presets";
 import { prepare, simulate } from "./engine/simulate";
 import type { ProjectConfig, SimResult } from "./engine/types";
 import { validateConfig } from "./engine/validate";
-import { loadStore, newProject, nextLabel, saveStore, type Project, type StoreData } from "./lib/store";
+import { downloadFile, loadStore, newProject, nextLabel, parseProjectFile, projectFileText, saveStore, type Project, type StoreData } from "./lib/store";
+import { buildPdf } from "./lib/pdf";
 
 type Step = 1 | 2 | 3 | 4 | 5;
 const STEPS: { id: Step; label: string; icon: typeof LayoutGrid }[] = [
@@ -30,7 +33,17 @@ interface Run {
 
 export default function App() {
   const [store, setStore] = useState<StoreData>(() => loadStore());
-  const [step, setStep] = useState<Step>(1);
+  // 上次按「儲存」時停在哪一步，就回到那一步（模擬與分析要有跑過才行）
+  const [step, setStep] = useState<Step>(() => {
+    const pj = store.projects.find((p) => p.id === store.activeProjectId) ?? store.projects[0];
+    const sc = pj.scenarios.find((x) => x.id === pj.activeScenarioId) ?? pj.scenarios[0];
+    const s = (pj.lastStep ?? 1) as Step;
+    return s >= 4 && !sc.summary ? 3 : s;
+  });
+  const [exporting, setExporting] = useState(false);
+  const [pendingProject, setPendingProject] = useState<Project | null>(null);
+  const projectFileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLDivElement>(null);
   const [runs, setRuns] = useState<Record<string, Run>>({});
   const [t, setT] = useState(0);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -116,10 +129,55 @@ export default function App() {
   /** 暫時儲存：立刻寫入這台裝置的瀏覽器，並記下時間 */
   const saveNow = () => {
     const savedAt = new Date().toISOString();
-    const next = { ...store, projects: store.projects.map((p) => (p.id === project.id ? { ...p, savedAt } : p)) };
+    const next = { ...store, projects: store.projects.map((p) => (p.id === project.id ? { ...p, savedAt, lastStep: step } : p)) };
     const ok = saveStore(next);
     if (ok) setStore(next);
     return ok;
+  };
+  /** 頁首的「儲存」：工作區、人員、參數、各方案的模擬摘要整包存起來，連目前停在哪一步 */
+  const saveAll = () => {
+    if (saveNow()) setToast(`已儲存（${new Date().toLocaleTimeString("zh-TW", { hour12: false })}）：下次打開會回到「${STEPS[step - 1].label}」，模擬結果會用同樣設定自動重算`);
+    else setToast("這個瀏覽器無法儲存（可能是無痕模式），請改用「下載專案檔」保存");
+  };
+  const tellDownload = (r: string, what: string) =>
+    setToast(r === "saved" ? `已下載${what}（iPhone／iPad 在「檔案」App 的下載項目）` : r === "declined" ? "已取消下載" : "這個畫面無法下載檔案，請改用 Safari、Chrome 或電腦打開");
+  const exportProject = async () => {
+    const r = await downloadFile(`business-flow-project-${new Date().toISOString().slice(0, 10)}.json`, new Blob([projectFileText({ ...project, lastStep: step })], { type: "application/json" }));
+    tellDownload(r, "專案檔");
+  };
+  const readProjectFile = async (f: File) => {
+    try {
+      setPendingProject(parseProjectFile(await f.text()));
+    } catch (e) {
+      setToast(`匯入失敗：${e instanceof Error ? e.message : "檔案無法讀取"}`);
+    }
+  };
+  const applyProject = () => {
+    if (!pendingProject) return;
+    const p = { ...pendingProject, id: uid("pj") };
+    setStore({ projects: [p], activeProjectId: p.id });
+    setRuns({});
+    setT(Infinity);
+    const sc = p.scenarios.find((x) => x.id === p.activeScenarioId)!;
+    const s = (p.lastStep ?? 1) as Step;
+    setStep(s >= 4 && !sc.summary ? 3 : s);
+    setPendingProject(null);
+    setToast(`已匯入「${p.name}」：工作區、人員、參數都還原了${sc.summary ? "，模擬結果會自動重算" : ""}`);
+  };
+  /** 匯出報告：在畫面外排好報告版面，轉成 A4 PDF 下載 */
+  const exportPdf = async () => {
+    if (!result || !report || exporting) return;
+    setExporting(true);
+    try {
+      await new Promise((r) => setTimeout(r, 700)); // 等圖表在畫面外畫好
+      const blob = await buildPdf(pdfRef.current!);
+      const r = await downloadFile(`business-flow-report-${new Date().toISOString().slice(0, 10)}.pdf`, blob);
+      tellDownload(r, "報告 PDF");
+    } catch (e) {
+      setToast(`報告產生失敗：${e instanceof Error ? e.message : "請再試一次"}`);
+    } finally {
+      setExporting(false);
+    }
   };
   const resetDemo = () => {
     const p = newProject(preset());
@@ -138,6 +196,33 @@ export default function App() {
             <h1 className="truncate text-lg font-extrabold text-forest-900 sm:text-xl">餐飲營運流程模擬器</h1>
             <p className="text-xs text-slate-500">在開店之前，先讓流程跑一次。</p>
           </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button className="btn-primary px-3" onClick={saveAll} title="把工作區、人員、參數與模擬結果整包存在這台裝置">
+              <Save className="h-4 w-4" /> 儲存
+            </button>
+            <button className="btn-ghost px-3" onClick={exportPdf} disabled={!result || exporting} title={result ? "匯出全天營運分析報告（PDF）" : "先完成一次模擬才能匯出報告"}>
+              {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} {exporting ? "產生中…" : "匯出報告"}
+            </button>
+            <button className="btn-ghost px-2.5" onClick={exportProject} title="下載完整專案檔（換裝置時用）" aria-label="下載專案檔">
+              <FolderDown className="h-4 w-4" />
+            </button>
+            <button className="btn-ghost px-2.5" onClick={() => projectFileRef.current?.click()} title="匯入專案檔" aria-label="匯入專案檔">
+              <FolderUp className="h-4 w-4" />
+            </button>
+            <input
+              ref={projectFileRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              aria-label="選擇專案檔"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void readProjectFile(f);
+                e.target.value = "";
+              }}
+            />
+          </div>
+          {project.savedAt ? <p className="w-full text-[11px] text-slate-400">上次儲存：{new Date(project.savedAt).toLocaleString("zh-TW", { hour12: false })}・下次打開會接著用這份設定</p> : null}
         </div>
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4" aria-label="步驟">
           {STEPS.map(({ id, label, icon: Icon }) => {
@@ -207,6 +292,36 @@ export default function App() {
         ) : null}
       </main>
 
+      {pendingProject ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 sm:items-center" onClick={() => setPendingProject(null)}>
+          <div role="dialog" aria-modal="true" aria-label="匯入專案檔" className="w-full max-w-md rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="mb-2 text-base font-bold text-forest-800">匯入「{pendingProject.name}」？</h2>
+            <p className="text-sm text-slate-600">
+              {pendingProject.scenarios.length} 個方案（{pendingProject.scenarios.map((x) => x.label).join("、")}），含工作區、人員、參數與模擬摘要。目前這台裝置上的專案會被取代，建議先按
+              <FileDown className="mx-0.5 inline h-3.5 w-3.5" />
+              下載備份。
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button className="btn-ghost py-2.5" onClick={() => setPendingProject(null)}>
+                取消
+              </button>
+              <button className="btn-primary py-2.5" onClick={applyProject}>
+                匯入
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {exporting && result && report
+        ? createPortal(
+            <div style={{ position: "fixed", left: -10000, top: 0, width: 900, pointerEvents: "none" }} aria-hidden>
+              <div ref={pdfRef}>
+                <ReportDocument result={result} report={report} capacity={current?.capacity ?? null} findings={findings} series={series} project={project} scenarioLabel={scenario.label} />
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
       {toast ? (
         <div className="fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-[90vw] rounded-xl bg-forest-900 px-4 py-2 text-sm text-white shadow-lg" role="status">
           {toast}

@@ -17,7 +17,7 @@ export function StationIcon({ name, ...props }: { name: string } & LucideProps) 
 
 export function Section({ title, icon, children, right }: { title: string; icon?: ReactNode; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="card min-w-0">
+    <section className="card min-w-0" data-pdf="">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-bold text-forest-800">
           {icon}

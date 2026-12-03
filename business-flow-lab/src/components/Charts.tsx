@@ -12,7 +12,7 @@ const axis = { fontSize: 11, fill: "#64748B" };
 
 export function ChartCard({ title, children, note, wide }: { title: string; children: ReactNode; note?: ReactNode; wide?: boolean }) {
   return (
-    <div className={`card min-w-0 ${wide ? "lg:col-span-2" : ""}`}>
+    <div className={`card min-w-0 ${wide ? "lg:col-span-2" : ""}`} data-pdf="">
       <h3 className="mb-1 text-sm font-bold text-forest-800">{title}</h3>
       {note ? <div className="mb-1 text-xs text-slate-500">{note}</div> : null}
       <div className="h-56 w-full">{children}</div>
@@ -123,7 +123,7 @@ export function StaffTimeline({ result, t }: { result: SimResult; t: number }) {
   const H = 26 + c.staff.length * rowH;
   const ticks = Array.from({ length: Math.floor(end / 3600) + 1 }, (_, i) => i * 3600);
   return (
-    <div className="card min-w-0 lg:col-span-2">
+    <div className="card min-w-0 lg:col-span-2" data-pdf="">
       <h3 className="mb-1 text-sm font-bold text-forest-800">人員時間軸</h3>
       <div className="mb-2 flex flex-wrap gap-3 text-xs text-slate-500">
         <span className="flex items-center gap-1"><i className="inline-block h-3 w-3 rounded-sm bg-forest-600" />作業（站別顏色）</span>
