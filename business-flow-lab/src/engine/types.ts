@@ -61,6 +61,23 @@ export interface DemandSlot {
   preorders?: number;
 }
 
+/** 品項大類（例如主餐、飲料、點心）：每張單隨機包含哪些大類，各自在哪些工作站要做多久。 */
+export interface MenuCategory {
+  id: string;
+  name: string;
+  /** 每張單包含這類的機率（%） */
+  chancePct: number;
+  /** 一張單最多幾份（1～maxQty 隨機） */
+  maxQty: number;
+  /** 在各工作站的製作秒數（一份）；0 或沒填＝這類不經過那站 */
+  stationSec: Record<string, number>;
+}
+
+export interface OrderItem {
+  catId: string;
+  qty: number;
+}
+
 /** 特殊狀況：某個時間在幾分鐘內湧進一批單 */
 export interface SpecialEvent {
   id: string;
@@ -96,6 +113,9 @@ export interface ProjectConfig {
   events?: SpecialEvent[];
   /** 前一天預訂單在取餐前幾分鐘開始製作 */
   preorderLeadMin?: number;
+  /** 品項大類；menuEnabled 為 true 時，路線與作業時間依單內品項決定 */
+  menu?: MenuCategory[];
+  menuEnabled?: boolean;
   /** 內用／外帶／外送比例（%），合計 100 */
   channelMix: Record<Channel, number>;
   timeVariation: TimeVariation;
@@ -130,6 +150,8 @@ export interface OrderRecord {
   /** 特殊狀況的 id（source 為 rush／online 時） */
   eventId?: string;
   arrival: number;
+  /** 單內品項（有啟用品項設定時） */
+  items?: OrderItem[];
   /** 依序經過的工作站索引 */
   route: number[];
   steps: StepRecord[];

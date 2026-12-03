@@ -5,7 +5,7 @@ import { buildReport } from "../src/engine/metrics";
 import { buildGrid, findPath } from "../src/engine/path";
 import { ADULT_BODY, preset } from "../src/engine/presets";
 import { checkLayout, doorSwing, rectOf, rotateItemInPlace, rotateLayoutCW } from "../src/engine/layout";
-import { generateArrivals, prepare, simulate } from "../src/engine/simulate";
+import { generateArrivals, prepare, simulate, workSeconds } from "../src/engine/simulate";
 import type { ProjectConfig, StaffMove } from "../src/engine/types";
 import { validateConfig } from "../src/engine/validate";
 
@@ -23,6 +23,7 @@ function tiny(over: Partial<ProjectConfig> = {}): ProjectConfig {
     timeVariation: "fixed",
     demand: c.demand.map(({ preorders: _p, ...d }) => d),
     events: [],
+    menuEnabled: false,
     ...over,
   };
 }
@@ -54,15 +55,18 @@ describe("模擬引擎（工作區＋人員走動）", () => {
   });
 
   it("內用不經過包裝、送到桌位；外帶外送經過包裝", () => {
-    const r = simulate(demo());
+    const c = demo();
+    const r = simulate(c);
+    const pack = c.stations.findIndex((s) => s.id === "s4");
+    const last = c.stations.length - 1;
     const dine = r.orders.find((o) => o.channel === "dineIn")!;
     const take = r.orders.find((o) => o.channel === "takeout")!;
-    expect(dine.route).not.toContain(3);
-    expect(take.route).toContain(3);
+    expect(dine.route).not.toContain(pack);
+    expect(take.route).toContain(pack);
     expect(dine.tableId).not.toBeNull();
     expect(r.moves.some((m) => m.purpose === "serve" && m.orderId === dine.id)).toBe(true);
-    expect(dine.finish!).toBeGreaterThan(dine.steps[4].end);
-    expect(take.finish).toBe(take.steps[4].end);
+    expect(dine.finish!).toBeGreaterThan(dine.steps[last].end);
+    expect(take.finish).toBe(take.steps[last].end);
   });
 
   it("一站的同時處理量＝這站的機具台數", () => {
@@ -252,5 +256,38 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     const n = normalizeConfig(old);
     expect(n.arrivalMode).toBe("uniform");
     expect(n.events?.[0]).toMatchObject({ kind: "rush", time: old.burst.time, count: old.burst.count });
+  });
+
+  it("品項大類：每張單隨機帶品項；有飲料才去飲料站，製作時間依品項加總", () => {
+    const c = demo();
+    const r = simulate(c);
+    const drinkJ = c.stations.findIndex((s) => s.id === "s6");
+    const cookJ = c.stations.findIndex((s) => s.id === "s3");
+    expect(r.orders.every((o) => o.items && o.items.length > 0)).toBe(true);
+    const withDrink = r.orders.filter((o) => o.items!.some((i) => i.catId === "m2"));
+    const noDrink = r.orders.filter((o) => !o.items!.some((i) => i.catId === "m2"));
+    expect(withDrink.length).toBeGreaterThan(0);
+    expect(noDrink.length).toBeGreaterThan(0);
+    expect(withDrink.every((o) => o.route.includes(drinkJ))).toBe(true);
+    expect(noDrink.every((o) => !o.route.includes(drinkJ))).toBe(true);
+    // 只有飲料的單不經過製作站
+    const onlyDrink = r.orders.filter((o) => o.items!.every((i) => i.catId === "m2"));
+    expect(onlyDrink.every((o) => !o.route.includes(cookJ))).toBe(true);
+    // 固定時間：主餐 2 份＋點心 1 份 → 120×1.5＋60＝240 秒
+    const f = { ...c, timeVariation: "fixed" as const };
+    expect(workSeconds(f, 0, cookJ, [{ catId: "m1", qty: 2 }, { catId: "m3", qty: 1 }])).toBe(240);
+    expect(workSeconds(f, 0, drinkJ, [{ catId: "m1", qty: 1 }])).toBe(0);
+    // 品項出現比例大致符合機率
+    const share = withDrink.length / r.orders.length;
+    expect(share).toBeGreaterThan(0.45);
+    expect(share).toBeLessThan(0.75);
+  });
+
+  it("關閉品項大類時，每張單照各站標準時間、經過所有站", () => {
+    const c = { ...demo(), menuEnabled: false };
+    const r = simulate(c);
+    expect(r.orders.every((o) => !o.items)).toBe(true);
+    const dine = r.orders.find((o) => o.channel === "dineIn")!;
+    expect(dine.route).toContain(c.stations.findIndex((s) => s.id === "s6"));
   });
 });

@@ -2,7 +2,7 @@
  * 餐飲業示範範本。所有數字都是示範用，可以自由修改，不代表真實店家的營運數據。
  */
 import { findSpec, type FloorLayout, type LayoutItem } from "./layout";
-import type { BodySpec, Channel, ProjectConfig, Station, StaffMember } from "./types";
+import type { BodySpec, Channel, MenuCategory, ProjectConfig, Station, StaffMember } from "./types";
 
 /** 工作站可選的圖示（和 components/ui.tsx 的 ICONS 一致）。 */
 export const STATION_ICONS = ["ClipboardList", "Receipt", "Package", "ChefHat", "Flame", "ShoppingBag", "CupSoda", "Coffee", "Utensils", "Bike"] as const;
@@ -44,6 +44,7 @@ export function preset(): ProjectConfig {
     station("s1", "接單結帳", "點餐、結帳、外送平台接單", "ClipboardList", 40, 25, 70),
     station("s2", "分單備料", "看單分配、備好食材", "Package", 25, 15, 40),
     station("s3", "餐點製作", "煎台、爐台製作餐點", "ChefHat", 150, 110, 210),
+    station("s6", "飲料製作", "飲料吧台調製、封杯", "CupSoda", 60, 40, 90),
     station("s4", "包裝", "外帶、外送裝袋封口", "ShoppingBag", 35, 25, 50, { dineIn: false, takeout: true, delivery: true }),
     station("s5", "出餐送餐", "出餐、核對、內用送到桌", "Utensils", 15, 10, 25),
   ];
@@ -56,6 +57,7 @@ export function preset(): ProjectConfig {
       item("i-griddle", "griddle", 140, 0, "s3"),
       item("i-stove", "stove", 250, 0, "s3"),
       item("i-pack", "packing", 390, 0, "s4"),
+      item("i-drink", "teabar", 540, 0, "s6"),
       item("i-sink", "sink", 740, 0, null, 90),
       item("i-prep", "prep", 150, 195, "s2"),
       item("i-counter", "counter", 60, 355, "s1"),
@@ -81,6 +83,7 @@ export function preset(): ProjectConfig {
     { id: "P04", name: "廚師B", homeStationId: "s3", supportStationIds: [] },
     { id: "P05", name: "包裝", homeStationId: "s4", supportStationIds: [] },
     { id: "P06", name: "外場", homeStationId: "s5", supportStationIds: ["s4"] },
+    { id: "P07", name: "吧台", homeStationId: "s6", supportStationIds: ["s5"] },
   ];
   return {
     version: 2,
@@ -107,6 +110,12 @@ export function preset(): ProjectConfig {
     burst: { time: "12:00", count: 15 },
     events: [{ id: "E1", kind: "online", time: "12:00", count: 12, spreadMin: 3, channel: "delivery" }],
     preorderLeadMin: 20,
+    menuEnabled: true,
+    menu: [
+      { id: "m1", name: "主餐", chancePct: 85, maxQty: 2, stationSec: { s2: 20, s3: 120 } },
+      { id: "m2", name: "飲料", chancePct: 60, maxQty: 2, stationSec: { s6: 60 } },
+      { id: "m3", name: "點心", chancePct: 30, maxQty: 1, stationSec: { s2: 10, s3: 60 } },
+    ],
     channelMix: { dineIn: 40, takeout: 40, delivery: 20 },
     timeVariation: "triangular",
     endMode: "finishRemaining",
@@ -121,4 +130,18 @@ export function normalizeConfig(c: ProjectConfig): ProjectConfig {
     arrivalMode: "uniform",
     events: [...(c.events ?? []), { id: uid("ev"), kind: "rush", time: c.burst.time, count: c.burst.count, spreadMin: 0 }],
   };
+}
+
+/** 依目前的工作站產生一份品項大類範本（主餐→製作站、飲料→飲料站…）。 */
+export function defaultMenu(stations: Station[]): MenuCategory[] {
+  const find = (re: RegExp) => stations.find((s) => re.test(s.name) || re.test(s.icon));
+  const cook = find(/製作|廚|煎|爐|ChefHat|Flame/) ?? stations[Math.min(stations.length - 1, 1)];
+  const drink = find(/飲料|吧台|咖啡|CupSoda|Coffee/);
+  const prep = find(/備料|Package/);
+  const sec = (pairs: [Station | undefined, number][]) => Object.fromEntries(pairs.filter(([s]) => s).map(([s, n]) => [s!.id, n]));
+  return [
+    { id: uid("m"), name: "主餐", chancePct: 85, maxQty: 2, stationSec: sec([[prep, 20], [cook, 120]]) },
+    { id: uid("m"), name: "飲料", chancePct: 60, maxQty: 2, stationSec: sec([[drink ?? cook, 60]]) },
+    { id: uid("m"), name: "點心", chancePct: 30, maxQty: 1, stationSec: sec([[cook, 60]]) },
+  ];
 }

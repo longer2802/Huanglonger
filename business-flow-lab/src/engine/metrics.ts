@@ -3,7 +3,7 @@
  */
 import { positionAt } from "./collisions";
 import { rectOf, stationItems } from "./layout";
-import { eligibleStaff } from "./simulate";
+import { EXTRA_QTY_FACTOR, eligibleStaff, menuStation } from "./simulate";
 import { CHANNELS, type Channel, type Collision, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork } from "./types";
 
 export function percentile(sorted: number[], p: number) {
@@ -28,10 +28,22 @@ export function stationShare(config: ProjectConfig, j: number) {
 
 /** 只看作業時間的理論產能（每小時單量，已換算成「總單量」）。 */
 export function theoreticalPerHour(config: ProjectConfig, j: number) {
-  const st = config.stations[j];
   const share = stationShare(config, j);
   if (!share) return Infinity;
-  return (effectiveServers(config, j) * 3600) / st.stdSec / share;
+  return (effectiveServers(config, j) * 3600) / expectedStationSec(config, j) / share;
+}
+
+/** 平均每張單在這站要做幾秒（有品項設定時依機率與份數估算；沒經過的單算 0）。 */
+export function expectedStationSec(config: ProjectConfig, j: number) {
+  const st = config.stations[j];
+  if (!menuStation(config, st.id)) return st.stdSec;
+  let sec = 0;
+  for (const m of config.menu!) {
+    const one = m.stationSec[st.id] || 0;
+    const q = (1 + Math.max(1, Math.floor(m.maxQty || 1))) / 2;
+    sec += (Math.min(100, Math.max(0, m.chancePct)) / 100) * one * (1 + EXTRA_QTY_FACTOR * (q - 1));
+  }
+  return sec || st.stdSec;
 }
 
 // ---- 依人員整理的走路與作業紀錄（快取在結果物件上） ----

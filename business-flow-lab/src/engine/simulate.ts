@@ -17,7 +17,7 @@ import { detectCollisions } from "./collisions";
 import { isTable, rectOf, stationItems, type LayoutItem } from "./layout";
 import { PathFinder, buildGrid, isFree, markOccupied, nearestFree, workSpot, type FloorGrid } from "./path";
 import { stream, triangular } from "./rng";
-import { CHANNELS, type Channel, type OrderRecord, type OrderSource, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
+import { CHANNELS, type Channel, type OrderItem, type OrderRecord, type OrderSource, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
 
 type Ev =
   | { kind: "arrival"; t: number; seq: number }
@@ -149,11 +149,65 @@ export function orderChannel(config: ProjectConfig, index: number): Channel {
   return "takeout";
 }
 
-export function workSeconds(config: ProjectConfig, orderIndex: number, stationIndex: number) {
+/** 有沒有啟用「品項大類」。 */
+export function menuOn(config: ProjectConfig) {
+  return !!config.menuEnabled && !!config.menu?.length;
+}
+
+/** 這一站是不是由品項決定（有任何大類在這站要做）。 */
+export function menuStation(config: ProjectConfig, stationId: string) {
+  return menuOn(config) && config.menu!.some((m) => (m.stationSec[stationId] || 0) > 0);
+}
+
+/** 第 k 張單包含哪些品項大類與份數（只由種子決定，至少一項）。 */
+export function orderItems(config: ProjectConfig, index: number): OrderItem[] | undefined {
+  if (!menuOn(config)) return undefined;
+  const r = stream(config.seed, "menu", index);
+  const out: OrderItem[] = [];
+  for (const m of config.menu!) {
+    const hit = r() * 100 < m.chancePct;
+    const qty = 1 + Math.floor(r() * Math.max(1, Math.floor(m.maxQty || 1)));
+    if (hit) out.push({ catId: m.id, qty });
+  }
+  if (!out.length) {
+    const top = config.menu!.reduce((a, b) => (b.chancePct > a.chancePct ? b : a));
+    out.push({ catId: top.id, qty: 1 });
+  }
+  return out;
+}
+
+/** 同一類多份：每多一份加 50% 時間（同一台可以一起做）。 */
+export const EXTRA_QTY_FACTOR = 0.5;
+
+export function workSeconds(config: ProjectConfig, orderIndex: number, stationIndex: number, items?: OrderItem[]) {
   const st = config.stations[stationIndex];
+  let base = st.stdSec;
+  if (items && menuStation(config, st.id)) {
+    base = 0;
+    for (const it of items) {
+      const m = config.menu!.find((x) => x.id === it.catId);
+      const sec = m?.stationSec[st.id] || 0;
+      if (sec > 0) base += sec * (1 + EXTRA_QTY_FACTOR * (it.qty - 1));
+    }
+    if (base <= 0) return 0;
+    if (config.timeVariation === "fixed" || !(st.stdSec > 0)) return Math.round(base * 10) / 10;
+    const u = stream(config.seed, "work", orderIndex, st.id)();
+    const f = triangular(u, Math.min(1, st.minSec / st.stdSec), 1, Math.max(1, st.maxSec / st.stdSec));
+    return Math.round(base * f * 10) / 10;
+  }
   if (config.timeVariation === "fixed") return st.stdSec;
   const u = stream(config.seed, "work", orderIndex, st.id)();
   return Math.round(triangular(u, st.minSec, st.stdSec, st.maxSec) * 10) / 10;
+}
+
+/** 依品項過濾路線：品項決定的站，只有單裡有那類品項才會經過。 */
+export function routeForItems(config: ProjectConfig, route: number[], items?: OrderItem[]) {
+  if (!items) return route;
+  return route.filter((j) => {
+    const id = config.stations[j].id;
+    if (!menuStation(config, id)) return true;
+    return items.some((it) => (config.menu!.find((m) => m.id === it.catId)?.stationSec[id] || 0) > 0);
+  });
 }
 
 export function orderId(index: number) {
@@ -330,7 +384,7 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
       s.busy = true;
       itemBusy.add(pick.item.id);
       const start = walk(pick.id, P.spots.get(pick.item.id)!, t, "goto", order);
-      const work = workSeconds(config, o, j);
+      const work = workSeconds(config, o, j, order.items);
       const step = order.steps[j];
       step.start = start;
       step.end = start + work;
@@ -381,8 +435,9 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
       const a = arrivals[nextArrival];
       const channel = a.channel;
       // 前一天預訂：已在網路接單付款，跳過外帶路線的第一站（接單）
-      const route = a.source === "pre" ? routes.takeout.slice(1) : routes[channel];
-      const order: OrderRecord = { id: orderId(index), index, channel, source: a.source, eventId: a.eventId, arrival: t, route, steps: config.stations.map(newStep), tableId: null, finish: null };
+      const items = orderItems(config, index);
+      const route = routeForItems(config, a.source === "pre" ? routes.takeout.slice(1) : routes[channel], items);
+      const order: OrderRecord = { id: orderId(index), index, channel, source: a.source, eventId: a.eventId, arrival: t, items, route, steps: config.stations.map(newStep), tableId: null, finish: null };
       orders.push(order);
       nextArrival++;
       scheduleArrival();

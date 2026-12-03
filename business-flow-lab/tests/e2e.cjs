@@ -30,7 +30,7 @@ const plan = (p) => p.locator("svg[aria-label^='工作區平面圖']");
     // 1 工作區
     await plan(p).waitFor();
     const items = plan(p).locator("g[role=button][aria-label$='公分']");
-    check(`${name} 1 工作區：示範店 12 件機具與桌位`, (await items.count()) === 12);
+    check(`${name} 1 工作區：示範店 13 件機具與桌位`, (await items.count()) === 13);
     await noHScroll(p, `${name} 1 工作區`);
     await p.screenshot({ path: `${OUT}/${name}-1-layout.png`, fullPage: name === "mobile" });
     const box = await items.nth(1).boundingBox();
@@ -44,7 +44,7 @@ const plan = (p) => p.locator("svg[aria-label^='工作區平面圖']");
 
     // 2 人員
     await p.locator("svg[aria-label='人員站位平面圖']").waitFor();
-    check(`${name} 2 人員：6 人、成年人預設`, (await p.locator("svg[aria-label='人員站位平面圖'] ellipse").count()) === 6 && (await p.getByText("一般成年人", { exact: true }).isVisible()));
+    check(`${name} 2 人員：7 人、成年人預設`, (await p.locator("svg[aria-label='人員站位平面圖'] ellipse").count()) === 7 && (await p.getByText("一般成年人", { exact: true }).isVisible()));
     await noHScroll(p, `${name} 2 人員`);
     await p.screenshot({ path: `${OUT}/${name}-2-staff.png`, fullPage: name === "mobile" });
     await p.getByRole("button", { name: "下一步：參數設定" }).click();

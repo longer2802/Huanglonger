@@ -2,9 +2,9 @@
  * 步驟 1｜工作區規劃：場地大小、流程工作站、機具與桌位擺放、標示走道。
  * 屬於某站的機具台數＝那一站同時能處理的訂單數；桌位是內用送餐的目的地。
  */
-import { ArrowDown, ArrowUp, ChevronRight, Copy, Download, LayoutGrid, DoorOpen, FlipHorizontal2, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Minus, Copy, Download, LayoutGrid, DoorOpen, FlipHorizontal2, Lock, LockOpen, MousePointer2, Plus, RotateCw, Ruler, Save, SquareDashed, Trash2, Undo2, Upload, Wand2, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
+import { EQUIPMENT_LIBRARY, FIXTURE_LIBRARY, checkLayout, fixtureKind, defaultHeight, findSpec, footprint, itemId, rectOf, rotateItemInPlace, rotateLayoutCW, stationEquipment, stationItems, suggestLayout, isSeat, isTable, type Aisle, type FloorLayout, type LayoutItem } from "../engine/layout";
 import { STATION_ICONS, newStation } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 import { downloadText } from "../lib/store";
@@ -837,7 +837,7 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
             </button>
           }
         >
-          <p className="mb-2 text-xs text-slate-500">訂單依序經過這些站。每站的機具台數＝同時能做幾張單。</p>
+          <p className="mb-2 text-xs text-slate-500">訂單依序經過這些站。每站的「操作機具」就是人員要走去作業的機台，台數＝同時能做幾張單；冰箱、水槽等沒指定的機具只是擺設。</p>
           <ul className="space-y-2">
             {c.stations.map((s, j) => {
               const n = stationItems(layout, s.id).length;
@@ -869,6 +869,18 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                     >
                       <Plus className="h-3 w-3" /> 新增
                     </button>
+                    <button
+                      className="btn-ghost px-2 py-1 text-xs"
+                      title={`從場地移除「${s.name}」最後一台機具`}
+                      disabled={!n}
+                      onClick={() => {
+                        const its = stationItems(layout, s.id);
+                        const last = its[its.length - 1];
+                        if (last) deleteTarget({ kind: "item", id: last.id });
+                      }}
+                    >
+                      <Minus className="h-3 w-3" /> 減少
+                    </button>
                     <span className="flex-1" />
                     <button className="btn-ghost px-1.5 py-1 text-xs" title="和上一站交換順序" onClick={() => moveStation(j, -1)} disabled={j === 0}>
                       <ArrowUp className="h-3.5 w-3.5" /> 上移
@@ -879,6 +891,46 @@ export default function LayoutPage({ config: c, onChange, onNext, onSave, savedA
                     <button className="btn-danger px-2 py-1" aria-label={`刪除第 ${j + 1} 站`} title="刪除這一站" onClick={() => removeStation(j)} disabled={c.stations.length <= 1}>
                       <Trash2 className="h-4 w-4" />
                     </button>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1 text-xs">
+                    <span className="text-slate-500">操作機具：</span>
+                    {stationItems(layout, s.id).map((it) => (
+                      <span key={it.id} className={`inline-flex items-center overflow-hidden rounded-full border ${sel?.kind === "item" && sel.id === it.id ? "border-forest-600 bg-forest-50" : "border-slate-300 bg-white"}`}>
+                        <button className="py-0.5 pl-2 pr-1 font-semibold text-slate-700" title="在平面圖選取這台機具" onClick={() => setSel({ kind: "item", id: it.id })}>
+                          {it.name}
+                        </button>
+                        <button className="px-1.5 py-0.5 text-slate-400 hover:text-red-600" aria-label={`刪除機具 ${it.name}`} title="刪除這台機具" onClick={() => deleteTarget({ kind: "item", id: it.id })}>
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                    {(() => {
+                      const others = layout.items.filter((it) => it.stationId !== s.id && !isTable(it) && !isSeat(it));
+                      return others.length ? (
+                        <select
+                          className="field h-7 w-auto max-w-[12rem] px-1.5 py-0 text-xs"
+                          aria-label={`指定現有機具給第 ${j + 1} 站`}
+                          value=""
+                          onChange={(e) => {
+                            const it = layout.items.find((x) => x.id === e.target.value);
+                            if (!it) return;
+                            updateItem(it.id, { stationId: s.id });
+                            setNotice({ text: `「${it.name}」改由「${s.name}」使用`, tone: "ok" });
+                          }}
+                        >
+                          <option value="">＋ 指定現有機具…</option>
+                          {others.map((it) => {
+                            const from = c.stations.find((x) => x.id === it.stationId);
+                            return (
+                              <option key={it.id} value={it.id}>
+                                {it.name}
+                                {from ? `（目前：${from.name}）` : "（未指定）"}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      ) : null;
+                    })()}
                   </div>
                 </li>
               );

@@ -190,23 +190,23 @@ export default function App() {
   return (
     <div className="min-h-screen bg-cream-100 pb-16 text-slate-800">
       <header className="border-b border-cream-200 bg-white/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-semibold tracking-wider text-forest-600">AI 數位森林｜Business Flow Lab</div>
-            <h1 className="truncate text-lg font-extrabold text-forest-900 sm:text-xl">餐飲營運流程模擬器</h1>
-            <p className="text-xs text-slate-500">在開店之前，先讓流程跑一次。</p>
+        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-4 sm:py-3">
+          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+            <div className="truncate whitespace-nowrap text-[11px] font-semibold tracking-wider text-forest-600">AI 數位森林｜Business Flow Lab</div>
+            <h1 className="whitespace-nowrap text-lg font-extrabold leading-tight text-forest-900 sm:text-xl">餐飲營運流程模擬器</h1>
+            <p className="truncate text-xs text-slate-500">在開店之前，先讓流程跑一次。</p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button className="btn-primary px-3" onClick={saveAll} title="把工作區、人員、參數與模擬結果整包存在這台裝置">
+          <div className="flex w-full items-center gap-1.5 sm:w-auto" role="toolbar" aria-label="專案操作">
+            <button className="btn-primary flex-1 px-3 sm:flex-none" onClick={saveAll} title="把工作區、人員、參數與模擬結果整包存在這台裝置">
               <Save className="h-4 w-4" /> 儲存
             </button>
-            <button className="btn-ghost px-3" onClick={exportPdf} disabled={!result || exporting} title={result ? "匯出全天營運分析報告（PDF）" : "先完成一次模擬才能匯出報告"}>
+            <button className="btn-ghost flex-1 whitespace-nowrap px-3 sm:flex-none" onClick={exportPdf} disabled={!result || exporting} title={result ? "匯出全天營運分析報告（PDF）" : "先完成一次模擬才能匯出報告"}>
               {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} {exporting ? "產生中…" : "匯出報告"}
             </button>
-            <button className="btn-ghost px-2.5" onClick={exportProject} title="下載完整專案檔（換裝置時用）" aria-label="下載專案檔">
+            <button className="btn-ghost shrink-0 px-2.5" onClick={exportProject} title="下載完整專案檔（換裝置時用）" aria-label="下載專案檔">
               <FolderDown className="h-4 w-4" />
             </button>
-            <button className="btn-ghost px-2.5" onClick={() => projectFileRef.current?.click()} title="匯入專案檔" aria-label="匯入專案檔">
+            <button className="btn-ghost shrink-0 px-2.5" onClick={() => projectFileRef.current?.click()} title="匯入專案檔" aria-label="匯入專案檔">
               <FolderUp className="h-4 w-4" />
             </button>
             <input
@@ -222,7 +222,7 @@ export default function App() {
               }}
             />
           </div>
-          {project.savedAt ? <p className="w-full text-[11px] text-slate-400">上次儲存：{new Date(project.savedAt).toLocaleString("zh-TW", { hour12: false })}・下次打開會接著用這份設定</p> : null}
+          {project.savedAt ? <p className="w-full truncate text-[11px] text-slate-400">上次儲存：{new Date(project.savedAt).toLocaleString("zh-TW", { hour12: false })}・下次打開會接著用這份設定</p> : null}
         </div>
         <nav className="mx-auto flex max-w-6xl gap-1 overflow-x-auto px-4" aria-label="步驟">
           {STEPS.map(({ id, label, icon: Icon }) => {

@@ -2,10 +2,12 @@
  * 步驟 3｜參數設定。基本：營業時間、各站作業時間、各時段單量。
  * 進階：內用／外帶／外送比例與經過的站、時間變動、進單方式、結束方式。
  */
-import { AlertTriangle, ChevronLeft, Clock, Dices, Play, Plus, SlidersHorizontal, Trash2, Workflow, Zap } from "lucide-react";
+import { AlertTriangle, ArrowRight, ChevronLeft, Clock, Dices, Play, Plus, SlidersHorizontal, Trash2, UtensilsCrossed, Workflow, Zap } from "lucide-react";
 import { useState } from "react";
+import { defaultMenu, uid } from "../engine/presets";
+import { EXTRA_QTY_FACTOR, menuStation, routeFor, routeForItems } from "../engine/simulate";
 import { validateConfig } from "../engine/validate";
-import { CHANNELS, CHANNEL_LABELS, type DemandSlot, type ProjectConfig, type SpecialEvent, type Station } from "../engine/types";
+import { CHANNELS, CHANNEL_LABELS, type DemandSlot, type MenuCategory, type ProjectConfig, type SpecialEvent, type Station } from "../engine/types";
 import { clockToSec } from "../lib/time";
 import { NumField, Section, Segmented, TextField, stationColor } from "./ui";
 
@@ -43,6 +45,9 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
     setStation(j, { stdSec, minSec: Math.min(s.minSec, stdSec), maxSec: Math.max(s.maxSec, stdSec) });
   };
   const setSlot = (i: number, patch: Partial<DemandSlot>) => set({ demand: c.demand.map((d, k) => (k === i ? { ...d, ...patch } : d)) });
+  const menu = c.menu ?? [];
+  const setMenu = (i: number, patch: Partial<MenuCategory>) => set({ menu: menu.map((m, k) => (k === i ? { ...m, ...patch } : m)) });
+  const routeText = (route: number[]) => route.map((j) => c.stations[j].name);
   const v = validateConfig(c);
   const preTotal = c.demand.reduce((n, d) => n + (d.preorders || 0), 0);
   const events = c.events ?? [];
@@ -87,6 +92,7 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
                   </span>
                   <div className="min-w-0 flex-1">
                     <NumField label={s.name} value={s.stdSec} min={1} suffix="秒" onChange={(x) => setStd(j, x)} />
+                    {menuStation(c, s.id) ? <p className="mt-0.5 text-[11px] text-forest-700">已依品項計時（進階設定 › 品項大類）</p> : null}
                   </div>
                 </div>
               ))}
@@ -159,6 +165,105 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
                 </tbody>
               </table>
             </div>
+          </Section>
+
+          <Section
+            title="品項大類（每張單隨機包含）"
+            icon={<UtensilsCrossed className="h-5 w-5" />}
+            right={
+              <label className="flex items-center gap-1.5 text-sm font-semibold text-forest-800">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 accent-forest-600"
+                  aria-label="啟用品項大類"
+                  checked={!!c.menuEnabled}
+                  onChange={(e) => set({ menuEnabled: e.target.checked, menu: e.target.checked && !menu.length ? defaultMenu(c.stations) : c.menu })}
+                />
+                啟用
+              </label>
+            }
+          >
+            {c.menuEnabled ? (
+              <>
+                <p className="mb-2 text-xs text-slate-500">
+                  每張單依「出現機率」隨機包含幾類品項（至少一類，份數 1～最多份數）。每類品項填它在哪幾站要做、一份幾秒；<b>空白＝不經過那站</b>。單裡有飲料才會走去飲料站，最後一起到出餐站。同一類多份時，每多一份加 {EXTRA_QTY_FACTOR * 100}% 時間。沒有品項要做的站（接單、包裝、出餐）照各站標準時間。
+                </p>
+                <div className="space-y-2">
+                  {menu.map((m, i) => {
+                    const items = [{ catId: m.id, qty: 1 }];
+                    const dine = routeText(routeForItems(c, routeFor(c, "dineIn"), items));
+                    const take = routeText(routeForItems(c, routeFor(c, "takeout"), items));
+                    const same = dine.join() === take.join();
+                    return (
+                      <div key={m.id} className="rounded-xl border border-cream-200 bg-cream-50 p-2.5">
+                        <div className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_120px_110px_auto]">
+                          <TextField label="品項大類" value={m.name} onChange={(name) => setMenu(i, { name })} />
+                          <div className="col-span-2 grid grid-cols-2 gap-2 sm:col-span-2">
+                            <NumField label="出現機率" value={m.chancePct} min={0} suffix="%" onChange={(chancePct) => setMenu(i, { chancePct })} />
+                            <NumField label="最多份數" value={m.maxQty} min={1} suffix="份" onChange={(maxQty) => setMenu(i, { maxQty })} />
+                          </div>
+                          <div className="col-start-2 row-start-1 flex items-end sm:col-start-auto sm:row-start-auto">
+                            <button className="btn-danger h-10 px-2" aria-label={`刪除品項 ${m.name}`} onClick={() => set({ menu: menu.filter((_, k) => k !== i) })}>
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
+                          {c.stations.map((s, j) => (
+                            <label key={s.id} className="block">
+                              <span className="label truncate">
+                                <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ background: stationColor(j) }} />
+                                {j + 1}. {s.name}
+                              </span>
+                              <span className="relative block">
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  min={0}
+                                  className="field num pr-7"
+                                  placeholder="不經過"
+                                  aria-label={`${m.name}在${s.name}的製作秒數`}
+                                  value={m.stationSec[s.id] || ""}
+                                  onChange={(e) => {
+                                    const n = e.target.value === "" ? 0 : Number(e.target.value);
+                                    const next = { ...m.stationSec };
+                                    if (n > 0) next[s.id] = n;
+                                    else delete next[s.id];
+                                    setMenu(i, { stationSec: next });
+                                  }}
+                                />
+                                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-400">秒</span>
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                        {(same ? [["流程", dine]] : [["內用流程", dine], ["外帶外送流程", take]]).map(([label, names]) => (
+                          <div key={label as string} className="mt-2 flex flex-wrap items-center gap-1 text-xs text-slate-600">
+                            <span className="font-semibold text-forest-800">{label as string}：</span>
+                            {(names as string[]).map((n, k) => (
+                              <span key={k} className="flex items-center gap-1">
+                                {k ? <ArrowRight className="h-3 w-3 text-slate-400" /> : null}
+                                <span className="chip bg-white text-slate-700">{n}</span>
+                              </span>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button className="btn-ghost" onClick={() => set({ menu: [...menu, { id: uid("m"), name: `品項${menu.length + 1}`, chancePct: 30, maxQty: 1, stationSec: {} }] })}>
+                    <Plus className="h-4 w-4" /> 新增品項
+                  </button>
+                  <button className="btn-ghost" onClick={() => set({ menu: defaultMenu(c.stations) })}>
+                    依工作站產生範本（主餐／飲料／點心）
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-slate-500">目前每張單都經過所有工作站、用各站標準時間。啟用後可以設定主餐、飲料、點心等大類：每張單隨機包含哪些品項，決定要跑哪幾站、做多久，模擬更真實。</p>
+            )}
           </Section>
 
           <Section title="作業時間變動與警戒" icon={<Workflow className="h-5 w-5" />}>

@@ -121,7 +121,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     const nameBox = await p.getByLabel("第 1 站名稱").boundingBox();
     const iconBox = await p.getByLabel("第 1 站圖示").boundingBox();
     check(`${name}：工作站名稱和圖示在同一列`, Math.abs(nameBox.y - iconBox.y) < 4, `y ${Math.round(nameBox.y)} / ${Math.round(iconBox.y)}`);
-    check(`${name}：按鈕寫「新增」「上移」「下移」`, (await p.getByRole("button", { name: "新增", exact: true }).count()) === 6 && (await p.getByRole("button", { name: "上移" }).count()) === 5 && (await p.getByRole("button", { name: "下移" }).count()) === 5);
+    check(`${name}：按鈕寫「新增」「上移」「下移」`, (await p.getByRole("button", { name: "新增", exact: true }).count()) === 7 && (await p.getByRole("button", { name: "上移" }).count()) === 6 && (await p.getByRole("button", { name: "下移" }).count()) === 6);
     await p.getByRole("button", { name: "下移" }).first().click();
     check(`${name}：下移後第 1、2 站交換`, (await p.getByLabel("第 1 站名稱").inputValue()) === "分單備料");
     await undoBtn.click();
@@ -293,7 +293,7 @@ const toScreen = (p, x, y) => p.locator("svg[aria-label^='工作區平面圖']")
     await p.getByLabel("選擇平面圖檔").setInputFiles(file);
     await p.getByText(/要匯入「/).waitFor();
     await p.getByRole("button", { name: /^匯入平面圖/ }).last().click();
-    check(`${name}：匯入後機具、走道都回來`, (await items.count()) === 14 && (await plan.locator("g[aria-label^='走道']").count()) === 2, `${await items.count()} 件`);
+    check(`${name}：匯入後機具、走道都回來`, (await items.count()) === 15 && (await plan.locator("g[aria-label^='走道']").count()) === 2, `${await items.count()} 件`);
     // 匯入不是本 App 的檔案
     fs.writeFileSync(path.join(OUT, "bad.svg"), "<svg xmlns='http://www.w3.org/2000/svg'></svg>");
     await p.getByLabel("選擇平面圖檔").setInputFiles(path.join(OUT, "bad.svg"));

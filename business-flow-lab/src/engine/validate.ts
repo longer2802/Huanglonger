@@ -64,6 +64,20 @@ export function validateConfig(c: ProjectConfig): ValidationResult {
   for (const ch of CHANNELS) if (c.channelMix[ch] > 0 && !routeFor(c, ch).length) paramErr.push(`${CHANNEL_LABELS[ch]}訂單沒有經過任何工作站，請在進階設定勾選。`);
   if (c.channelMix.dineIn > 0 && !L.items.some(isTable)) warnings.push("工作區沒有桌位：內用訂單會在出餐檯交給客人，不會模擬送餐到桌。");
 
+  if (c.menuEnabled) {
+    const menu = c.menu ?? [];
+    if (!menu.length) paramErr.push("已啟用品項大類，但還沒有任何品項。");
+    menu.forEach((m, i) => {
+      const n = `品項「${m.name || i + 1}」`;
+      if (!m.name.trim()) paramErr.push(`第 ${i + 1} 個品項沒有名稱。`);
+      if (!(m.chancePct >= 0 && m.chancePct <= 100)) paramErr.push(`${n}的出現機率請設 0～100%。`);
+      if (!(isInt(m.maxQty) && m.maxQty >= 1 && m.maxQty <= 9)) paramErr.push(`${n}的最多份數請設 1～9。`);
+      if (Object.values(m.stationSec).some((x) => !(x >= 0))) paramErr.push(`${n}的製作秒數不可為負數。`);
+      if (!c.stations.some((s) => (m.stationSec[s.id] || 0) > 0)) warnings.push(`${n}沒有在任何工作站製作，只會經過共同的站（接單、出餐…）。`);
+    });
+    if (menu.length && menu.every((m) => !(m.chancePct > 0))) paramErr.push("品項出現機率全部是 0，請至少一項大於 0。");
+  }
+
   let total = 0;
   c.demand.forEach((d, i) => {
     const s = clockToSec(d.start);

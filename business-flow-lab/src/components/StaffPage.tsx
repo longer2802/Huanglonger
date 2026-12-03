@@ -111,7 +111,8 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
           <h3 className="mb-2 mt-4 text-sm font-bold text-forest-800">各站人力與機具</h3>
           <ul className="space-y-1 text-sm">
             {c.stations.map((s, j) => {
-              const items = stationItems(c.layout, s.id).length;
+              const its = stationItems(c.layout, s.id);
+              const items = its.length;
               const people = c.staff.filter((p) => p.homeStationId === s.id).length;
               const support = c.staff.filter((p) => p.homeStationId !== s.id && p.supportStationIds.includes(s.id)).length;
               const note = people + support === 0 ? "沒有人可以做" : people < items && !support ? `有 ${items - people} 台機具沒人用` : people > items ? `人比機具多 ${people - items} 位，會有人等機具` : "";
@@ -125,6 +126,7 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
                     {people} 人{support ? `＋${support} 支援` : ""}・{items} 台
                   </span>
                   {note ? <span className={`text-xs ${people + support === 0 ? "text-red-600" : "text-amber-700"}`}>{note}</span> : null}
+                  {items ? <span className="w-full pl-7 text-xs text-slate-500">機台：{its.map((it) => it.name).join("、")}</span> : null}
                 </li>
               );
             })}

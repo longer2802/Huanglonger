@@ -108,6 +108,12 @@ export default function ReportDocument({ result, report, capacity, findings, ser
               {CHANNELS.map((ch) => `${CHANNEL_LABELS[ch]} ${c.channelMix[ch]}%`).join("・")}・{c.arrivalMode === "random" ? "隨機進單" : "平均進單"}
               {preTotal ? `・前一天預訂 ${preTotal} 單（提前 ${c.preorderLeadMin ?? 20} 分鐘做）` : ""}
             </div>
+            {c.menuEnabled && c.menu?.length ? (
+              <div className="mt-1 text-slate-600">
+                品項大類：
+                {c.menu.map((m) => `${m.name} ${m.chancePct}%（最多 ${m.maxQty} 份；${c.stations.filter((s) => (m.stationSec[s.id] || 0) > 0).map((s) => `${s.name} ${m.stationSec[s.id]} 秒`).join("、") || "不經過製作站"}）`).join("、")}
+              </div>
+            ) : null}
             {events.length ? (
               <div className="mt-1 text-slate-600">
                 特殊狀況：
