@@ -1,7 +1,7 @@
 /**
  * 步驟 5｜營運分析：流程順暢度、最大接單量、瓶頸、碰撞熱點，以及方案比較。
  */
-import { AlertTriangle, CheckCircle2, Copy, Gauge, Info, Lightbulb, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Copy, Gauge, Info, Lightbulb, UtensilsCrossed, XCircle } from "lucide-react";
 import type { CapacityResult } from "../engine/capacity";
 import { peakHourlyDemand } from "../engine/capacity";
 import type { Finding } from "../engine/diagnose";
@@ -138,6 +138,87 @@ export default function ReportPage({ result, report: r, capacity, findings, seri
           </table>
         </div>
       </Section>
+
+      {r.items.length ? (
+        <Section title="品項出單分析" icon={<UtensilsCrossed className="h-5 w-5" />}>
+          {(() => {
+            const worst = r.items.filter((it) => it.orders > 0).reduce<(typeof r.items)[number] | null>((a, b) => (!a || b.lateRate > a.lateRate || (b.lateRate === a.lateRate && b.avgCycle > a.avgCycle) ? b : a), null);
+            return (
+              <>
+                <p className="mb-2 text-xs text-slate-500">
+                  每張單隨機包含的品項大類：含這類品項的單出得多快、超時比例，以及最常卡在哪一站。
+                  {worst && worst.lateRate > 0 ? (
+                    <>
+                      目前最容易卡的是<b className="text-red-700">「{worst.name}」</b>
+                      {worst.slowStation ? (
+                        <>
+                          ，主要卡在<b className="text-red-700">「{worst.slowStation.name}」</b>
+                        </>
+                      ) : null}
+                      。
+                    </>
+                  ) : null}
+                </p>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[560px] whitespace-nowrap text-xs" aria-label="品項出單分析">
+                    <thead className="text-left text-slate-500">
+                      <tr>
+                        <th className="py-1">品項</th>
+                        <th className="pl-2 text-right">單數（佔比）</th>
+                        <th className="text-right">份數</th>
+                        <th className="text-right">平均出餐</th>
+                        <th className="text-right">90% 在…內</th>
+                        <th className="pl-3">超時比例</th>
+                        <th>最卡的站（平均等）</th>
+                        <th className="text-right">湊批</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {r.items.map((it) => {
+                        const bad = it === worst && it.lateRate > 0;
+                        const late = Math.round(it.lateRate * 100);
+                        const tone = it.lateRate >= 0.5 ? "bg-red-500" : it.lateRate >= 0.2 ? "bg-amber-500" : "bg-forest-500";
+                        return (
+                          <tr key={it.id} className={`border-t border-cream-200 ${bad ? "bg-red-50" : ""}`}>
+                            <td className="py-1.5 font-semibold">{it.name}</td>
+                            <td className="num text-right">
+                              {it.orders}（{Math.round(it.share * 100)}%）
+                            </td>
+                            <td className="num text-right">{it.portions}</td>
+                            <td className={`num text-right ${it.avgCycle > c.targetSec ? "font-bold text-red-600" : ""}`}>{Number.isFinite(it.avgCycle) ? duration(it.avgCycle) : "—"}</td>
+                            <td className="num text-right">{Number.isFinite(it.p90) ? duration(it.p90) : "—"}</td>
+                            <td className="pl-3">
+                              <span className="flex items-center gap-1.5">
+                                <span className="h-2 w-16 overflow-hidden rounded-full bg-cream-200">
+                                  <span className={`block h-full ${tone}`} style={{ width: `${late}%` }} />
+                                </span>
+                                <span className="num">{late}%</span>
+                              </span>
+                            </td>
+                            <td>
+                              {it.slowStation ? (
+                                <span className="flex items-center gap-1">
+                                  <span className="inline-block h-2 w-2 rounded-full" style={{ background: stationColor(it.slowStation.index) }} />
+                                  {it.slowStation.name}
+                                  <span className="num text-slate-500">（{duration(it.slowStation.avgWait)}）</span>
+                                </span>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                            <td className="num text-right">{it.batchSize > 1 ? `每批 ${it.batchSize}・${Math.round(it.batchedRate * 100)}%` : "—"}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 text-xs text-slate-500">一張單可能同時有好幾類品項，所以各類單數加起來會超過總單數。超時＝超過目標出餐時間 {duration(c.targetSec)}。</p>
+              </>
+            );
+          })()}
+        </Section>
+      ) : null}
 
       <Section title="診斷與改善建議" icon={<Lightbulb className="h-5 w-5" />}>
         <p className="mb-3 text-xs text-slate-500">依模擬數據套用固定規則（不使用 AI），每一條都附數據。改好後按「複製目前方案並調整」再跑一次比較。</p>

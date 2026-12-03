@@ -96,6 +96,37 @@ export function diagnose(result: SimResult, report: Report, capacity: CapacityRe
     });
   }
 
+  // 品項大類：哪一類品項的單最容易卡
+  const overallLate = 1 - report.onTargetRate;
+  const slowItems = report.items
+    .filter((it) => it.orders > 0 && (it.lateRate >= 0.2 || it.p90 > c.targetSec) && it.lateRate >= overallLate + 0.05)
+    .sort((a, b) => b.lateRate - a.lateRate || b.avgCycle - a.avgCycle)
+    .slice(0, 2);
+  for (const it of slowItems) {
+    const st = it.slowStation;
+    const making = st ? it.makeStations.includes(st.index) : false;
+    const suggestions: string[] = [];
+    if (st && making) {
+      suggestions.push(`在「${st.name}」多放一台機具並配人，或把其他人的附屬工作站設成「${st.name}」來支援`);
+      if (it.batchSize <= 1) suggestions.push(`如果${it.name}可以一次做好幾份（例如煎台一次煎 2～4 份），把「單批份數」調高`);
+      else suggestions.push(`目前每批 ${it.batchSize} 份、有 ${Math.round(it.batchedRate * 100)}% 的單有湊批；機具夠大的話可以再調高單批份數`);
+      suggestions.push(`縮短${it.name}的製作秒數：尖峰前先備好半成品或醬料`);
+    } else if (st) {
+      suggestions.push(`卡在「${st.name}」（不是${it.name}的製作站）：先增加那一站的人力或機具`);
+      suggestions.push("或讓前一站／後一站的人員把它設為附屬工作站來分擔");
+    }
+    out.push({
+      level: it.lateRate >= 0.5 ? "critical" : "warning",
+      title: `「${it.name}」的單最容易卡${st ? `，主要卡在「${st.name}」` : ""}`,
+      evidence: [
+        `含${it.name}的單 ${it.orders} 張（佔 ${Math.round(it.share * 100)}%，共 ${it.portions} 份），平均 ${duration(it.avgCycle)} 出餐、90% 在 ${duration(it.p90)} 內`,
+        `超過目標時間的比例 ${Math.round(it.lateRate * 100)}%（全部單是 ${Math.round(overallLate * 100)}%）`,
+        ...(st ? [`在「${st.name}」平均排隊 ${duration(st.avgWait)}；${it.name}在製作站平均做 ${duration(it.avgMake)}`] : []),
+      ],
+      suggestions,
+    });
+  }
+
   if (report.p90 > c.targetSec) {
     out.push({
       level: "warning",

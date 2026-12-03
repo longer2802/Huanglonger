@@ -3,7 +3,7 @@
  */
 import { positionAt } from "./collisions";
 import { rectOf, stationItems } from "./layout";
-import { EXTRA_QTY_FACTOR, batchSizeOf, eligibleStaff, menuStation } from "./simulate";
+import { EXTRA_QTY_FACTOR, batchSizeOf, eligibleStaff, menuOn, menuStation } from "./simulate";
 import { CHANNELS, type Channel, type Collision, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork } from "./types";
 
 export function percentile(sorted: number[], p: number) {
@@ -321,6 +321,80 @@ export interface Smoothness {
   parts: { label: string; weight: number; value: number; note: string }[];
 }
 
+/** 各品項大類的出單表現：含這類品項的單出得多快、卡在哪一站。 */
+export interface ItemStat {
+  id: string;
+  name: string;
+  /** 含這類品項的單數與份數 */
+  orders: number;
+  portions: number;
+  /** 佔全部單的比例 */
+  share: number;
+  avgCycle: number;
+  p90: number;
+  /** 超過目標時間（或沒做完）的比例 */
+  lateRate: number;
+  /** 平均在各站排隊等多久（整張單） */
+  avgWait: number;
+  /** 這類品項在製作站平均做多久 */
+  avgMake: number;
+  /** 含這類品項的單最卡的一站（平均等最久） */
+  slowStation: { index: number; name: string; avgWait: number } | null;
+  /** 這類品項要做的工作站 */
+  makeStations: number[];
+  /** 和別張單湊批一起做的比例（單批份數大於 1 時） */
+  batchedRate: number;
+  batchSize: number;
+}
+
+const pct = (xs: number[], q: number) => (xs.length ? xs[Math.min(xs.length - 1, Math.max(0, Math.ceil(xs.length * q) - 1))] : NaN);
+
+export function itemStats(result: SimResult): ItemStat[] {
+  const c = result.config;
+  if (!menuOn(c)) return [];
+  const total = result.orders.length || 1;
+  return c.menu!.map((m) => {
+    const os = result.orders.filter((o) => o.items?.some((it) => it.catId === m.id));
+    const portions = os.reduce((n, o) => n + o.items!.filter((it) => it.catId === m.id).reduce((q, it) => q + it.qty, 0), 0);
+    const done = os.filter((o) => o.finish !== null);
+    const cycles = done.map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
+    const late = os.filter((o) => o.finish === null || o.finish - o.arrival > c.targetSec).length;
+    const waits = done.map((o) => o.route.reduce((n, j) => n + (o.steps[j].start - o.steps[j].arrive), 0));
+    const makeStations = c.stations.map((st, j) => ((m.stationSec[st.id] || 0) > 0 ? j : -1)).filter((j) => j >= 0);
+    let avgMake = 0;
+    for (const j of makeStations) {
+      const ws = done.filter((o) => o.route.includes(j)).map((o) => o.steps[j].end - o.steps[j].start);
+      if (ws.length) avgMake += ws.reduce((a, b) => a + b, 0) / ws.length;
+    }
+    let slow: ItemStat["slowStation"] = null;
+    c.stations.forEach((st, j) => {
+      const ws = done.filter((o) => o.route.includes(j)).map((o) => o.steps[j].start - o.steps[j].arrive);
+      if (!ws.length) return;
+      const a = ws.reduce((x, y) => x + y, 0) / ws.length;
+      if (!slow || a > slow.avgWait) slow = { index: j, name: st.name, avgWait: a };
+    });
+    const leads = new Set<string>();
+    for (const o of result.orders) for (const j of makeStations) if (o.steps[j].batchOf) leads.add(`${j}:${o.steps[j].batchOf}`);
+    const batched = os.filter((o) => makeStations.some((j) => o.route.includes(j) && (o.steps[j].batchOf || leads.has(`${j}:${o.id}`)))).length;
+    return {
+      id: m.id,
+      name: m.name,
+      orders: os.length,
+      portions,
+      share: os.length / total,
+      avgCycle: cycles.length ? cycles.reduce((a, b) => a + b, 0) / cycles.length : NaN,
+      p90: pct(cycles, 0.9),
+      lateRate: os.length ? late / os.length : 0,
+      avgWait: waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : NaN,
+      avgMake,
+      slowStation: slow,
+      makeStations,
+      batchedRate: os.length ? batched / os.length : 0,
+      batchSize: batchSizeOf(m),
+    };
+  });
+}
+
 export interface Report {
   totalOrders: number;
   completed: number;
@@ -339,6 +413,8 @@ export interface Report {
   stations: StationStat[];
   staff: StaffStat[];
   channels: ChannelStat[];
+  /** 各品項大類的出單表現（沒啟用品項時是空陣列） */
+  items: ItemStat[];
   collisions: number;
   nearMisses: number;
   walkM: number;
@@ -399,6 +475,7 @@ export function buildReport(result: SimResult, series = buildSeries(result)): Re
     stations,
     staff,
     channels: channelStats(result),
+    items: itemStats(result),
     collisions,
     nearMisses,
     walkM: staff.reduce((n, s) => n + s.walkM, 0),

@@ -101,6 +101,12 @@ const cfg = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("business-fl
     await p.getByRole("button", { name: /看營運分析/ }).click();
     await p.getByLabel("順暢度分數").waitFor();
     check(`${name}：模擬完成`, Number(await p.getByLabel("順暢度分數").textContent()) > 0);
+    const itemTable = p.getByRole("table", { name: "品項出單分析" });
+    await itemTable.scrollIntoViewIfNeeded();
+    const rows = await itemTable.locator("tbody tr").allInnerTexts();
+    check(`${name}：營運分析列出各品項出單`, rows.length === 4 && rows[0].startsWith("主餐") && /餐點製作|分單備料|接單結帳|飲料製作|包裝|出餐送餐/.test(rows.join()), rows.map((x) => x.replace(/\s+/g, " ")).join(" | ").slice(0, 160));
+    check(`${name}：指出最容易卡的品項`, await p.getByText(/目前最容易卡的是/).isVisible());
+    await p.locator("section", { has: itemTable }).screenshot({ path: `${OUT}/${name}-items-report.png` });
 
     // 關閉品項大類
     await p.getByRole("button", { name: /3\s*參數設定/ }).click();

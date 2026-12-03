@@ -389,4 +389,29 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(normalizeConfig(old).menu!.every((m) => m.batchSize === 1)).toBe(true);
     expect(validateConfig(old).errors).toEqual([]);
   });
+
+  it("品項出單分析：列出各品項的單數、出餐時間、最卡的站，並給建議", async () => {
+    const { diagnose } = await import("../src/engine/diagnose");
+    const c = demo();
+    const r = simulate(c);
+    const rep = buildReport(r);
+    expect(rep.items.map((x) => x.name)).toEqual(["主餐", "飲料", "點心"]);
+    for (const it of rep.items) {
+      const n = r.orders.filter((o) => o.items!.some((i) => i.catId === it.id)).length;
+      expect(it.orders).toBe(n);
+      expect(it.portions).toBeGreaterThanOrEqual(n);
+      expect(it.slowStation).not.toBeNull();
+      expect(it.lateRate).toBeGreaterThanOrEqual(0);
+      expect(it.lateRate).toBeLessThanOrEqual(1);
+    }
+    // 飲料單不經過餐點製作；主餐單最卡在餐點製作（示範店的瓶頸）
+    const main = rep.items.find((x) => x.name === "主餐")!;
+    expect(main.slowStation!.name).toBe("餐點製作");
+    expect(main.makeStations).toContain(c.stations.findIndex((s) => s.id === "s3"));
+    const f = diagnose(r, rep, null).find((x) => x.title.includes("「主餐」"));
+    expect(f).toBeDefined();
+    expect(f!.suggestions.join()).toContain("單批份數");
+    // 關閉品項時沒有品項分析
+    expect(buildReport(simulate({ ...c, menuEnabled: false })).items).toEqual([]);
+  });
 });
