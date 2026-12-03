@@ -2,10 +2,10 @@
  * 步驟 3｜參數設定。基本：營業時間、各站作業時間、各時段單量。
  * 進階：內用／外帶／外送比例與經過的站、時間變動、進單方式、結束方式。
  */
-import { AlertTriangle, ChevronLeft, Clock, Dices, Play, SlidersHorizontal, Trash2, Workflow } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Clock, Dices, Play, Plus, SlidersHorizontal, Trash2, Workflow, Zap } from "lucide-react";
 import { useState } from "react";
 import { validateConfig } from "../engine/validate";
-import { CHANNELS, CHANNEL_LABELS, type DemandSlot, type ProjectConfig, type Station } from "../engine/types";
+import { CHANNELS, CHANNEL_LABELS, type DemandSlot, type ProjectConfig, type SpecialEvent, type Station } from "../engine/types";
 import { clockToSec } from "../lib/time";
 import { NumField, Section, Segmented, TextField, stationColor } from "./ui";
 
@@ -28,7 +28,7 @@ function buildSlots(c: ProjectConfig, minutes: 30 | 60): DemandSlot[] {
   for (let s = open; s < close; s += minutes * 60) {
     const e = Math.min(close, s + minutes * 60);
     const prev = old.get(hhmm(s));
-    out.push({ start: hhmm(s), end: hhmm(e), orders: prev && prev.end === hhmm(e) ? prev.orders : 0 });
+    out.push({ start: hhmm(s), end: hhmm(e), orders: prev && prev.end === hhmm(e) ? prev.orders : 0, preorders: prev && prev.end === hhmm(e) ? prev.preorders : undefined });
   }
   return out;
 }
@@ -44,7 +44,18 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
   };
   const setSlot = (i: number, patch: Partial<DemandSlot>) => set({ demand: c.demand.map((d, k) => (k === i ? { ...d, ...patch } : d)) });
   const v = validateConfig(c);
-  const total = c.demand.reduce((n, d) => n + (d.orders || 0), 0) + (c.arrivalMode === "burst" ? c.burst.count || 0 : 0);
+  const preTotal = c.demand.reduce((n, d) => n + (d.preorders || 0), 0);
+  const events = c.events ?? [];
+  const eventTotal = events.reduce((n, ev) => n + (ev.count || 0), 0);
+  const total = c.demand.reduce((n, d) => n + (d.orders || 0), 0) + preTotal + eventTotal;
+  const setEvent = (i: number, patch: Partial<SpecialEvent>) => set({ events: events.map((ev, k) => (k === i ? { ...ev, ...patch } : ev)) });
+  const addEvent = (kind: SpecialEvent["kind"]) => {
+    const ids = new Set(events.map((e) => e.id));
+    let n = events.length + 1;
+    while (ids.has(`E${n}`)) n++;
+    const mid = c.demand.reduce<DemandSlot | null>((m, d) => (!m || (d.orders || 0) > (m.orders || 0) ? d : m), null)?.start ?? c.openTime;
+    set({ events: [...events, kind === "rush" ? { id: `E${n}`, kind, time: mid, count: 15, spreadMin: 5 } : { id: `E${n}`, kind, time: mid, count: 10, spreadMin: 2, channel: "delivery" }] });
+  };
   const mix = CHANNELS.reduce((n, ch) => n + (c.channelMix[ch] || 0), 0);
 
   return (
@@ -83,7 +94,7 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
             <p className="mt-2 text-xs text-slate-500">走路時間不用算進來，模擬會依工作區的實際距離自動計算。</p>
           </Section>
 
-          <Section title={`各時段單量（合計 ${total} 單）`} icon={<Clock className="h-5 w-5" />}>
+          <Section title={`各時段單量（合計 ${total} 單${preTotal ? `，含前一天預訂 ${preTotal}` : ""}${eventTotal ? `、特殊狀況 ${eventTotal}` : ""}）`} icon={<Clock className="h-5 w-5" />}>
             <div className="mb-3 flex flex-wrap items-end gap-2">
               <Segmented label="時段長度" value={c.slotMinutes} onChange={(slotMinutes) => set({ slotMinutes, demand: buildSlots(c, slotMinutes) })} options={[{ value: 60, label: "每 60 分鐘" }, { value: 30, label: "每 30 分鐘" }]} />
               <button className="btn-ghost" onClick={() => set({ demand: buildSlots(c, c.slotMinutes) })}>
@@ -101,7 +112,10 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                  <span className="text-[11px] text-slate-500">當天單量</span>
                   <input type="number" inputMode="numeric" min={0} className="field num" aria-label={`${d.start} 到 ${d.end} 的單量`} value={Number.isFinite(d.orders) ? d.orders : ""} onChange={(e) => setSlot(i, { orders: e.target.value === "" ? NaN : Number(e.target.value) })} />
+                  <span className="mt-1 block text-[11px] text-slate-500">前一天網路預訂</span>
+                  <input type="number" inputMode="numeric" min={0} className="field num" placeholder="0" aria-label={`${d.start} 到 ${d.end} 的前一天網路預訂單`} value={d.preorders ?? ""} onChange={(e) => setSlot(i, { preorders: e.target.value === "" ? undefined : Number(e.target.value) })} />
                 </div>
               ))}
             </div>
@@ -170,18 +184,65 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
             </div>
           </Section>
 
+          <Section
+            title={`特殊狀況模擬（${events.length} 個，共 ${eventTotal} 單）`}
+            icon={<Zap className="h-5 w-5" />}
+            right={
+              <div className="flex gap-1.5">
+                <button className="btn-ghost px-2 py-1 text-xs" onClick={() => addEvent("rush")}>
+                  <Plus className="h-3.5 w-3.5" /> 現場爆單
+                </button>
+                <button className="btn-ghost px-2 py-1 text-xs" onClick={() => addEvent("online")}>
+                  <Plus className="h-3.5 w-3.5" /> 網路訂單湧入
+                </button>
+              </div>
+            }
+          >
+            {events.length ? (
+              <div className="space-y-2">
+                {events.map((ev, i) => (
+                  <div key={ev.id} className={`grid grid-cols-2 items-end gap-2 rounded-xl p-2.5 sm:grid-cols-[150px_110px_1fr_1fr_120px_auto] ${ev.kind === "rush" ? "bg-amber-50" : "bg-sky-50"}`}>
+                    <label className="block">
+                      <span className="label">狀況</span>
+                      <select className="field" aria-label={`第 ${i + 1} 個特殊狀況類型`} value={ev.kind} onChange={(e) => setEvent(i, e.target.value === "online" ? { kind: "online", channel: ev.channel ?? "delivery" } : { kind: "rush", channel: undefined })}>
+                        <option value="rush">現場爆單</option>
+                        <option value="online">網路訂單湧入</option>
+                      </select>
+                    </label>
+                    <TextField label="開始時間" type="time" value={ev.time} onChange={(time) => setEvent(i, { time })} />
+                    <NumField label="湧入單量" value={ev.count} min={1} suffix="單" onChange={(count) => setEvent(i, { count })} />
+                    <NumField label="幾分鐘內進來" value={ev.spreadMin} min={0} suffix="分" onChange={(spreadMin) => setEvent(i, { spreadMin })} />
+                    {ev.kind === "online" ? (
+                      <label className="block">
+                        <span className="label">網路單類型</span>
+                        <select className="field" aria-label={`第 ${i + 1} 個特殊狀況通路`} value={ev.channel ?? "delivery"} onChange={(e) => setEvent(i, { channel: e.target.value as SpecialEvent["channel"] })}>
+                          <option value="delivery">外送平台</option>
+                          <option value="takeout">線上點餐自取</option>
+                        </select>
+                      </label>
+                    ) : (
+                      <span className="pb-2 text-xs text-amber-800">依內用／外帶比例</span>
+                    )}
+                    <button className="btn-danger h-10 px-2" aria-label={`刪除第 ${i + 1} 個特殊狀況`} onClick={() => set({ events: events.filter((_, k) => k !== i) })}>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">沒有特殊狀況。可以加上「現場爆單」（例如 12:00 團客湧入）或「網路訂單湧入」（例如外送平台促銷），看看流程撐不撐得住。</p>
+            )}
+            <p className="mt-2 text-xs text-slate-500">特殊狀況的單會「另外加」在各時段單量之上；分析頁會個別列出每個狀況的出單時間與消化時間。</p>
+          </Section>
+
           <Section title="模擬方式" icon={<SlidersHorizontal className="h-5 w-5" />}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Segmented label="進單方式" value={c.arrivalMode} onChange={(arrivalMode) => set({ arrivalMode })} options={[{ value: "random", label: "隨機進單" }, { value: "uniform", label: "平均進單" }, { value: "burst", label: "瞬間爆單" }]} />
+              <Segmented label="進單方式" value={c.arrivalMode} onChange={(arrivalMode) => set({ arrivalMode })} options={[{ value: "random", label: "隨機進單" }, { value: "uniform", label: "平均進單" }]} />
               <Segmented label="打烊時" value={c.endMode} onChange={(endMode) => set({ endMode })} options={[{ value: "finishRemaining", label: "做完剩下的單" }, { value: "stopAtClose", label: "打烊即停止" }]} />
             </div>
-            {c.arrivalMode === "burst" ? (
-              <div className="mt-3 grid max-w-md grid-cols-2 gap-2 rounded-xl bg-amber-50 p-3">
-                <TextField label="爆單時間" type="time" value={c.burst.time} onChange={(time) => set({ burst: { ...c.burst, time } })} />
-                <NumField label="同時湧入" value={c.burst.count} min={1} suffix="單" onChange={(count) => set({ burst: { ...c.burst, count } })} />
-                <p className="col-span-2 text-xs text-amber-800">各時段照常進單，另外在這個時間點一次湧入這些單。</p>
-              </div>
-            ) : null}
+            <div className="mt-3 max-w-xs">
+              <NumField label="前一天預訂單：取餐前幾分鐘開始做" value={c.preorderLeadMin ?? 20} min={0} suffix="分" onChange={(preorderLeadMin) => set({ preorderLeadMin })} />
+            </div>
             <div className="mt-3 flex max-w-xs items-end gap-1.5">
               <NumField label="亂數種子（同一個數字＝同一組訂單）" value={c.seed} onChange={(seed) => set({ seed })} />
               <button className="btn-ghost h-10 shrink-0 px-2.5" aria-label="換一個亂數種子" onClick={() => set({ seed: Math.floor(Math.random() * 1e8) })}>

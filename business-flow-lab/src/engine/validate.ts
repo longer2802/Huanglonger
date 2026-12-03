@@ -72,12 +72,23 @@ export function validateConfig(c: ProjectConfig): ValidationResult {
     else if (s < open || e > close) warnings.push(`第 ${i + 1} 個時段（${d.start}～${d.end}）超出營業時間，超出的訂單不會進來。`);
     if (!(isInt(d.orders) && d.orders >= 0)) paramErr.push(`第 ${i + 1} 個時段的單量必須是 0 以上的整數。`);
     else total += d.orders;
+    if (d.preorders !== undefined && !(isInt(d.preorders) && d.preorders >= 0)) paramErr.push(`第 ${i + 1} 個時段的預訂單必須是 0 以上的整數。`);
+    else total += d.preorders ?? 0;
   });
   if (c.arrivalMode === "burst") {
     const bt = clockToSec(c.burst.time);
     if (!Number.isFinite(bt) || bt < open || bt >= close) paramErr.push("爆單時間必須在營業時間內。");
     if (!(isInt(c.burst.count) && c.burst.count >= 1)) paramErr.push("爆單張數至少 1 張。");
   }
+  (c.events ?? []).forEach((ev, i) => {
+    const t = clockToSec(ev.time);
+    const n = `第 ${i + 1} 個特殊狀況`;
+    if (!Number.isFinite(t) || t < open || t >= close) paramErr.push(`${n}的時間必須在營業時間內。`);
+    if (!(isInt(ev.count) && ev.count >= 1)) paramErr.push(`${n}至少要 1 單。`);
+    if (!(ev.spreadMin >= 0 && ev.spreadMin <= 120)) paramErr.push(`${n}的持續時間請設 0～120 分鐘。`);
+    total += ev.count || 0;
+  });
+  if (c.preorderLeadMin !== undefined && !(c.preorderLeadMin >= 0 && c.preorderLeadMin <= 180)) paramErr.push("預訂單提前製作時間請設 0～180 分鐘。");
   if (total === 0 && c.arrivalMode !== "burst") warnings.push("目前沒有任何訂單，模擬不會有東西跑。");
 
   const errors = [...layoutErr, ...staffErr, ...paramErr];

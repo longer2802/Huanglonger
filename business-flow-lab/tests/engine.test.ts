@@ -21,6 +21,8 @@ function tiny(over: Partial<ProjectConfig> = {}): ProjectConfig {
     layout: { widthCm: 400, depthCm: 300, aisleCm: 90, items: [{ id: "a", type: "counter", name: "櫃檯", w: 120, d: 60, x: 140, y: 0, rot: 0, stationId: "s1" }] },
     channelMix: { dineIn: 0, takeout: 100, delivery: 0 },
     timeVariation: "fixed",
+    demand: c.demand.map(({ preorders: _p, ...d }) => d),
+    events: [],
     ...over,
   };
 }
@@ -31,7 +33,7 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(validateConfig(c).errors).toEqual([]);
     const r = simulate(c);
     expect(r.anomaly).toBeNull();
-    expect(r.orders.length).toBe(230);
+    expect(r.orders.length).toBe(230 + 14 + 12);
     expect(r.orders.every((o) => o.finish !== null)).toBe(true);
     expect(r.moves.length).toBeGreaterThan(0);
   });
@@ -200,5 +202,55 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     expect(doorSwing({ ...d, flip: true })!.leaves[0].hinge.x).toBe(190);
     // 往外開的門不算超出場地
     expect(checkLayout({ widthCm: 400, depthCm: 600, aisleCm: 90, items: [], fixtures: [{ ...d, rot: 180 }] }).issues).toEqual([]);
+  });
+
+  it("前一天預訂單：提前進場、跳過接單站、算在外帶", () => {
+    const c = tiny({
+      stations: [
+        { ...demo().stations[0], stdSec: 30, minSec: 30, maxSec: 30 },
+        { ...demo().stations[1], stdSec: 30, minSec: 30, maxSec: 30 },
+      ],
+      demand: [{ start: "08:00", end: "09:00", orders: 0, preorders: 6 }],
+      preorderLeadMin: 15,
+    });
+    const arr = generateArrivals(c);
+    expect(arr.length).toBe(6);
+    expect(arr.every((a) => a.source === "pre" && a.channel === "takeout")).toBe(true);
+    // 08:00 時段（開店後 3600 秒）提前 15 分鐘開始
+    expect(Math.min(...arr.map((a) => a.t))).toBeLessThan(3600);
+    const r = simulate({ ...c, layout: { ...c.layout, items: [...c.layout.items, { id: "b", type: "counter", name: "備料台", w: 120, d: 60, x: 140, y: 240, rot: 0, stationId: "s2" }] } });
+    expect(r.orders.every((o) => o.source === "pre" && !o.route.includes(0))).toBe(true);
+  });
+
+  it("特殊狀況：網路湧入是外送、在指定時間的幾分鐘內進來", () => {
+    const c = tiny({ demand: [{ start: "07:00", end: "08:00", orders: 0 }], events: [{ id: "E1", kind: "online", time: "07:30", count: 9, spreadMin: 3, channel: "delivery" }] });
+    const arr = generateArrivals(c);
+    expect(arr.length).toBe(9);
+    expect(arr.every((a) => a.source === "online" && a.channel === "delivery" && a.eventId === "E1")).toBe(true);
+    expect(arr.every((a) => a.t >= 1800 && a.t <= 1800 + 180)).toBe(true);
+    const rush = generateArrivals(tiny({ demand: [], events: [{ id: "R", kind: "rush", time: "07:10", count: 5, spreadMin: 0 }] }));
+    expect(rush.length).toBe(5);
+    expect(rush.every((a) => a.source === "rush" && a.t === 600)).toBe(true);
+  });
+
+  it("人員自訂站位：沒事時站在拖曳的位置", () => {
+    const c = tiny({ staff: [{ id: "P01", name: "A", homeStationId: "s1", supportStationIds: [], pos: { x: 300, y: 200 } }] });
+    const h = prepare(c).homes.get("P01")!;
+    expect(Math.hypot(h.x - 300, h.y - 200)).toBeLessThan(30);
+  });
+
+  it("附屬工作站：不必切換模式，主要站沒事就會去支援", () => {
+    const c = demo();
+    expect(c.staffMode).toBe("fixed");
+    const r = simulate(c);
+    expect(r.works.some((w) => w.support && (w.staffId === "P01" || w.staffId === "P06"))).toBe(true);
+  });
+
+  it("舊版瞬間爆單設定會轉成特殊狀況", async () => {
+    const { normalizeConfig } = await import("../src/engine/presets");
+    const old = { ...demo(), arrivalMode: "burst" as const, events: undefined };
+    const n = normalizeConfig(old);
+    expect(n.arrivalMode).toBe("uniform");
+    expect(n.events?.[0]).toMatchObject({ kind: "rush", time: old.burst.time, count: old.burst.count });
   });
 });

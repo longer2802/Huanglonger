@@ -128,7 +128,7 @@ export default function ReportPage({ result, report: r, capacity, findings, seri
             <tbody>
               {r.channels.map((ch) => (
                 <tr key={ch.channel} className="border-t border-cream-200">
-                  <td className="py-1 font-semibold">{CHANNEL_LABELS[ch.channel]}</td>
+                  <td className="py-1 font-semibold">{ch.channel === "pre" ? "前一天預訂" : CHANNEL_LABELS[ch.channel]}</td>
                   <td className="num text-right">{ch.orders}</td>
                   <td className="num text-right">{Number.isFinite(ch.avgCycle) ? duration(ch.avgCycle) : "—"}</td>
                   <td className="num text-right">{Number.isFinite(ch.p90) ? duration(ch.p90) : "—"}</td>

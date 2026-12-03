@@ -2,14 +2,14 @@
  * 步驟 2｜人員配置：一般成年人的體型與步行速度、每位人員的崗位與支援範圍。
  * 平面圖顯示每個人閒置時站的位置（圓點大小＝肩寬）。
  */
-import { ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2, UserRound, Users } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronLeft, ChevronRight, Crosshair, Plus, RotateCcw, Trash2, UserRound, Users } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { stationItems } from "../engine/layout";
 import { ADULT_BODY, nextStaffId } from "../engine/presets";
 import { prepare } from "../engine/simulate";
 import type { ProjectConfig, StaffMember } from "../engine/types";
-import FloorPlan from "./FloorPlan";
-import { NumField, Section, Segmented, TextField, stationColor } from "./ui";
+import FloorPlan, { toPlan } from "./FloorPlan";
+import { NumField, Section, TextField, stationColor } from "./ui";
 
 interface Props {
   config: ProjectConfig;
@@ -31,20 +31,47 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
   const b = c.body;
   const adult = b.shoulderCm === ADULT_BODY.shoulderCm && b.depthCm === ADULT_BODY.depthCm && b.walkCmPerSec === ADULT_BODY.walkCmPerSec;
   const staffIndex = (p: StaffMember) => c.stations.findIndex((s) => s.id === p.homeStationId);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
+  const clampPos = (x: number, y: number) => ({
+    x: Math.round(Math.min(c.layout.widthCm - b.shoulderCm / 2, Math.max(b.shoulderCm / 2, x))),
+    y: Math.round(Math.min(c.layout.depthCm - b.depthCm / 2, Math.max(b.depthCm / 2, y))),
+  });
+  const onMove = (e: React.PointerEvent) => {
+    if (!drag) return;
+    const pt = toPlan(svgRef.current, e);
+    setDrag({ ...drag, ...clampPos(pt.x, pt.y) });
+  };
+  const onUp = () => {
+    if (!drag) return;
+    set({ staff: c.staff.map((p) => (p.id === drag.id ? { ...p, pos: { x: drag.x, y: drag.y } } : p)) });
+    setDrag(null);
+  };
 
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
         <Section title="人員站位" icon={<Users className="h-5 w-5" />}>
           <div className="overflow-hidden rounded-xl border border-cream-200 bg-cream-50">
-            <FloorPlan layout={c.layout} stations={c.stations} dim label="人員站位平面圖">
+            <FloorPlan layout={c.layout} stations={c.stations} dim label="人員站位平面圖" svgRef={svgRef} onMove={onMove} onUp={onUp} cursor={drag ? "grabbing" : undefined}>
               {({ fs }) =>
                 c.staff.map((p) => {
-                  const h = homes.get(p.id);
+                  const h = drag?.id === p.id ? drag : homes.get(p.id);
                   if (!h) return null;
                   const color = stationColor(staffIndex(p));
                   return (
-                    <g key={p.id}>
+                    <g
+                      key={p.id}
+                      role="button"
+                      aria-label={`人員 ${p.id} 站位`}
+                      style={{ cursor: "grab", touchAction: "none" }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        (e.currentTarget.ownerSVGElement as SVGSVGElement | null)?.setPointerCapture?.(e.pointerId);
+                        setDrag({ id: p.id, x: h.x, y: h.y });
+                      }}
+                    >
+                      {p.pos ? <circle cx={h.x} cy={h.y} r={b.shoulderCm / 2 + fs / 3} fill="none" stroke={color} strokeDasharray={`${fs / 3} ${fs / 4}`} strokeWidth={fs / 10} /> : null}
                       <ellipse cx={h.x} cy={h.y} rx={b.shoulderCm / 2} ry={b.depthCm / 2} fill={color} stroke="#fff" strokeWidth={fs / 8} />
                       <text x={h.x} y={h.y + fs * 0.32} textAnchor="middle" fontSize={fs * 0.85} fontWeight="800" fill="#fff">
                         {p.id.replace(/^P0?/, "")}
@@ -55,7 +82,7 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
               }
             </FloorPlan>
           </div>
-          <p className="mt-2 text-xs text-slate-500">橢圓＝一個人的真實大小（肩寬 {b.shoulderCm} × 厚度 {b.depthCm} 公分），位置是沒事時站的崗位；號碼是人員編號。</p>
+          <p className="mt-2 text-xs text-slate-500">橢圓＝一個人的真實大小（肩寬 {b.shoulderCm} × 厚度 {b.depthCm} 公分），位置是沒事時站的崗位；號碼是人員編號。<b className="text-forest-700">直接拖曳人員可以改站位</b>（虛線圈＝自訂站位）。</p>
         </Section>
 
         <Section
@@ -86,7 +113,7 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
             {c.stations.map((s, j) => {
               const items = stationItems(c.layout, s.id).length;
               const people = c.staff.filter((p) => p.homeStationId === s.id).length;
-              const support = c.staffMode === "flex" ? c.staff.filter((p) => p.homeStationId !== s.id && p.supportStationIds.includes(s.id)).length : 0;
+              const support = c.staff.filter((p) => p.homeStationId !== s.id && p.supportStationIds.includes(s.id)).length;
               const note = people + support === 0 ? "沒有人可以做" : people < items && !support ? `有 ${items - people} 台機具沒人用` : people > items ? `人比機具多 ${people - items} 位，會有人等機具` : "";
               return (
                 <li key={s.id} className="flex flex-wrap items-center gap-2">
@@ -115,8 +142,7 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
         }
       >
         <div className="mb-3 flex flex-wrap items-end gap-3">
-          <Segmented label="配置模式" value={c.staffMode} onChange={(staffMode) => set({ staffMode })} options={[{ value: "fixed", label: "固定崗位" }, { value: "flex", label: "機動支援" }]} />
-          <p className="max-w-md text-xs text-slate-500">{c.staffMode === "flex" ? "機動支援：自己站沒事時，會走去支援勾選的工作站（走路時間會算進去）。" : "固定崗位：每個人只做自己那一站。"}</p>
+          <p className="text-xs text-slate-500">每個人有一個<b>主要工作站</b>，並可勾選<b>附屬工作站</b>：主要站沒單時，依勾選順序走去幫忙附屬站（走路時間會算進去），互相支援讓出餐更順。</p>
         </div>
         <div className="space-y-2">
           {c.staff.map((p, i) => (
@@ -125,7 +151,7 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
                 <TextField label="人員 ID" value={p.id} onChange={(id) => setStaff(i, { id })} />
                 <TextField label="稱呼" value={p.name} onChange={(name) => setStaff(i, { name })} />
                 <label className="block">
-                  <span className="label">崗位</span>
+                  <span className="label">主要工作站</span>
                   <select className="field" value={p.homeStationId ?? ""} onChange={(e) => setStaff(i, { homeStationId: e.target.value || null, supportStationIds: p.supportStationIds.filter((x) => x !== e.target.value) })}>
                     <option value="">機動（沒有固定崗位）</option>
                     {c.stations.map((s, k) => (
@@ -141,21 +167,36 @@ export default function StaffPage({ config: c, onChange, onPrev, onNext }: Props
                   </button>
                 </div>
               </div>
-              {c.staffMode === "flex" ? (
+              {(
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-slate-500">有空時支援：</span>
+                  <span className="text-slate-500">附屬工作站：</span>
                   {c.stations
                     .filter((s) => s.id !== p.homeStationId)
                     .map((s) => {
                       const on = p.supportStationIds.includes(s.id);
+                      const order = p.supportStationIds.indexOf(s.id) + 1;
                       return (
                         <button key={s.id} aria-pressed={on} onClick={() => setStaff(i, { supportStationIds: on ? p.supportStationIds.filter((x) => x !== s.id) : [...p.supportStationIds, s.id] })} className={`chip border ${on ? "border-forest-600 bg-forest-600 text-white" : "border-slate-300 bg-white text-slate-600"}`}>
+                          {on ? `${order}｜` : ""}
                           {c.stations.indexOf(s) + 1}. {s.name}
                         </button>
                       );
                     })}
+                  <span className="ml-auto flex items-center gap-1 text-slate-500">
+                    <Crosshair className="h-3.5 w-3.5" />
+                    {p.pos ? (
+                      <>
+                        站位 ({p.pos.x}, {p.pos.y})
+                        <button className="chip border border-slate-300 bg-white text-slate-600" onClick={() => setStaff(i, { pos: undefined })}>
+                          恢復自動站位
+                        </button>
+                      </>
+                    ) : (
+                      "自動站位（可在平面圖拖曳）"
+                    )}
+                  </span>
                 </div>
-              ) : null}
+              )}
             </div>
           ))}
         </div>

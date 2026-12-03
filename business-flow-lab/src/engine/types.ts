@@ -34,10 +34,12 @@ export interface StaffMember {
   /** 唯一 ID，例如 P01 */
   id: string;
   name: string;
-  /** 固定工作站；null 代表機動人員 */
+  /** 主要工作站；null 代表機動人員 */
   homeStationId: string | null;
-  /** 機動支援模式下，可以支援的其他工作站 */
+  /** 附屬工作站：主要站沒事時去幫忙（依順序優先） */
   supportStationIds: string[];
+  /** 自訂站位（沒事時站的位置）；沒設定就站在主要工作站的機具旁 */
+  pos?: Pt;
 }
 
 /** 人員體型與行走：預設為一般成年人。 */
@@ -53,7 +55,23 @@ export interface BodySpec {
 export interface DemandSlot {
   start: string; // "07:00"
   end: string; // "08:00"
+  /** 現場與當天線上訂單 */
   orders: number;
+  /** 前一天網路預訂、這個時段取餐的單（已付款，不經過接單站） */
+  preorders?: number;
+}
+
+/** 特殊狀況：某個時間在幾分鐘內湧進一批單 */
+export interface SpecialEvent {
+  id: string;
+  kind: "rush" | "online";
+  /** 開始時間 "12:00" */
+  time: string;
+  count: number;
+  /** 幾分鐘內全部進來（0＝同一瞬間） */
+  spreadMin: number;
+  /** 網路訂單湧入時是外送或外帶 */
+  channel?: Channel;
 }
 
 export interface ProjectConfig {
@@ -72,7 +90,12 @@ export interface ProjectConfig {
   demand: DemandSlot[];
   slotMinutes: 30 | 60;
   arrivalMode: ArrivalMode;
+  /** 舊版「瞬間爆單」設定（已改用 events，讀舊資料時自動轉換） */
   burst: { time: string; count: number };
+  /** 特殊狀況（爆單、網路訂單湧入） */
+  events?: SpecialEvent[];
+  /** 前一天預訂單在取餐前幾分鐘開始製作 */
+  preorderLeadMin?: number;
   /** 內用／外帶／外送比例（%），合計 100 */
   channelMix: Record<Channel, number>;
   timeVariation: TimeVariation;
@@ -96,10 +119,16 @@ export interface StepRecord {
   support: boolean;
 }
 
+export type OrderSource = "base" | "pre" | "rush" | "online";
+
 export interface OrderRecord {
   id: string;
   index: number;
   channel: Channel;
+  /** 一般進單、前一天預訂、現場爆單、網路湧入 */
+  source: OrderSource;
+  /** 特殊狀況的 id（source 為 rush／online 時） */
+  eventId?: string;
   arrival: number;
   /** 依序經過的工作站索引 */
   route: number[];

@@ -3,7 +3,7 @@
  * 不需要登入；資料只存在這個瀏覽器（每位使用者各自一份）。
  */
 import type { RunSummary } from "../engine/metrics";
-import { preset, uid } from "../engine/presets";
+import { normalizeConfig, preset, uid } from "../engine/presets";
 import type { ProjectConfig } from "../engine/types";
 
 export interface Scenario {
@@ -44,7 +44,8 @@ export function loadStore(): StoreData {
     if (raw) {
       const data = JSON.parse(raw) as StoreData;
       // 只接受第 2 版（工作區＋人員走動）的資料
-      if (Array.isArray(data.projects) && data.projects.length && data.projects.every((p) => p.scenarios?.length && p.scenarios.every((s) => s.config?.version === 2))) return data;
+      if (Array.isArray(data.projects) && data.projects.length && data.projects.every((p) => p.scenarios?.length && p.scenarios.every((s) => s.config?.version === 2)))
+        return { ...data, projects: data.projects.map((p) => ({ ...p, scenarios: p.scenarios.map((sc) => ({ ...sc, config: normalizeConfig(sc.config) })) })) };
     }
   } catch {
     /* 讀不到就用示範專案 */
@@ -126,7 +127,7 @@ export function parseProjectFile(text: string): Project {
     throw new Error("這不是本 App 匯出的專案檔。");
   }
   if (!p.scenarios.some((s) => s.id === p.activeScenarioId)) p.activeScenarioId = p.scenarios[0].id;
-  return p;
+  return { ...p, scenarios: p.scenarios.map((sc) => ({ ...sc, config: normalizeConfig(sc.config) })) };
 }
 
 export function csvEscape(v: unknown) {

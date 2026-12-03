@@ -79,6 +79,23 @@ export function diagnose(result: SimResult, report: Report, capacity: CapacityRe
     });
   }
 
+  // 特殊狀況：爆單、網路湧入的那一批單出得怎樣
+  for (const ev of c.events ?? []) {
+    const os = result.orders.filter((o) => o.eventId === ev.id);
+    if (!os.length) continue;
+    const cyc = os.filter((o) => o.finish !== null).map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
+    const p90 = cyc.length ? cyc[Math.min(cyc.length - 1, Math.ceil(cyc.length * 0.9) - 1)] : Infinity;
+    const last = Math.max(...os.map((o) => o.finish ?? Infinity));
+    const label = `${ev.time} ${ev.kind === "rush" ? "現場爆單" : "網路訂單湧入"} ${os.length} 單${ev.spreadMin ? `（${ev.spreadMin} 分鐘內）` : "（同時）"}`;
+    const ok = p90 <= c.targetSec;
+    out.push({
+      level: ok ? "good" : p90 <= c.targetSec * 2 ? "warning" : "critical",
+      title: ok ? `${label}：撐得住` : `${label}：出餐跟不上`,
+      evidence: [`這批單 90% 在 ${duration(p90)} 內出餐（目標 ${duration(c.targetSec)}）`, `最後一張在湧入後 ${duration(last - os[0].arrival)} 才出完`],
+      suggestions: ok ? [] : ["在這個時段前先備料、或安排附屬工作站的人員來支援瓶頸站", "網路訂單可以在平台上設定每 15 分鐘的接單上限，避免一次湧入"],
+    });
+  }
+
   if (report.p90 > c.targetSec) {
     out.push({
       level: "warning",

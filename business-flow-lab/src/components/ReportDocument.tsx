@@ -25,7 +25,10 @@ export default function ReportDocument({ result, report, capacity, findings, ser
   const c = result.config;
   const L = c.layout;
   const now = new Date().toLocaleString("zh-TW", { hour12: false });
-  const total = c.demand.reduce((n, d) => n + (d.orders || 0), 0) + (c.arrivalMode === "burst" ? c.burst.count || 0 : 0);
+  const preTotal = c.demand.reduce((n, d) => n + (d.preorders || 0), 0);
+  const events = c.events ?? [];
+  const total = c.demand.reduce((n, d) => n + (d.orders || 0), 0) + preTotal + events.reduce((n, ev) => n + (ev.count || 0), 0);
+  const stName = (id: string) => c.stations.find((s) => s.id === id)?.name ?? id;
   const th = "border-b border-cream-200 py-1 pr-2 text-left font-semibold text-slate-500";
   const td = "border-b border-cream-100 py-1 pr-2";
   return (
@@ -97,19 +100,27 @@ export default function ReportDocument({ result, report, capacity, findings, ser
               {c.demand.map((d, i) => (
                 <span key={i} className="chip bg-cream-100 text-slate-700">
                   {d.start}～{d.end}：{d.orders}
+                  {d.preorders ? `＋預訂 ${d.preorders}` : ""}
                 </span>
               ))}
             </div>
             <div className="mt-1 text-slate-600">
-              {CHANNELS.map((ch) => `${CHANNEL_LABELS[ch]} ${c.channelMix[ch]}%`).join("・")}・{c.arrivalMode === "random" ? "隨機進單" : c.arrivalMode === "uniform" ? "平均進單" : `瞬間爆單（${c.burst.time} ${c.burst.count} 單）`}
+              {CHANNELS.map((ch) => `${CHANNEL_LABELS[ch]} ${c.channelMix[ch]}%`).join("・")}・{c.arrivalMode === "random" ? "隨機進單" : "平均進單"}
+              {preTotal ? `・前一天預訂 ${preTotal} 單（提前 ${c.preorderLeadMin ?? 20} 分鐘做）` : ""}
             </div>
+            {events.length ? (
+              <div className="mt-1 text-slate-600">
+                特殊狀況：
+                {events.map((ev) => `${ev.time} ${ev.kind === "rush" ? "現場爆單" : ev.channel === "takeout" ? "網路自取湧入" : "外送平台湧入"} ${ev.count} 單（${ev.spreadMin} 分鐘內）`).join("、")}
+              </div>
+            ) : null}
           </div>
           <div>
             <div className="mb-1 font-bold text-forest-800">人員與其他</div>
             <div className="text-slate-600">
-              {c.staff.map((p) => `${p.id} ${p.name}`).join("、")}
+              {c.staff.map((p) => `${p.id} ${p.name}（${p.homeStationId ? stName(p.homeStationId) : "機動"}${p.supportStationIds.length ? `＋支援 ${p.supportStationIds.map(stName).join("、")}` : ""}${p.pos ? "・自訂站位" : ""}）`).join("、")}
               <br />
-              {c.staffMode === "flex" ? "機動支援" : "固定崗位"}・肩寬 {c.body.shoulderCm} 公分・行走每秒 {c.body.walkCmPerSec / 100} 公尺
+              肩寬 {c.body.shoulderCm} 公分・行走每秒 {c.body.walkCmPerSec / 100} 公尺
               <br />
               目標出餐 {Math.round(c.targetSec / 60)} 分鐘・{c.endMode === "finishRemaining" ? "打烊後做完剩下的單" : "打烊即停止"}・亂數種子 {c.seed}
               <br />

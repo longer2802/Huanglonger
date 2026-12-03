@@ -75,12 +75,12 @@ export function preset(): ProjectConfig {
     ],
   };
   const staff: StaffMember[] = [
-    { id: "P01", name: "櫃檯", homeStationId: "s1", supportStationIds: [] },
+    { id: "P01", name: "櫃檯", homeStationId: "s1", supportStationIds: ["s4"] },
     { id: "P02", name: "備料", homeStationId: "s2", supportStationIds: [] },
     { id: "P03", name: "廚師A", homeStationId: "s3", supportStationIds: [] },
     { id: "P04", name: "廚師B", homeStationId: "s3", supportStationIds: [] },
     { id: "P05", name: "包裝", homeStationId: "s4", supportStationIds: [] },
-    { id: "P06", name: "外場", homeStationId: "s5", supportStationIds: [] },
+    { id: "P06", name: "外場", homeStationId: "s5", supportStationIds: ["s4"] },
   ];
   return {
     version: 2,
@@ -99,14 +99,26 @@ export function preset(): ProjectConfig {
       { start: "08:00", end: "09:00", orders: 45 },
       { start: "09:00", end: "10:00", orders: 35 },
       { start: "10:00", end: "11:00", orders: 25 },
-      { start: "11:00", end: "12:00", orders: 55 },
-      { start: "12:00", end: "13:00", orders: 50 },
+      { start: "11:00", end: "12:00", orders: 55, preorders: 8 },
+      { start: "12:00", end: "13:00", orders: 50, preorders: 6 },
     ],
     slotMinutes: 60,
     arrivalMode: "random",
     burst: { time: "12:00", count: 15 },
+    events: [{ id: "E1", kind: "online", time: "12:00", count: 12, spreadMin: 3, channel: "delivery" }],
+    preorderLeadMin: 20,
     channelMix: { dineIn: 40, takeout: 40, delivery: 20 },
     timeVariation: "triangular",
     endMode: "finishRemaining",
+  };
+}
+
+/** 讀舊資料時轉成新格式：舊的「瞬間爆單」進單方式轉成一筆特殊狀況 */
+export function normalizeConfig(c: ProjectConfig): ProjectConfig {
+  if (c.arrivalMode !== "burst") return c;
+  return {
+    ...c,
+    arrivalMode: "uniform",
+    events: [...(c.events ?? []), { id: uid("ev"), kind: "rush", time: c.burst.time, count: c.burst.count, spreadMin: 0 }],
   };
 }

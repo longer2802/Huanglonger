@@ -284,7 +284,8 @@ export function staffStats(result: SimResult): StaffStat[] {
 }
 
 export interface ChannelStat {
-  channel: Channel;
+  /** "pre"＝前一天預訂（外帶取餐） */
+  channel: Channel | "pre";
   orders: number;
   completed: number;
   avgCycle: number;
@@ -292,8 +293,9 @@ export interface ChannelStat {
 }
 
 export function channelStats(result: SimResult): ChannelStat[] {
-  return CHANNELS.map((ch) => {
-    const os = result.orders.filter((o) => o.channel === ch);
+  const keys: (Channel | "pre")[] = [...CHANNELS, ...(result.orders.some((o) => o.source === "pre") ? (["pre"] as const) : [])];
+  return keys.map((ch) => {
+    const os = result.orders.filter((o) => (ch === "pre" ? o.source === "pre" : o.channel === ch && o.source !== "pre"));
     const cyc = os.filter((o) => o.finish !== null).map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
     return { channel: ch, orders: os.length, completed: cyc.length, avgCycle: cyc.length ? cyc.reduce((a, b) => a + b, 0) / cyc.length : NaN, p90: percentile(cyc, 90) };
   });

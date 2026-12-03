@@ -17,7 +17,7 @@ import { detectCollisions } from "./collisions";
 import { isTable, rectOf, stationItems, type LayoutItem } from "./layout";
 import { PathFinder, buildGrid, isFree, markOccupied, nearestFree, workSpot, type FloorGrid } from "./path";
 import { stream, triangular } from "./rng";
-import { CHANNELS, type Channel, type OrderRecord, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
+import { CHANNELS, type Channel, type OrderRecord, type OrderSource, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork, type StepRecord } from "./types";
 
 type Ev =
   | { kind: "arrival"; t: number; seq: number }
@@ -73,27 +73,68 @@ export function businessSeconds(config: ProjectConfig) {
   return clockToSec(config.closeTime) - clockToSec(config.openTime);
 }
 
-/** 依分時段客流量產生進單時間（秒，由小到大）。只由種子與客流設定決定。 */
-export function generateArrivals(config: ProjectConfig): number[] {
+/** 一張進單：時間、通路、來源 */
+export interface Arrival {
+  t: number;
+  channel: Channel;
+  source: OrderSource;
+  eventId?: string;
+}
+
+/**
+ * 依客流設定產生全天的進單（由早到晚）。只由種子與客流設定決定，調整人員或工作站不會改變。
+ * - 一般進單：各時段單量，平均或隨機分布，通路依比例抽
+ * - 前一天預訂：在取餐時段開始前「提前製作分鐘」送進廚房，外帶取餐、不經過接單站
+ * - 特殊狀況：現場爆單（內用／外帶依比例）、網路訂單湧入（外送或外帶），在指定幾分鐘內進來
+ */
+export function generateArrivals(config: ProjectConfig): Arrival[] {
   const open = clockToSec(config.openTime);
   const T = businessSeconds(config);
   const rng = stream(config.seed, "arrivals");
-  const times: number[] = [];
+  const base: number[] = [];
+  const out: Arrival[] = [];
+  const lead = Math.max(0, config.preorderLeadMin ?? 20) * 60;
   for (const slot of config.demand) {
     const s = clockToSec(slot.start) - open;
     const e = clockToSec(slot.end) - open;
+    if (!(e > s)) continue;
     const n = Math.max(0, Math.floor(slot.orders));
-    if (!(e > s) || n === 0) continue;
-    for (let k = 0; k < n; k++) times.push(config.arrivalMode === "random" ? s + rng() * (e - s) : s + ((k + 0.5) * (e - s)) / n);
+    for (let k = 0; k < n; k++) base.push(config.arrivalMode === "random" ? s + rng() * (e - s) : s + ((k + 0.5) * (e - s)) / n);
+    const np = Math.max(0, Math.floor(slot.preorders ?? 0));
+    for (let k = 0; k < np; k++) out.push({ t: Math.max(0, s - lead + ((k + 0.5) * (e - s)) / np), channel: "takeout", source: "pre" });
   }
+  // 舊版瞬間爆單（沒轉換過的資料）
   if (config.arrivalMode === "burst" && config.burst.count > 0) {
     const bt = clockToSec(config.burst.time) - open;
-    for (let k = 0; k < Math.floor(config.burst.count); k++) times.push(bt);
+    for (let k = 0; k < Math.floor(config.burst.count); k++) base.push(bt);
   }
-  return times
+  // 一般進單的通路：依時間排序後的順序抽，跟以前一樣
+  base
     .filter((t) => t >= 0 && t < T)
-    .map((t) => Math.round(t * 1000) / 1000)
-    .sort((a, b) => a - b);
+    .sort((a, b) => a - b)
+    .forEach((t, k) => out.push({ t, channel: orderChannel(config, k), source: "base" }));
+  for (const ev of config.events ?? []) {
+    const t0 = clockToSec(ev.time) - open;
+    const n = Math.max(0, Math.floor(ev.count));
+    const spread = Math.max(0, ev.spreadMin) * 60;
+    const r = stream(config.seed, "event", ev.id);
+    for (let k = 0; k < n; k++) {
+      const t = t0 + (spread ? ((k + 0.5) * spread) / n : 0);
+      let channel: Channel;
+      if (ev.kind === "online") channel = ev.channel ?? "delivery";
+      else {
+        // 現場爆單：內用與外帶依比例
+        const di = Math.max(0, config.channelMix.dineIn || 0);
+        const ta = Math.max(0, config.channelMix.takeout || 0);
+        channel = r() * (di + ta || 1) < di ? "dineIn" : "takeout";
+      }
+      out.push({ t, channel, source: ev.kind, eventId: ev.id });
+    }
+  }
+  return out
+    .filter((a) => a.t >= 0 && a.t < T)
+    .map((a) => ({ ...a, t: Math.round(a.t * 1000) / 1000 }))
+    .sort((a, b) => a.t - b.t);
 }
 
 /** 第 k 張訂單的通路（依比例抽，只由種子決定）。 */
@@ -127,7 +168,8 @@ export function routeFor(config: ProjectConfig, channel: Channel) {
 export function eligibleStaff(config: ProjectConfig, stationIndex: number) {
   const id = config.stations[stationIndex].id;
   const home = config.staff.filter((p) => p.homeStationId === id).map((p) => p.id);
-  const support = config.staffMode === "flex" ? config.staff.filter((p) => p.homeStationId !== id && p.supportStationIds.includes(id)).map((p) => p.id) : [];
+  // 附屬工作站：主要站沒事時來幫忙
+  const support = config.staff.filter((p) => p.homeStationId !== id && p.supportStationIds.includes(id)).map((p) => p.id);
   return { home, support };
 }
 
@@ -183,6 +225,14 @@ export function prepare(config: ProjectConfig): Prepared {
   const perStation = new Map<string, number>();
   const center = nearestFree(grid, { x: config.layout.widthCm / 2, y: config.layout.depthCm / 2 }) ?? { x: config.layout.widthCm / 2, y: config.layout.depthCm / 2 };
   for (const p of config.staff) {
+    // 人員配置頁拖曳過的站位
+    if (p.pos) {
+      const free = nearestFree(grid, p.pos);
+      if (free) {
+        homes.set(p.id, free);
+        continue;
+      }
+    }
     const j = config.stations.findIndex((s) => s.id === p.homeStationId);
     const list = j >= 0 ? items[j] : [];
     if (!list.length) {
@@ -202,7 +252,7 @@ export function prepare(config: ProjectConfig): Prepared {
 
 export interface SimulateOptions {
   /** 測試或產能測試用：直接指定進單時間 */
-  arrivals?: number[];
+  arrivals?: (number | Arrival)[];
   overtimeLimitSec?: number;
   prepared?: Prepared;
   /** 預設 true；產能測試時關掉以加快速度 */
@@ -214,7 +264,8 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 export function simulate(config: ProjectConfig, options: SimulateOptions = {}): SimResult {
   const T = businessSeconds(config);
   const S = config.stations.length;
-  const arrivals = options.arrivals ?? generateArrivals(config);
+  // 測試或產能測試只給時間時，通路依比例抽
+  const arrivals: Arrival[] = (options.arrivals ?? generateArrivals(config)).map((a, k) => (typeof a === "number" ? { t: a, channel: orderChannel(config, k), source: "base" as OrderSource } : a));
   const overtimeLimit = options.overtimeLimitSec ?? 12 * 3600;
   const P = options.prepared ?? prepare(config);
   const speed = Math.max(10, config.body.walkCmPerSec);
@@ -232,7 +283,7 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
   let seq = 0;
   let nextArrival = 0;
   const scheduleArrival = () => {
-    if (nextArrival < arrivals.length) eq.push({ kind: "arrival", t: arrivals[nextArrival], seq: seq++ });
+    if (nextArrival < arrivals.length) eq.push({ kind: "arrival", t: arrivals[nextArrival].t, seq: seq++ });
   };
   scheduleArrival();
   eq.push({ kind: "close", t: T, seq: seq++ });
@@ -327,9 +378,11 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
     }
     if (ev.kind === "arrival") {
       const index = orders.length;
-      const channel = orderChannel(config, index);
-      const route = routes[channel];
-      const order: OrderRecord = { id: orderId(index), index, channel, arrival: t, route, steps: config.stations.map(newStep), tableId: null, finish: null };
+      const a = arrivals[nextArrival];
+      const channel = a.channel;
+      // 前一天預訂：已在網路接單付款，跳過外帶路線的第一站（接單）
+      const route = a.source === "pre" ? routes.takeout.slice(1) : routes[channel];
+      const order: OrderRecord = { id: orderId(index), index, channel, source: a.source, eventId: a.eventId, arrival: t, route, steps: config.stations.map(newStep), tableId: null, finish: null };
       orders.push(order);
       nextArrival++;
       scheduleArrival();

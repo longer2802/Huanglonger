@@ -101,7 +101,7 @@ const plan = (p) => p.locator("svg[aria-label^='工作區平面圖']");
       await p.getByRole("button", { name: "新增", exact: true }).first().click();
       await p.getByRole("button", { name: "下一步：人員配置" }).click();
       await p.getByRole("button", { name: "新增人員" }).click();
-      await p.getByLabel("崗位").last().selectOption({ label: "3. 餐點製作" });
+      await p.getByLabel("主要工作站").last().selectOption({ label: "3. 餐點製作" });
       await p.getByRole("button", { name: "下一步：參數設定" }).click();
       await p.getByRole("button", { name: "開始模擬" }).click();
       await p.getByRole("button", { name: "快速完成" }).click();
