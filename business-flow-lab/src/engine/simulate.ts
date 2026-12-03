@@ -79,11 +79,15 @@ export interface Arrival {
   channel: Channel;
   source: OrderSource;
   eventId?: string;
+  /** 取餐時間（線上進單、前一天預訂） */
+  pickup?: number;
 }
 
 /**
  * 依客流設定產生全天的進單（由早到晚）。只由種子與客流設定決定，調整人員或工作站不會改變。
  * - 一般進單：各時段單量，平均或隨機分布，通路依比例抽
+ *   - 現場進單（內用、現場外帶）：進來馬上排單做
+ *   - 線上進單（外送、部分外帶自取）：時段時間是取餐時間，取餐前「線上提前分鐘」送進廚房
  * - 前一天預訂：在取餐時段開始前「提前製作分鐘」送進廚房，外帶取餐、不經過接單站
  * - 特殊狀況：現場爆單（內用／外帶依比例）、網路訂單湧入（外送或外帶），在指定幾分鐘內進來
  */
@@ -101,7 +105,10 @@ export function generateArrivals(config: ProjectConfig): Arrival[] {
     const n = Math.max(0, Math.floor(slot.orders));
     for (let k = 0; k < n; k++) base.push(config.arrivalMode === "random" ? s + rng() * (e - s) : s + ((k + 0.5) * (e - s)) / n);
     const np = Math.max(0, Math.floor(slot.preorders ?? 0));
-    for (let k = 0; k < np; k++) out.push({ t: Math.max(0, s - lead + ((k + 0.5) * (e - s)) / np), channel: "takeout", source: "pre" });
+    for (let k = 0; k < np; k++) {
+      const pickup = s + ((k + 0.5) * (e - s)) / np;
+      out.push({ t: Math.max(0, pickup - lead), channel: "takeout", source: "pre", pickup });
+    }
   }
   // 舊版瞬間爆單（沒轉換過的資料）
   if (config.arrivalMode === "burst" && config.burst.count > 0) {
@@ -109,10 +116,17 @@ export function generateArrivals(config: ProjectConfig): Arrival[] {
     for (let k = 0; k < Math.floor(config.burst.count); k++) base.push(bt);
   }
   // 一般進單的通路：依時間排序後的順序抽，跟以前一樣
+  const onlineLead = Math.max(0, config.onlineLeadMin ?? 0) * 60;
+  const onlinePct = Math.min(100, Math.max(0, config.onlineTakeoutPct ?? 0));
   base
     .filter((t) => t >= 0 && t < T)
     .sort((a, b) => a - b)
-    .forEach((t, k) => out.push({ t, channel: orderChannel(config, k), source: "base" }));
+    .forEach((t, k) => {
+      const channel = orderChannel(config, k);
+      const net = channel === "delivery" || (channel === "takeout" && onlinePct > 0 && stream(config.seed, "online", k)() * 100 < onlinePct);
+      if (net) out.push({ t: Math.max(0, t - onlineLead), channel, source: "net", pickup: t });
+      else out.push({ t, channel, source: "base" });
+    });
   for (const ev of config.events ?? []) {
     const t0 = clockToSec(ev.time) - open;
     const n = Math.max(0, Math.floor(ev.count));
@@ -133,7 +147,7 @@ export function generateArrivals(config: ProjectConfig): Arrival[] {
   }
   return out
     .filter((a) => a.t >= 0 && a.t < T)
-    .map((a) => ({ ...a, t: Math.round(a.t * 1000) / 1000 }))
+    .map((a) => ({ ...a, t: Math.round(a.t * 1000) / 1000, ...(a.pickup !== undefined ? { pickup: Math.round(a.pickup * 1000) / 1000 } : {}) }))
     .sort((a, b) => a.t - b.t);
 }
 
@@ -486,7 +500,7 @@ export function simulate(config: ProjectConfig, options: SimulateOptions = {}): 
       // 前一天預訂：已在網路接單付款，跳過外帶路線的第一站（接單）
       const items = orderItems(config, index);
       const route = routeForItems(config, a.source === "pre" ? routes.takeout.slice(1) : routes[channel], items);
-      const order: OrderRecord = { id: orderId(index), index, channel, source: a.source, eventId: a.eventId, arrival: t, items, route, steps: config.stations.map(newStep), tableId: null, finish: null };
+      const order: OrderRecord = { id: orderId(index), index, channel, source: a.source, eventId: a.eventId, arrival: t, pickup: a.pickup, items, route, steps: config.stations.map(newStep), tableId: null, finish: null };
       orders.push(order);
       nextArrival++;
       scheduleArrival();

@@ -4,7 +4,7 @@
 import { duration } from "../lib/time";
 import type { CapacityResult } from "./capacity";
 import { peakHourlyDemand } from "./capacity";
-import { nearestItemName, type Report } from "./metrics";
+import { SOURCE_LABELS, nearestItemName, type Report } from "./metrics";
 import type { SimResult } from "./types";
 
 export type FindingLevel = "critical" | "warning" | "info" | "good";
@@ -94,6 +94,29 @@ export function diagnose(result: SimResult, report: Report, capacity: CapacityRe
       evidence: [`這批單 90% 在 ${duration(p90)} 內出餐（目標 ${duration(c.targetSec)}）`, `最後一張在湧入後 ${duration(last - os[0].arrival)} 才出完`],
       suggestions: ok ? [] : ["在這個時段前先備料、或安排附屬工作站的人員來支援瓶頸站", "網路訂單可以在平台上設定每 15 分鐘的接單上限，避免一次湧入"],
     });
+  }
+
+  // 進單方式：線上與前日預訂單是不是在取餐前做好、會不會太早做好
+  for (const s of report.sources) {
+    if (s.kind === "walkin" || !s.completed) continue;
+    const label = SOURCE_LABELS[s.kind];
+    const field = `${label}的「取餐前幾分鐘開始做」`;
+    if (s.onTimeRate < 0.9) {
+      out.push({
+        level: s.onTimeRate < 0.7 ? "critical" : "warning",
+        title: `${label}常常來不及在取餐前做好`,
+        evidence: [`${s.orders} 張${label}，只有 ${Math.round(s.onTimeRate * 100)}% 在取餐時間前做好`, `目前取餐前 ${s.leadMin} 分鐘開始做；平均${s.avgSlackSec >= 0 ? `提早 ${duration(s.avgSlackSec)}` : `晚 ${duration(-s.avgSlackSec)}`}做好`],
+        suggestions: [`把${field}提早到 ${s.leadMin + Math.max(5, Math.ceil(-Math.min(0, s.avgSlackSec) / 60 / 5) * 5)} 分鐘左右，再跑一次`, "或在線上平台拉長預估取餐時間、設定每 15 分鐘接單上限"],
+      });
+    } else if (s.tooEarlyRate >= 0.3 && s.avgSlackSec > 600) {
+      const better = Math.max(0, s.leadMin - Math.floor(s.avgSlackSec / 60 / 5) * 5);
+      out.push({
+        level: "info",
+        title: `${label}做好得太早，餐點會放涼`,
+        evidence: [`平均在取餐前 ${duration(s.avgSlackSec)} 就做好，${Math.round(s.tooEarlyRate * 100)}% 提早超過 10 分鐘`, `目前取餐前 ${s.leadMin} 分鐘開始做`],
+        suggestions: [`可以把${field}縮短到約 ${better} 分鐘，讓出廚房給現場單`],
+      });
+    }
   }
 
   // 品項大類：哪一類品項的單最容易卡

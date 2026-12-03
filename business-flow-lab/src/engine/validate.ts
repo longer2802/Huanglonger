@@ -103,7 +103,9 @@ export function validateConfig(c: ProjectConfig): ValidationResult {
     if (!(ev.spreadMin >= 0 && ev.spreadMin <= 120)) paramErr.push(`${n}的持續時間請設 0～120 分鐘。`);
     total += ev.count || 0;
   });
-  if (c.preorderLeadMin !== undefined && !(c.preorderLeadMin >= 0 && c.preorderLeadMin <= 180)) paramErr.push("預訂單提前製作時間請設 0～180 分鐘。");
+  if (c.preorderLeadMin !== undefined && !(c.preorderLeadMin >= 0 && c.preorderLeadMin <= 180)) paramErr.push("前日預訂單：取餐前開始製作請設 0～180 分鐘。");
+  if (c.onlineLeadMin !== undefined && !(c.onlineLeadMin >= 0 && c.onlineLeadMin <= 180)) paramErr.push("線上進單：取餐前開始製作請設 0～180 分鐘。");
+  if (c.onlineTakeoutPct !== undefined && !(c.onlineTakeoutPct >= 0 && c.onlineTakeoutPct <= 100)) paramErr.push("外帶中線上點餐的比例請設 0～100%。");
   if (total === 0 && c.arrivalMode !== "burst") warnings.push("目前沒有任何訂單，模擬不會有東西跑。");
 
   const errors = [...layoutErr, ...staffErr, ...paramErr];

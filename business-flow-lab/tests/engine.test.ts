@@ -414,4 +414,38 @@ describe("模擬引擎（工作區＋人員走動）", () => {
     // 關閉品項時沒有品項分析
     expect(buildReport(simulate({ ...c, menuEnabled: false })).items).toEqual([]);
   });
+
+  it("進單類型：線上進單取餐前幾分鐘送進廚房；現場進單馬上做；外帶依比例分線上", () => {
+    const d = [{ start: "08:00", end: "09:00", orders: 10 }];
+    const on = generateArrivals(tiny({ demand: d, channelMix: { dineIn: 0, takeout: 0, delivery: 100 }, onlineLeadMin: 15 }));
+    expect(on.every((a) => a.source === "net" && a.pickup !== undefined && Math.abs(a.pickup - a.t - 900) < 0.01)).toBe(true);
+    const zero = generateArrivals(tiny({ demand: d, channelMix: { dineIn: 0, takeout: 0, delivery: 100 }, onlineLeadMin: 0 }));
+    expect(zero.every((a) => a.source === "net" && a.t === a.pickup)).toBe(true);
+    const walk = generateArrivals(tiny({ demand: d, channelMix: { dineIn: 100, takeout: 0, delivery: 0 }, onlineLeadMin: 15, onlineTakeoutPct: 100 }));
+    expect(walk.every((a) => a.source === "base" && a.pickup === undefined)).toBe(true);
+    const ta0 = generateArrivals(tiny({ demand: d, onlineTakeoutPct: 0 }));
+    const ta100 = generateArrivals(tiny({ demand: d, onlineTakeoutPct: 100 }));
+    expect(ta0.every((a) => a.source === "base")).toBe(true);
+    expect(ta100.every((a) => a.source === "net")).toBe(true);
+    // 取餐時間（客流時段）不變，只是提早送進廚房
+    expect(on.map((a) => a.pickup)).toEqual(zero.map((a) => a.pickup));
+  });
+
+  it("準時判斷：線上／預訂單在取餐前做好就算準時；提早開始做可以讓取餐準時率提高", async () => {
+    const { buildReport: br, dueAt } = await import("../src/engine/metrics");
+    const c = tiny({
+      demand: [{ start: "07:30", end: "08:00", orders: 20 }],
+      channelMix: { dineIn: 0, takeout: 0, delivery: 100 },
+      targetSec: 120,
+    });
+    const late = br(simulate({ ...c, onlineLeadMin: 0 }));
+    const early = br(simulate({ ...c, onlineLeadMin: 20 }));
+    const s0 = late.sources.find((x) => x.kind === "online")!;
+    const s20 = early.sources.find((x) => x.kind === "online")!;
+    expect(s20.onTimeRate).toBeGreaterThan(s0.onTimeRate);
+    expect(s20.leadMin).toBe(20);
+    const o = { arrival: 100, pickup: 1000, finish: 900 } as never;
+    expect(dueAt(o, 120)).toBe(1000);
+    expect(dueAt({ arrival: 100, finish: 0 } as never, 120)).toBe(220);
+  });
 });

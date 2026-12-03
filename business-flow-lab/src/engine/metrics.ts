@@ -4,7 +4,7 @@
 import { positionAt } from "./collisions";
 import { rectOf, stationItems } from "./layout";
 import { EXTRA_QTY_FACTOR, batchSizeOf, eligibleStaff, menuOn, menuStation } from "./simulate";
-import { CHANNELS, type Channel, type Collision, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork } from "./types";
+import { CHANNELS, type Channel, type Collision, type OrderRecord, type ProjectConfig, type Pt, type SimResult, type StaffMove, type StaffWork } from "./types";
 
 export function percentile(sorted: number[], p: number) {
   if (!sorted.length) return NaN;
@@ -315,6 +315,58 @@ export function channelStats(result: SimResult): ChannelStat[] {
   });
 }
 
+/** 這張單最晚要做好的時間：現場單＝進單＋目標時間；線上／預訂單＝取餐時間（但不早於送進廚房＋目標時間）。 */
+export function dueAt(o: OrderRecord, targetSec: number) {
+  return o.pickup !== undefined ? Math.max(o.pickup, o.arrival + targetSec) : o.arrival + targetSec;
+}
+export const isLate = (o: OrderRecord, targetSec: number) => o.finish === null || o.finish > dueAt(o, targetSec) + 1e-6;
+
+export type SourceKind = "walkin" | "online" | "pre";
+export const SOURCE_LABELS: Record<SourceKind, string> = { walkin: "現場進單", online: "線上進單", pre: "前日預訂單" };
+export const sourceKind = (o: OrderRecord): SourceKind => (o.source === "pre" ? "pre" : o.source === "net" || o.source === "online" ? "online" : "walkin");
+
+/** 依進單方式（現場／線上／前日預訂）整理：準時率、提早或延遲取餐。 */
+export interface SourceStat {
+  kind: SourceKind;
+  orders: number;
+  completed: number;
+  /** 取餐前幾分鐘開始做（現場進單為 0＝馬上做） */
+  leadMin: number;
+  avgCycle: number;
+  p90: number;
+  /** 在取餐時間（現場單：目標時間）前做好的比例 */
+  onTimeRate: number;
+  /** 有取餐時間的單：平均提早幾秒做好（負數＝平均晚） */
+  avgSlackSec: number;
+  /** 有取餐時間的單中，太早做好（提早超過 10 分鐘）的比例 */
+  tooEarlyRate: number;
+}
+
+export function sourceStats(result: SimResult): SourceStat[] {
+  const c = result.config;
+  const kinds: SourceKind[] = ["walkin", "online", "pre"];
+  return kinds
+    .map((kind) => {
+      const os = result.orders.filter((o) => sourceKind(o) === kind);
+      const done = os.filter((o) => o.finish !== null);
+      const cyc = done.map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
+      const withPickup = done.filter((o) => o.pickup !== undefined);
+      const slacks = withPickup.map((o) => dueAt(o, c.targetSec) - o.finish!);
+      return {
+        kind,
+        orders: os.length,
+        completed: done.length,
+        leadMin: kind === "walkin" ? 0 : kind === "pre" ? c.preorderLeadMin ?? 20 : c.onlineLeadMin ?? 0,
+        avgCycle: cyc.length ? cyc.reduce((a, b) => a + b, 0) / cyc.length : NaN,
+        p90: percentile(cyc, 90),
+        onTimeRate: os.length ? os.filter((o) => !isLate(o, c.targetSec)).length / os.length : 1,
+        avgSlackSec: slacks.length ? slacks.reduce((a, b) => a + b, 0) / slacks.length : NaN,
+        tooEarlyRate: slacks.length ? slacks.filter((x) => x > 600).length / slacks.length : 0,
+      };
+    })
+    .filter((x) => x.orders > 0);
+}
+
 export interface Smoothness {
   score: number;
   grade: "順暢" | "尚可" | "卡頓" | "嚴重卡頓";
@@ -358,7 +410,7 @@ export function itemStats(result: SimResult): ItemStat[] {
     const portions = os.reduce((n, o) => n + o.items!.filter((it) => it.catId === m.id).reduce((q, it) => q + it.qty, 0), 0);
     const done = os.filter((o) => o.finish !== null);
     const cycles = done.map((o) => o.finish! - o.arrival).sort((a, b) => a - b);
-    const late = os.filter((o) => o.finish === null || o.finish - o.arrival > c.targetSec).length;
+    const late = os.filter((o) => isLate(o, c.targetSec)).length;
     const waits = done.map((o) => o.route.reduce((n, j) => n + (o.steps[j].start - o.steps[j].arrive), 0));
     const makeStations = c.stations.map((st, j) => ((m.stationSec[st.id] || 0) > 0 ? j : -1)).filter((j) => j >= 0);
     let avgMake = 0;
@@ -413,6 +465,8 @@ export interface Report {
   stations: StationStat[];
   staff: StaffStat[];
   channels: ChannelStat[];
+  /** 依進單方式（現場、線上、前日預訂） */
+  sources: SourceStat[];
   /** 各品項大類的出單表現（沒啟用品項時是空陣列） */
   items: ItemStat[];
   collisions: number;
@@ -435,7 +489,8 @@ export function buildReport(result: SimResult, series = buildSeries(result)): Re
   }
   const stations = stationStats(result, series);
   const staff = staffStats(result);
-  const onTargetRate = total ? cycles.filter((x) => x <= c.targetSec).length / total : 1;
+  // 準時＝現場單在目標時間內、線上與預訂單在取餐時間前做好
+  const onTargetRate = total ? result.orders.filter((o) => !isLate(o, c.targetSec)).length / total : 1;
   // 每張單在各站排隊等待的總時間
   const waits = result.orders.filter((o) => o.finish !== null).map((o) => o.route.reduce((n, j) => n + (o.steps[j].start - o.steps[j].arrive), 0));
   const avgWait = waits.length ? waits.reduce((a, b) => a + b, 0) / waits.length : 0;
@@ -476,6 +531,7 @@ export function buildReport(result: SimResult, series = buildSeries(result)): Re
     staff,
     channels: channelStats(result),
     items: itemStats(result),
+    sources: sourceStats(result),
     collisions,
     nearMisses,
     walkM: staff.reduce((n, s) => n + s.walkM, 0),

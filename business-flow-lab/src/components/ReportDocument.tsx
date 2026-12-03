@@ -106,7 +106,8 @@ export default function ReportDocument({ result, report, capacity, findings, ser
             </div>
             <div className="mt-1 text-slate-600">
               {CHANNELS.map((ch) => `${CHANNEL_LABELS[ch]} ${c.channelMix[ch]}%`).join("・")}・{c.arrivalMode === "random" ? "隨機進單" : "平均進單"}
-              {preTotal ? `・前一天預訂 ${preTotal} 單（提前 ${c.preorderLeadMin ?? 20} 分鐘做）` : ""}
+              ・現場進單排單馬上做・線上進單取餐前 {c.onlineLeadMin ?? 0} 分鐘做（外帶中線上點餐 {c.onlineTakeoutPct ?? 0}%）
+              {preTotal ? `・前一天預訂 ${preTotal} 單（取餐前 ${c.preorderLeadMin ?? 20} 分鐘做）` : ""}
             </div>
             {c.menuEnabled && c.menu?.length ? (
               <div className="mt-1 text-slate-600">

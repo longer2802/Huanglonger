@@ -110,6 +110,8 @@ export function preset(): ProjectConfig {
     burst: { time: "12:00", count: 15 },
     events: [{ id: "E1", kind: "online", time: "12:00", count: 12, spreadMin: 3, channel: "delivery" }],
     preorderLeadMin: 20,
+    onlineLeadMin: 15,
+    onlineTakeoutPct: 30,
     menuEnabled: true,
     menu: [
       { id: "m1", name: "主餐", chancePct: 85, maxQty: 2, batchSize: 1, stationSec: { s2: 20, s3: 120 } },

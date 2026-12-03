@@ -72,6 +72,18 @@ const cfg = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("business-fl
     await p.waitForTimeout(700);
     c = await cfg(p);
     check(`${name}：新增現場爆單`, c.events.length === 2 && c.events[1].kind === "rush", JSON.stringify(c.events[1]));
+    // 進單類型：現場馬上做、線上與前日預訂取餐前幾分鐘做
+    const grp = p.getByRole("group", { name: "進單類型與開始製作時間" });
+    await grp.scrollIntoViewIfNeeded();
+    check(`${name}：現場進單排單馬上做`, await grp.getByText("排單馬上做").isVisible());
+    const leads = grp.getByRole("spinbutton", { name: /取餐前幾分鐘做/ });
+    check(`${name}：線上與前日預訂各有取餐前分鐘`, (await leads.count()) === 2 && (await leads.nth(0).inputValue()) === "15" && (await leads.nth(1).inputValue()) === "20");
+    await leads.nth(0).fill("25");
+    await grp.getByRole("spinbutton", { name: /外帶中線上點餐/ }).fill("50");
+    await p.waitForTimeout(700);
+    c = await cfg(p);
+    check(`${name}：修改線上進單設定`, c.onlineLeadMin === 25 && c.onlineTakeoutPct === 50);
+    await grp.screenshot({ path: `${OUT}/${name}-intake.png` });
     await p.getByText(/特殊狀況模擬（/).scrollIntoViewIfNeeded();
     await p.screenshot({ path: `${OUT}/${name}-events.png` });
 
@@ -82,6 +94,8 @@ const cfg = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("business-fl
     await p.getByLabel("順暢度分數").waitFor();
     check(`${name}：分析出現前一天預訂`, (await p.getByText("前一天預訂").count()) > 0);
     check(`${name}：分析出現特殊狀況診斷`, (await p.getByText(/網路訂單湧入|現場爆單/).count()) > 0);
+    const src = await p.getByRole("table", { name: "進單類型" }).locator("tbody tr").allInnerTexts();
+    check(`${name}：分析列出三種進單類型`, src.length === 3 && src[0].startsWith("現場進單") && src[1].includes("取餐前 25 分") && src[2].startsWith("前日預訂單"), src.map((x) => x.replace(/\s+/g, " ")).join(" | "));
     check(`${name}：沒有 JavaScript 錯誤`, errors.length === 0, errors.slice(0, 2).join(" | "));
     await ctx.close();
   }

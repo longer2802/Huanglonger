@@ -115,6 +115,10 @@ export interface ProjectConfig {
   events?: SpecialEvent[];
   /** 前一天預訂單在取餐前幾分鐘開始製作 */
   preorderLeadMin?: number;
+  /** 線上進單（外送平台、線上點餐自取）在取餐前幾分鐘開始製作；0＝進來就做 */
+  onlineLeadMin?: number;
+  /** 外帶單中線上點餐自取的比例（%）；外送一律算線上進單 */
+  onlineTakeoutPct?: number;
   /** 品項大類；menuEnabled 為 true 時，路線與作業時間依單內品項決定 */
   menu?: MenuCategory[];
   menuEnabled?: boolean;
@@ -143,7 +147,8 @@ export interface StepRecord {
   batchOf?: string;
 }
 
-export type OrderSource = "base" | "pre" | "rush" | "online";
+/** base＝現場進單、net＝線上進單（當天）、pre＝前一天預訂、rush＝現場爆單、online＝網路訂單湧入 */
+export type OrderSource = "base" | "net" | "pre" | "rush" | "online";
 
 export interface OrderRecord {
   id: string;
@@ -154,6 +159,8 @@ export interface OrderRecord {
   /** 特殊狀況的 id（source 為 rush／online 時） */
   eventId?: string;
   arrival: number;
+  /** 客人取餐時間（線上進單、前一天預訂）；送進廚房的時間＝取餐前幾分鐘 */
+  pickup?: number;
   /** 單內品項（有啟用品項設定時） */
   items?: OrderItem[];
   /** 依序經過的工作站索引 */

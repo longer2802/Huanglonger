@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, Copy, Gauge, Info, Lightbulb, UtensilsCros
 import type { CapacityResult } from "../engine/capacity";
 import { peakHourlyDemand } from "../engine/capacity";
 import type { Finding } from "../engine/diagnose";
-import { slotStats, type Report, type RunSummary, type SeriesPoint } from "../engine/metrics";
+import { SOURCE_LABELS, slotStats, type Report, type RunSummary, type SeriesPoint } from "../engine/metrics";
 import { CHANNEL_LABELS, type SimResult } from "../engine/types";
 import type { Project } from "../lib/store";
 import { duration, simClock } from "../lib/time";
@@ -137,6 +137,37 @@ export default function ReportPage({ result, report: r, capacity, findings, seri
             </tbody>
           </table>
         </div>
+        {r.sources.length ? (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[520px] whitespace-nowrap text-xs" aria-label="進單類型">
+              <thead className="text-left text-slate-500">
+                <tr>
+                  <th className="py-1">進單類型</th>
+                  <th>開始製作</th>
+                  <th className="text-right">單量</th>
+                  <th className="text-right">平均出餐</th>
+                  <th className="text-right">準時做好</th>
+                  <th className="text-right">平均比取餐時間</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.sources.map((x) => (
+                  <tr key={x.kind} className="border-t border-cream-200">
+                    <td className="py-1 font-semibold">{SOURCE_LABELS[x.kind]}</td>
+                    <td>{x.kind === "walkin" ? "排單馬上做" : x.leadMin ? `取餐前 ${x.leadMin} 分` : "進來就做"}</td>
+                    <td className="num text-right">{x.orders}</td>
+                    <td className="num text-right">{Number.isFinite(x.avgCycle) ? duration(x.avgCycle) : "—"}</td>
+                    <td className={`num text-right ${x.onTimeRate < 0.9 ? "font-bold text-red-600" : ""}`}>{Math.round(x.onTimeRate * 100)}%</td>
+                    <td className={`num text-right ${Number.isFinite(x.avgSlackSec) && x.avgSlackSec < 0 ? "text-red-600" : x.tooEarlyRate >= 0.3 ? "text-amber-700" : ""}`}>
+                      {x.kind === "walkin" || !Number.isFinite(x.avgSlackSec) ? "—" : x.avgSlackSec >= 0 ? `提早 ${duration(x.avgSlackSec)}` : `晚 ${duration(-x.avgSlackSec)}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-1 text-[11px] text-slate-500">準時做好：現場進單＝目標 {duration(c.targetSec)} 內；線上與前日預訂單＝在客人取餐時間前做好。</p>
+          </div>
+        ) : null}
       </Section>
 
       {r.items.length ? (

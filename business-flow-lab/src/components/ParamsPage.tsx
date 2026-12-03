@@ -346,8 +346,32 @@ export default function ParamsPage({ config: c, onChange, onPrev, onRun, onGoSte
               <Segmented label="進單方式" value={c.arrivalMode} onChange={(arrivalMode) => set({ arrivalMode })} options={[{ value: "random", label: "隨機進單" }, { value: "uniform", label: "平均進單" }]} />
               <Segmented label="打烊時" value={c.endMode} onChange={(endMode) => set({ endMode })} options={[{ value: "finishRemaining", label: "做完剩下的單" }, { value: "stopAtClose", label: "打烊即停止" }]} />
             </div>
-            <div className="mt-3 max-w-xs">
-              <NumField label="前一天預訂單：取餐前幾分鐘開始做" value={c.preorderLeadMin ?? 20} min={0} suffix="分" onChange={(preorderLeadMin) => set({ preorderLeadMin })} />
+            <div className="mt-4">
+              <h3 className="mb-1 text-sm font-bold text-forest-800">進單類型與開始製作時間</h3>
+              <p className="mb-2 text-xs text-slate-500">線上進單與前日預訂單，時段裡的時間當作「客人取餐時間」，在取餐前幾分鐘送進廚房開始做；分析頁會檢查有沒有在取餐前做好、或做好太早放涼。</p>
+              <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="進單類型與開始製作時間">
+                <div className="rounded-xl border border-cream-200 bg-cream-50 p-2.5">
+                  <div className="text-sm font-bold text-slate-700">現場進單</div>
+                  <div className="text-[11px] text-slate-500">內用、現場點餐外帶</div>
+                  <div className="mt-2 flex h-10 items-center rounded-lg bg-white px-3 text-sm font-semibold text-forest-700">排單馬上做</div>
+                </div>
+                <div className="rounded-xl border border-cream-200 bg-cream-50 p-2.5">
+                  <div className="text-sm font-bold text-slate-700">線上進單</div>
+                  <div className="text-[11px] text-slate-500">外送平台、線上點餐自取</div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <NumField label="取餐前幾分鐘做" value={c.onlineLeadMin ?? 0} min={0} suffix="分" onChange={(onlineLeadMin) => set({ onlineLeadMin })} />
+                    <NumField label="外帶中線上點餐" value={c.onlineTakeoutPct ?? 0} min={0} suffix="%" onChange={(onlineTakeoutPct) => set({ onlineTakeoutPct })} />
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">外送一律算線上進單；0 分＝進來就做。</p>
+                </div>
+                <div className="rounded-xl border border-cream-200 bg-cream-50 p-2.5">
+                  <div className="text-sm font-bold text-slate-700">前日預訂單</div>
+                  <div className="text-[11px] text-slate-500">前一天網路預訂、各時段取餐</div>
+                  <div className="mt-2">
+                    <NumField label="取餐前幾分鐘做" value={c.preorderLeadMin ?? 20} min={0} suffix="分" onChange={(preorderLeadMin) => set({ preorderLeadMin })} />
+                  </div>
+                </div>
+              </div>
             </div>
             <div className="mt-3 flex max-w-xs items-end gap-1.5">
               <NumField label="亂數種子（同一個數字＝同一組訂單）" value={c.seed} onChange={(seed) => set({ seed })} />
