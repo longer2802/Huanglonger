@@ -19,7 +19,7 @@ export function toCsv(rows: unknown[][]): string {
 }
 
 export function parseCsv(text: string): string[][] {
-  const s = text.replace(/^﻿/, "");
+  const s = text.replace(/^\uFEFF/, "");
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";

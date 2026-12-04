@@ -134,10 +134,11 @@ export async function mergeTags(fromId: ID, toId: ID) {
   await save("tags", { ...from, active: false, mergedInto: toId }, `合併到「${to.name}」`);
 }
 
-export async function tagUsage(tagId: ID) {
-  const cs = (await list("customers")).filter((c) => TAG_FIELDS_CUSTOMER.some((f) => c[f]?.includes(tagId))).length;
-  const ps = (await list("products")).filter((p) => TAG_FIELDS_PRODUCT.some((f) => p[f]?.includes(tagId))).length;
-  return { customers: cs, products: ps };
+export function tagUsage(tagId: ID, customers: Customer[], products: Product[]) {
+  return {
+    customers: customers.filter((c) => TAG_FIELDS_CUSTOMER.some((f) => c[f]?.includes(tagId))).length,
+    products: products.filter((p) => TAG_FIELDS_PRODUCT.some((f) => p[f]?.includes(tagId))).length,
+  };
 }
 
 // ---------------- 客戶 ----------------

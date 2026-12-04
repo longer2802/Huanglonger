@@ -101,7 +101,9 @@ const listeners = new Map<string, Set<Listener>>();
 export function subscribe(key: string, fn: Listener) {
   if (!listeners.has(key)) listeners.set(key, new Set());
   listeners.get(key)!.add(fn);
-  return () => listeners.get(key)!.delete(fn);
+  return () => {
+    listeners.get(key)!.delete(fn);
+  };
 }
 function emit(key: string) {
   listeners.get(key)?.forEach((f) => f());
