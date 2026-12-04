@@ -3,7 +3,7 @@
 `npm run build` 產生的 `dist/` 是純靜態網站，可放在任何免費靜態主機。所有資料存在使用者的瀏覽器，不需要後端。
 
 ## 目前已部署
-- Base44：程式碼放在 Base44 app 的 `src/crm/`，以免費的檔案上傳與部署 API 發佈（未使用 Base44 AI 建構額度）。
+- Base44：程式碼放在 Base44 app 的 `src/crm/`，以免費的檔案上傳與部署 API 發佈（未使用 Base44 AI 建構額度）。正式網址：https://smart-crm-2521b23b.base44.app 。更新流程：write-batch 上傳 → 建立檢查點並確認 build_error 為空 → deploy → 以 `BASE=<網址> node e2e/*.e2e.cjs` 驗證。
 
 ## 其他免費選項（擇一）
 | 平台 | 步驟 |
