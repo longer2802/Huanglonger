@@ -7,7 +7,7 @@
 |---|---|
 | TypeScript typecheck（`tsc -b`） | 通過，0 錯誤 |
 | ESLint（`--max-warnings 0`） | 通過 |
-| 單元＋整合測試（vitest + fake-indexeddb） | 4 檔、52 項全部通過 |
+| 單元＋整合測試（vitest + fake-indexeddb） | 5 檔、55 項全部通過（含預設標籤／階段／類別與規格逐字比對） |
 | Production build | 通過 |
 | e2e smoke（Playwright，iPhone 13 寬度） | 25／25 通過：所有頁面可開、無水平溢出、客戶 8 分頁、無 JS 錯誤 |
 | e2e flow（核心流程） | 27／27 通過 |

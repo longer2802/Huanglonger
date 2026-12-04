@@ -65,7 +65,7 @@ export default function ImportDialog({ onClose }: { onClose: () => void }) {
       "客戶匯入範本.csv",
       toCsv([
         IMPORT_FIELDS.map((f) => f.label),
-        ["王範例", "0900-000-001", "sample@example.com", "sample_line", "1990/1/5", "女", "B", "台北市", "工程師", "範例公司", "朋友介紹", "上班族、小家庭", "醫療保障", "（範例資料）"],
+        ["王範例", "0900-000-001", "sample@example.com", "sample_line", "1990/1/5", "女", "B", "台北市", "工程師", "範例公司", "朋友介紹", "上班族、家庭族群", "醫療保障", "（範例資料）"],
       ]),
     );
   };

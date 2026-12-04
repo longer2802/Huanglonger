@@ -40,16 +40,16 @@ export async function loadDemoData() {
 
   const t = today();
   const people: [string, Grade, string, string[], string[], string[], string, number | null][] = [
-    ["陳示範", "A", "1988-03-12", ["上班族", "小家庭"], ["子女教育", "醫療保障"], ["子女教育"], "育兒期", 5000],
-    ["林範例", "A", "1975-11-30", ["企業主"], ["資產配置", "節稅規劃", "財富傳承"], ["財富傳承"], "子女成長期", 50000],
-    ["黃測試", "B", "1996-07-08", ["社會新鮮人", "小資族"], ["儲蓄理財", "意外保障"], ["儲蓄理財"], "社會新鮮人", 3000],
-    ["張樣本", "B", "1960-01-31", ["退休族群", "銀髮族"], ["長期照顧", "醫療保障"], ["長期照顧"], "退休期", 8000],
-    ["李虛構", "C", "1992-02-29", ["上班族"], ["購屋需求"], ["購屋需求"], "新婚期", null],
-    ["王匿名", "C", "1983-12-31", ["專業人士"], ["退休規劃", "投資增值"], ["退休規劃"], "單身工作期", 20000],
+    ["陳示範", "A", "1988-03-12", ["上班族", "家庭族群"], ["教育基金", "醫療保障"], ["教育基金"], "育兒期", 5000],
+    ["林範例", "A", "1975-11-30", ["企業主"], ["資產累積", "稅務規劃", "資產傳承"], ["資產傳承"], "子女成長期", 50000],
+    ["黃測試", "B", "1996-07-08", ["社會新鮮人", "單身族群"], ["資產累積", "意外保障"], ["資產累積"], "社會新鮮人", 3000],
+    ["張樣本", "B", "1960-01-31", ["退休族群"], ["健康管理", "醫療保障"], ["健康管理"], "退休期", 8000],
+    ["李虛構", "C", "1992-02-29", ["上班族"], ["首次購屋"], ["首次購屋"], "新婚期", null],
+    ["王匿名", "C", "1983-12-31", ["上班族", "單身族群"], ["退休規劃", "資產累積"], ["退休規劃"], "單身工作期", 20000],
     ["吳假名", "D", "2003-05-20", ["學生"], ["學習成長"], [], "求學期", 1000],
-    ["周代號", "D", "1970-08-15", ["自營商"], ["事業經營", "風險控管"], ["事業經營"], "空巢期", 15000],
-    ["趙示例", "A", "1991-09-09", ["上班族", "新婚家庭"], ["購車需求", "意外保障"], ["購車需求"], "新婚期", 1200000],
-    ["孫測資", "B", "1985-04-04", ["小家庭"], ["醫療保障", "子女教育"], ["醫療保障"], "育兒期", 4000],
+    ["周代號", "D", "1970-08-15", ["自營商"], ["創業需求", "現金流需求"], ["創業需求"], "空巢期", 15000],
+    ["趙示例", "A", "1991-09-09", ["上班族", "新婚夫妻"], ["汽車換購", "意外保障"], ["汽車換購"], "新婚期", 1200000],
+    ["孫測資", "B", "1985-04-04", ["家庭族群", "新手父母"], ["醫療保障", "教育基金"], ["醫療保障"], "育兒期", 4000],
   ];
   const ids: ID[] = [];
   for (const [i, [name, grade, birthday, segs, needs, primary, lifeStage, budget]] of people.entries()) {
@@ -108,14 +108,14 @@ export async function loadDemoData() {
 
   // 商品
   const prod = async (p: Partial<ReturnType<typeof blankProduct>>) => (await saveProduct({ ...blankProduct(), ...p } as ReturnType<typeof blankProduct>)).id;
-  const p1 = await prod({ name: "示範醫療保障方案", category: "保險", brand: "示範品牌", price: 2500, pricePeriod: "month", segmentTagIds: [T("上班族"), T("小家庭")], needTagIds: [T("醫療保障"), T("意外保障")], lifeStages: ["育兒期", "新婚期", "單身工作期"], ageMin: 18, ageMax: 65, excludeTagIds: [smoker], intro: "示範用商品，非真實商品。", pros: "保障範圍廣\n理賠流程單純", cons: "保費隨年齡調整", risks: "條款以實際契約為準", status: "active" });
-  const p2 = await prod({ name: "示範子女教育儲蓄計畫", category: "金融商品", price: 3000, pricePeriod: "month", segmentTagIds: [T("小家庭"), T("上班族")], needTagIds: [T("子女教育"), T("儲蓄理財")], lifeStages: ["育兒期", "子女成長期"], pros: "專款專用", cons: "提前解約有損失", status: "active" });
-  const p3 = await prod({ name: "示範長照安心方案", category: "保險", price: 6000, pricePeriod: "month", segmentTagIds: [T("銀髮族"), T("退休族群")], needTagIds: [T("長期照顧"), T("醫療保障")], lifeStages: ["準退休", "退休期"], ageMin: 40, ageMax: 75, status: "active" });
-  const p4 = await prod({ name: "示範城市小休旅", category: "汽車", brand: "示範車廠", price: 1150000, pricePeriod: "once", segmentTagIds: [T("上班族"), T("新婚家庭"), T("小家庭")], needTagIds: [T("購車需求")], scenarioTagIds: [scenarioCommute, scenarioFamily], requiredTagIds: [hasCar], lifeStages: ["新婚期", "育兒期"], pros: "油耗低\n空間大", cons: "後座較窄", status: "active" });
-  const p5 = await prod({ name: "示範退休理財顧問", category: "顧問服務", price: 12000, pricePeriod: "year", segmentTagIds: [T("專業人士"), T("高收入族群"), T("企業主")], needTagIds: [T("退休規劃"), T("資產配置"), T("投資增值")], lifeStages: ["單身工作期", "子女成長期", "準退休"], status: "active" });
-  const p6 = await prod({ name: "示範理財入門課程", category: "課程", price: 2400, pricePeriod: "once", segmentTagIds: [T("學生"), T("社會新鮮人"), T("小資族")], needTagIds: [T("儲蓄理財"), T("學習成長")], lifeStages: ["求學期", "社會新鮮人"], status: "active" });
+  const p1 = await prod({ name: "示範醫療保障方案", category: "保險", brand: "示範品牌", price: 2500, pricePeriod: "month", segmentTagIds: [T("上班族"), T("家庭族群")], needTagIds: [T("醫療保障"), T("意外保障")], lifeStages: ["育兒期", "新婚期", "單身工作期"], ageMin: 18, ageMax: 65, excludeTagIds: [smoker], intro: "示範用商品，非真實商品。", pros: "保障範圍廣\n理賠流程單純", cons: "保費隨年齡調整", risks: "條款以實際契約為準", status: "active" });
+  const p2 = await prod({ name: "示範子女教育儲蓄計畫", category: "金融商品", price: 3000, pricePeriod: "month", segmentTagIds: [T("家庭族群"), T("上班族")], needTagIds: [T("教育基金"), T("資產累積")], lifeStages: ["育兒期", "子女成長期"], pros: "專款專用", cons: "提前解約有損失", status: "active" });
+  const p3 = await prod({ name: "示範長照安心方案", category: "保險", price: 6000, pricePeriod: "month", segmentTagIds: [T("準退休族群"), T("退休族群")], needTagIds: [T("健康管理"), T("醫療保障")], lifeStages: ["準退休", "退休期"], ageMin: 40, ageMax: 75, status: "active" });
+  const p4 = await prod({ name: "示範城市小休旅", category: "汽車", brand: "示範車廠", price: 1150000, pricePeriod: "once", segmentTagIds: [T("上班族"), T("新婚夫妻"), T("家庭族群")], needTagIds: [T("汽車換購"), T("交通通勤")], scenarioTagIds: [scenarioCommute, scenarioFamily], requiredTagIds: [hasCar], lifeStages: ["新婚期", "育兒期"], pros: "油耗低\n空間大", cons: "後座較窄", status: "active" });
+  const p5 = await prod({ name: "示範退休理財顧問", category: "顧問服務", price: 12000, pricePeriod: "year", segmentTagIds: [T("上班族"), T("高資產客戶"), T("企業主")], needTagIds: [T("退休規劃"), T("資產累積")], lifeStages: ["單身工作期", "子女成長期", "準退休"], status: "active" });
+  const p6 = await prod({ name: "示範理財入門課程", category: "課程", price: 2400, pricePeriod: "once", segmentTagIds: [T("學生"), T("社會新鮮人")], needTagIds: [T("資產累積"), T("學習成長")], lifeStages: ["求學期", "社會新鮮人"], status: "active" });
   await prod({ name: "示範舊款方案（已停售）", category: "保險", price: 1800, pricePeriod: "month", segmentTagIds: [T("上班族")], needTagIds: [T("醫療保障")], status: "inactive" });
-  const p8 = await prod({ name: "示範企業傳承規劃", category: "顧問服務", price: 60000, pricePeriod: "year", segmentTagIds: [T("企業主")], needTagIds: [T("財富傳承"), T("節稅規劃"), T("資產配置")], lifeStages: ["子女成長期", "空巢期", "準退休"], status: "active" });
+  const p8 = await prod({ name: "示範企業傳承規劃", category: "顧問服務", price: 60000, pricePeriod: "year", segmentTagIds: [T("企業主")], needTagIds: [T("資產傳承"), T("稅務規劃"), T("資產累積")], lifeStages: ["子女成長期", "空巢期", "準退休"], status: "active" });
 
   // 銷售機會（含已成交、多機會同一客戶）
   const opp = async (customer: number, name: string, stage: number, amount: number, product: ID, extra: Record<string, unknown> = {}) =>
