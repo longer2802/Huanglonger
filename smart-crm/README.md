@@ -62,6 +62,7 @@ npm test                                 # 單元＋整合測試（vitest + fake
 npm run build && npm run preview &       # 先啟動預覽
 node e2e/smoke.e2e.cjs                   # 所有頁面開啟、無水平捲動、無 JS 錯誤
 node e2e/flow.e2e.cjs                    # 核心流程端對端測試
+node e2e/offline.e2e.cjs                 # 離線開啟（Service Worker）
 ```
 （e2e 需要 Playwright；`BASE=網址 node e2e/flow.e2e.cjs` 可測試已部署版本。）
 
