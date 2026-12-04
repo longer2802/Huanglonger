@@ -13,6 +13,12 @@
 | e2e flow（核心流程） | 27／27 通過 |
 | e2e offline（Service Worker） | 4／4 通過：斷網重新整理仍可開啟、離線提示、恢復連線提示消失 |
 
+## Base44 版本（app 6b1241a67ee0bfd32521b23b）
+- 全部程式碼（lib 17 檔、元件、App、樣式、24 個頁面）已以免費 write-batch API 上傳到 `src/crm/`；未使用 Base44 AI 額度。
+- 檢查點 `6b1267283b88287f348025ec` 建置成功（build_error 為空）。
+- 預覽網址需要 Base44 擁有者登入（回應 401），因此尚未在 Base44 上跑自動化 e2e。
+- **尚未正式發佈**：依規則，正式環境部署需使用者確認。確認後執行 deploy，再用 `BASE=<網址>` 跑 smoke／flow／offline。
+
 ## 階段進度
 | 階段 | 狀態 |
 |---|---|
