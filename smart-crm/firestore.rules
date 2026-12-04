@@ -1,0 +1,61 @@
+rules_version = '2';
+// Smart CRM — Firestore Security Rules（草稿，尚未在真實 Firebase 專案上測試）
+// 資料路徑：/workspaces/{wsId}/{collection}/{docId}
+// 成員：/workspaces/{wsId}/members/{uid}  { role: "owner" | "admin" | "member" | "viewer" }
+// 原則：只有工作空間成員能讀；member 只能改自己擁有或被指派的資料；不能改 workspaceId / ownerId / createdBy；
+// 不能硬刪除（改用 deletedAt 軟刪除）；照片不放 Firestore（避免大型 Base64）。
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function member(ws) { return signedIn() && exists(/databases/$(db)/documents/workspaces/$(ws)/members/$(request.auth.uid)); }
+    function role(ws) { return get(/databases/$(db)/documents/workspaces/$(ws)/members/$(request.auth.uid)).data.role; }
+    function isAdmin(ws) { return member(ws) && role(ws) in ["owner", "admin"]; }
+    function canWrite(ws) { return member(ws) && role(ws) in ["owner", "admin", "member"]; }
+    function mine(d) { return d.ownerId == request.auth.uid || d.get("assignedUserId", "") == request.auth.uid; }
+    function validMeta(ws) {
+      let d = request.resource.data;
+      return d.workspaceId == ws
+        && d.updatedBy == request.auth.uid
+        && d.version is int
+        && request.resource.size() < 900 * 1024;   // 單筆上限，防止塞入大型 Base64 圖片
+    }
+    function immutableKept() {
+      return request.resource.data.workspaceId == resource.data.workspaceId
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.version == resource.data.version + 1;
+    }
+
+    match /workspaces/{ws} {
+      allow read: if member(ws);
+      allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.plan == "free";          // 不允許用戶端自行升級方案
+      allow update: if isAdmin(ws) && request.resource.data.plan == resource.data.plan;
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if member(ws);
+        allow create: if (signedIn() && uid == request.auth.uid && get(/databases/$(db)/documents/workspaces/$(ws)).data.ownerId == request.auth.uid)
+          || isAdmin(ws);
+        allow update, delete: if isAdmin(ws) && uid != request.auth.uid;
+      }
+
+      match /auditLogs/{id} {
+        allow read: if isAdmin(ws);
+        allow create: if member(ws) && request.resource.data.userId == request.auth.uid;
+        allow update, delete: if false;                    // 操作紀錄不可修改
+      }
+
+      match /{collection}/{id} {
+        allow read: if member(ws) && (isAdmin(ws) || mine(resource.data) || collection in ["tags", "products", "settings"]);
+        allow create: if canWrite(ws) && validMeta(ws)
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.version == 1;
+        allow update: if canWrite(ws) && validMeta(ws) && immutableKept()
+          && (isAdmin(ws) || mine(resource.data));
+        allow delete: if false;                            // 一律軟刪除
+      }
+    }
+  }
+}

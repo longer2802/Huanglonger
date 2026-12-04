@@ -106,6 +106,7 @@ function Shell() {
   const { path } = useRoute();
   const cur = path[0] ?? "";
   const ws = getSession().workspaceId;
+  const online = useOnline();
   const [, force] = useState(0);
   const { tasks } = useTasks(0);
   const todayCount = filterTasks(tasks, "today").length;
@@ -137,6 +138,7 @@ function Shell() {
           {ws === DEMO_WS ? "示範資料" : "正式資料"}
         </button>
       </header>
+      {!online && <div className="demo-banner" role="status">目前離線：資料仍會存在本機，可照常使用</div>}
       {ws === DEMO_WS && <div className="demo-banner">目前是「示範資料」：匿名虛構資料，與正式資料分開</div>}
       <main>
         <Suspense fallback={<Loading />}>
@@ -160,6 +162,21 @@ function Shell() {
       <AskHost />
     </div>
   );
+}
+
+function useOnline() {
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
 }
 
 export default function App() {

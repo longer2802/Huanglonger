@@ -1,5 +1,6 @@
-// 資料存取層：UI 只透過這裡讀寫資料。目前實作為瀏覽器 IndexedDB（本機），
-// 未來可在 DataBackend 介面下加上 Firebase Firestore 同步，而不用改 UI。
+// 資料存取層：UI 與 store.ts 只透過這裡的 list/get/save/softDelete/putFile 讀寫資料。
+// 目前實作為瀏覽器 IndexedDB（本機）。之後接 Firebase Firestore 時，只需替換這個檔案的實作
+// （保持相同函式簽章），UI 不用改。Firestore 版本尚未實作，見 docs/DEPLOYMENT.md。
 import { openDB, type IDBPDatabase } from "idb";
 import { nowIso } from "./dates";
 import type { AuditLog, Collection, CollectionMap, FileRecord, ID, Meta, Workspace } from "./types";
