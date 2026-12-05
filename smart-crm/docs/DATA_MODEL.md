@@ -1,6 +1,6 @@
 # 資料模型
 
-型別定義：`src/lib/types.ts`。儲存：瀏覽器 IndexedDB 資料庫 `smart-crm`（版本 1），每個集合一個 object store，皆有 `workspaceId` 索引。
+型別定義：`src/lib/types.ts`。儲存：瀏覽器 IndexedDB 資料庫 `smart-crm`（版本 2；名稱沿用以保留既有資料），每個集合一個 object store，皆有 `workspaceId` 索引。
 
 ## 共用欄位（Meta）
 每筆主要資料都有：
@@ -42,6 +42,16 @@
 | files | 照片與附件（Blob）：ownerType、ownerId、name、type、size。**只存在本機，不會跨裝置同步** |
 | auditLogs | 操作紀錄：at、userId、action、entity、entityId、detail（不可由 UI 修改） |
 | workspaces | 工作空間清單 |
+| voiceOps（2.0） | 語音操作紀錄：draftId（唯一，防重複寫入）、transcript（辨識後文字，不存錄音）、status（done／undone／failed）、summary、created[]、updated[]（含修改前快照，供撤銷）、error |
+
+### CRM 2.0 新增欄位（全部選填，舊資料不需轉換）
+| 集合 | 欄位 |
+|---|---|
+| customers | gradeStatus（pending 待分級／suggested 系統建議／confirmed 已確認；未設定視為已確認）、gradeReason、ageKnown／ageKnownOn（只知道年齡時）、needSummary、painPoints、concerns、profileHistory[]（field、from、to、source voice／manual／import、at、confirmed、note） |
+| contactLogs | activityStages[]（一次定聯涉及的多個階段）、source（voice／manual） |
+| tasks | unscheduled（待安排）、windowStart（待安排範圍起日，dueDate 為迄日）、repeatMonthlyDay、kind |
+| appointments | timeTbd（時間待確認）、cancelled |
+| settings | voiceTts、voiceCloudConsent、workDays、workStart、workEnd、dailyCapacity、daysOff |
 
 > users、workspaceMembers 兩個集合在雲端版才需要（登入後的使用者與成員角色）；本機單人版以 `u_local` 代表使用者，成員角色規則已寫在 `firestore.rules`。customerTags／productTags 以陣列欄位（`*TagIds`）表示，雲端版若需要可展開成關聯表。
 
@@ -55,4 +65,5 @@
 - 備份還原以 id 合併，同一筆保留 updatedAt 較新的版本，不刪除現有資料。
 
 ## 遷移
+- v1 → v2：只新增 `voiceOps` store（`oldVersion < 2`），不動既有資料。新欄位皆為選填；`applyContactLogs` 在沒有有效聯繫紀錄時保留原本的最近有效聯繫日（手動輸入或匯入的日期），未接電話不會清掉它。
 `db.ts` 的 `upgrade(d, oldVersion)` 依版本逐步建立資料表與索引；新增欄位時由程式讀取端給預設值（例如 `getSettings` 會合併 `defaultSettings()`）。

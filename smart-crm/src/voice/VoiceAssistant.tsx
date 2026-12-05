@@ -390,6 +390,7 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
                   onEdit={() => setEditing(true)}
                   onApplyEdit={applyEdit}
                   onCancelEdit={() => setEditing(false)}
+                  currentCustomerId={init.customerId}
                 />
               )}
 
@@ -476,7 +477,9 @@ function ConfirmationPanel({
   onEdit,
   onApplyEdit,
   onCancelEdit,
+  currentCustomerId,
 }: {
+  currentCustomerId?: ID;
   conv: Conversation;
   onToggle: (a: DraftAction) => void;
   onChoose: (a: DraftAction, id: ID) => void;
@@ -508,6 +511,11 @@ function ConfirmationPanel({
         <p className="small muted">
           客戶：<b>{d.target.name}</b>（{d.target.by}）
         </p>
+      )}
+      {currentCustomerId && d.actions.length > 0 && ((d.target.kind === "existing" && d.target.id !== currentCustomerId) || d.target.kind === "new") && (
+        <div className="voice-err" role="alert">
+          <AlertTriangle size={16} /> 注意：這次的操作對象不是目前頁面的客戶。請確認是否要改成處理「{d.target.kind === "existing" || d.target.kind === "new" ? d.target.name : ""}」。
+        </div>
       )}
       {d.answer && (
         <div className="card">
