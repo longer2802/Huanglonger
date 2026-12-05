@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { ArrowUpDown, ChevronDown, LocateFixed, Map as MapIcon, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ export default function RoutePointsEditor({
   onAddVia,
   onReverse,
   onUseMyLocation,
+  renderSuggestions,
 }) {
   const total = points.length;
   const viaCount = total - 2;
@@ -40,9 +42,10 @@ export default function RoutePointsEditor({
           const label = pointLabel(index, total);
           const isVia = index > 0 && index < total - 1;
           return (
+            <Fragment key={point.id}>
             <div
-              key={point.id}
-              className={cn(
+              data-point-row
+              className={cn("scroll-mt-2",
                 "flex items-center gap-2 rounded-xl px-1.5 py-1",
                 activeIndex === index && "bg-secondary/60"
               )}
@@ -55,7 +58,12 @@ export default function RoutePointsEditor({
                 <Input
                   value={point.value?.label ?? ""}
                   onChange={(event) => onTextChange(index, event.target.value)}
-                  onFocus={() => onFocus(index)}
+                  onFocus={(event) => {
+                    onFocus(index);
+                    // 手機鍵盤彈出時，把輸入框捲到畫面上方，搜尋結果才不會被鍵盤蓋住
+                    const row = event.currentTarget.closest("[data-point-row]");
+                    setTimeout(() => row?.scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+                  }}
                   placeholder={`搜尋${label}站名或地址`}
                   autoComplete="off"
                   className="h-7 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0"
@@ -86,12 +94,17 @@ export default function RoutePointsEditor({
                   type="button"
                   onClick={() => onRemove(index)}
                   title="移除中繼點"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={`移除${label}`}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/20"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
+            {activeIndex === index && renderSuggestions && (
+              <div className="px-0.5 pb-1 pt-1.5">{renderSuggestions(index)}</div>
+            )}
+            </Fragment>
           );
         })}
       </div>

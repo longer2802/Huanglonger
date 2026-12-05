@@ -14,6 +14,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import RouteLayer from "@/components/map/RouteLayer";
+import { haversineMeters } from "@/lib/youbike";
 
 const TAIWAN_BOUNDS = [
   [21.8, 119.4],
@@ -23,6 +24,10 @@ const TAIWAN_BOUNDS = [
 // 縮放層級：縣市總數 → 區域群組 → 個別站點
 const CITY_MAX_ZOOM = 10;
 const STATION_MIN_ZOOM = 14;
+// 街道名稱清楚可見的縮放層級（與騎乘跟隨相同）
+const STREET_ZOOM = 17;
+// 人離路線多近時，規劃後直接拉到自己的位置
+const NEAR_ROUTE_METERS = 3000;
 
 function bikeCount(station, filter) {
   if (filter === "eyb") return station.ebikes || 0;
@@ -105,12 +110,48 @@ function FollowUser({ position, follow }) {
     }
     if (!position) return;
     if (!zoomedRef.current || map.getZoom() < 15) {
-      map.flyTo([position.lat, position.lng], 17, { duration: 0.8 });
+      map.flyTo([position.lat, position.lng], STREET_ZOOM, { duration: 0.8 });
       zoomedRef.current = true;
     } else {
       map.panTo([position.lat, position.lng], { animate: true, duration: 0.5 });
     }
   }, [position, follow, map]);
+  return null;
+}
+
+// 按下規劃路線後：人就在路線附近時，直接放大到自己的位置，看得清楚附近街道名稱。
+// 人離路線很遠（例如在家先排明天的路線）則維持整條路線的預覽。
+function ZoomToUserOnPlan({ route, position, riding }) {
+  const map = useMap();
+  const handledRef = useRef(null);
+  const timerRef = useRef(null);
+  useEffect(() => {
+    if (riding || !route || !position || handledRef.current === route) return;
+    handledRef.current = route;
+    const near = (route.stops || []).some(
+      (stop) => Number.isFinite(stop?.lat) && Number.isFinite(stop?.lng) && haversineMeters(stop, position) <= NEAR_ROUTE_METERS
+    );
+    if (!near) return;
+    clearTimeout(timerRef.current);
+    // 等整條路線的預覽框選完再拉近，才不會被蓋掉
+    timerRef.current = setTimeout(() => {
+      map.flyTo([position.lat, position.lng], STREET_ZOOM, { duration: 0.8 });
+    }, 450);
+  }, [route, position, riding, map]);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+  return null;
+}
+
+// 車頭朝上（地圖旋轉）時鎖定手勢，避免拖曳方向錯亂；並把地圖物件交給外層（放大縮小按鈕用）
+function MapLock({ locked, onMapReady }) {
+  const map = useMap();
+  useEffect(() => {
+    onMapReady?.(map);
+  }, [map, onMapReady]);
+  useEffect(() => {
+    const handlers = [map.dragging, map.touchZoom, map.doubleClickZoom, map.scrollWheelZoom, map.boxZoom, map.keyboard];
+    handlers.forEach((handler) => handler && (locked ? handler.disable() : handler.enable()));
+  }, [locked, map]);
   return null;
 }
 
@@ -187,6 +228,10 @@ export default function StationMap({
   follow = false,
   onUserDrag,
   resizeKey,
+  hideGroups = false,
+  locked = false,
+  onMapReady,
+  riding = false,
 }) {
   const [zoom, setZoom] = useState(8);
   const [viewport, setViewport] = useState(null);
@@ -212,6 +257,8 @@ export default function StationMap({
         .map((station) => ({ type: "station", station }));
     }
 
+    // 預覽／騎乘時不顯示數量泡泡，讓路線更清楚
+    if (hideGroups) return [];
     const groups = new Map();
     if (zoom <= CITY_MAX_ZOOM) {
       // 各縣市一個泡泡，顯示可借車輛總數
@@ -242,7 +289,7 @@ export default function StationMap({
         lng: group.lng / group.count,
       }))
       .filter((group) => inView(group.lat, group.lng, cell));
-  }, [filtered, filter, zoom, viewport]);
+  }, [filtered, filter, zoom, viewport, hideGroups]);
 
   const handleChange = (map) => {
     const bounds = map.getBounds();
@@ -274,7 +321,9 @@ export default function StationMap({
       <FlyTo focus={focus} />
       <ResizeWatcher resizeKey={resizeKey} />
       <FollowUser position={userPosition} follow={follow} />
-      <RouteLayer trip={route} />
+      <ZoomToUserOnPlan route={route} position={userPosition} riding={riding} />
+      <MapLock locked={locked} onMapReady={onMapReady} />
+      <RouteLayer trip={route} riding={riding} />
       {track.length > 1 && (
         <Polyline
           positions={track}
