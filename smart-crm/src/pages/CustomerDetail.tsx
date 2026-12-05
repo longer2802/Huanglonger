@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { CalendarPlus, Edit3, FileText, Handshake, LifeBuoy, Paperclip, PhoneCall, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import { CalendarPlus, Edit3, FileText, Handshake, LifeBuoy, Mic, Paperclip, PhoneCall, Plus, Trash2, UserPlus, Users } from "lucide-react";
+import { openVoice } from "../voice/VoiceAssistant";
+import { profileCompleteness } from "../voice/draft";
 import { Avatar, Empty, ErrorBox, GradeBadge, Loading, Tabs, TagList, ask, errToast, maskEmail, maskPhone, money, toast, Field, Modal } from "../components/ui";
 import { ATTACH_TYPES, MAX_FILE_BYTES, deleteFile, get, list, listFiles, putFile, softDelete } from "../lib/db";
 import { go, useLive, useRoute, useTagMap } from "../lib/hooks";
@@ -19,7 +21,7 @@ export default function CustomerDetail({ id }: { id: string }) {
   const { data, error } = useLive(async () => {
     const c = await get("customers", id);
     if (!c) return { c: undefined };
-    const [settings, logs, opps, cases, txs, products, rels, refs, customers, tags, recs, history, files] = await Promise.all([
+    const [settings, logs, opps, cases, txs, products, rels, refs, customers, tags, recs, history, files, appts, ctasks] = await Promise.all([
       getSettings(),
       list("contactLogs"),
       list("salesOpportunities"),
@@ -33,6 +35,8 @@ export default function CustomerDetail({ id }: { id: string }) {
       list("recommendationResults"),
       list("customerGradeHistory"),
       listFiles(),
+      list("appointments"),
+      list("tasks"),
     ]);
     return {
       c,
@@ -48,6 +52,8 @@ export default function CustomerDetail({ id }: { id: string }) {
       tags,
       dismissed: new Set(recs.filter((r) => r.customerId === id && r.dismissed).map((r) => r.productId)),
       history: history.filter((h) => h.customerId === id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      appts: appts.filter((a) => a.customerId === id && !a.cancelled && a.date >= today()).sort((a, b) => (a.date + (a.time ?? "")).localeCompare(b.date + (b.time ?? ""))),
+      ctasks: ctasks.filter((x) => x.customerId === id && !x.done).sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
       files: files.filter((f) => f.ownerId === id && (f.ownerType === "customer" || f.ownerType === "contact") && f.id !== c.photoId),
     };
   }, [id]);
@@ -110,7 +116,7 @@ export default function CustomerDetail({ id }: { id: string }) {
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
               <h1 style={{ fontSize: 20 }}>{c.name}</h1>
               {c.nickname && <span className="muted">（{c.nickname}）</span>}
-              <GradeBadge grade={c.grade} />
+              <GradeBadge grade={c.grade} status={c.gradeStatus} />
             </div>
             <div className="meta muted small">
               {c.code}
@@ -150,7 +156,37 @@ export default function CustomerDetail({ id }: { id: string }) {
         </div>
       </div>
 
-      <div style={{ marginTop: 12 }}>
+      <CustomerSummary
+        data={data}
+        recName={(() => {
+          const r = recs.find((x) => !x.excluded && !data.dismissed.has(x.productId));
+          return r ? `${prodName(r.productId)}（${r.level}）` : "";
+        })()}
+        needNames={(c.primaryNeedTagIds.length ? c.primaryNeedTagIds : c.needTagIds).map((x) => tagMap.get(x)?.name).filter(Boolean) as string[]}
+      />
+      <div className="cust-actions4">
+        <button onClick={() => openVoice({ mode: "contact", customerId: c.id })}>
+          <Mic size={22} /> 語音紀錄
+        </button>
+        {c.phone ? (
+          <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} onClick={() => setTimeout(() => setDlg("log"), 400)}>
+            <PhoneCall size={22} /> 電話聯繫
+          </a>
+        ) : (
+          <button onClick={() => setDlg("log")}>
+            <PhoneCall size={22} /> 電話聯繫
+          </button>
+        )}
+        <button onClick={() => setDlg("case")}>
+          <LifeBuoy size={22} /> 新增服務
+        </button>
+        <button onClick={() => setDlg("appt")}>
+          <CalendarPlus size={22} /> 安排行程
+        </button>
+      </div>
+
+      <div style={{ marginTop: 16 }}>
+        <div className="small muted" style={{ marginBottom: 4 }}>完整資料</div>
         <Tabs tabs={tabs} value={tab} onChange={setTab} />
       </div>
 
@@ -620,6 +656,67 @@ function FilesTab({ id, note, files, onSaveNote }: { id: string; note: string; f
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+type SummaryData = {
+  c: import("../lib/types").Customer;
+  logs: ContactLog[];
+  cases: import("../lib/types").ServiceCase[];
+  appts: import("../lib/types").Appointment[];
+  ctasks: import("../lib/types").CustomTask[];
+};
+
+/** 簡化摘要：一眼看到要做什麼（其他資料放在下方「完整資料」） */
+function CustomerSummary({ data, recName, needNames }: { data: SummaryData; recName: string; needNames: string[] }) {
+  const { c } = data;
+  const openCases = data.cases.filter((x) => x.status !== "已完成" && x.status !== "已取消");
+  const todo: { text: string; href?: string }[] = [
+    ...data.appts.slice(0, 2).map((a) => ({ text: `行程 ${fmtDate(a.date)}${a.time ? " " + a.time : "（時間待確認）"} ${a.title}` })),
+    ...openCases.slice(0, 2).map((x) => ({ text: `服務 ${x.priority} ${x.title}（${x.status}）`, href: `#/service/${x.id}` })),
+    ...data.ctasks.slice(0, 3).map((x) => ({ text: `待辦 ${x.unscheduled ? "待安排" : fmtDate(x.dueDate)} ${x.title}` })),
+  ];
+  const comp = profileCompleteness(c);
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <dl className="kv">
+        <dt>主要需求</dt>
+        <dd>{c.needSummary || needNames.join("、") || "尚未記錄"}</dd>
+        {c.gradeReason && (
+          <>
+            <dt>分級原因</dt>
+            <dd>{c.gradeReason}</dd>
+          </>
+        )}
+        <dt>最近聯繫</dt>
+        <dd>{data.logs[0] ? `${isoToDate(data.logs[0].at)}・${data.logs[0].result}` : "尚無紀錄"}</dd>
+        <dt>下次聯繫</dt>
+        <dd>{c.doNotContact || c.marketingConsent === false ? "不安排行銷定聯" : fmtDate(c.nextContactDate)}</dd>
+        <dt>重點待辦</dt>
+        <dd>
+          {todo.length === 0
+            ? "—"
+            : todo.map((x, i) => (
+                <div key={i}>{x.href ? <a href={x.href}>{x.text}</a> : x.text}</div>
+              ))}
+        </dd>
+        <dt>推薦商品</dt>
+        <dd>{recName || "—"}</dd>
+      </dl>
+      {data.logs.length > 0 && (
+        <ul className="timeline" style={{ marginTop: 8 }}>
+          {data.logs.slice(0, 2).map((l) => (
+            <li key={l.id} className={l.effective ? "" : "off"}>
+              <div className="when">
+                {isoToDate(l.at)}・{l.channel}・{l.result}
+              </div>
+              <div className="ellipsis">{l.content || "（無內容）"}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {comp.missing.length > 0 && <p className="small muted" style={{ marginTop: 8 }}>下次聊天可以順便了解：{comp.missing.slice(0, 3).join("、")}</p>}
     </div>
   );
 }

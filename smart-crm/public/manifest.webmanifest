@@ -1,6 +1,6 @@
 {
-  "name": "Smart CRM 智慧業務客戶經營系統",
-  "short_name": "Smart CRM",
+  "name": "智能客戶管理系統CRM",
+  "short_name": "智能CRM",
   "description": "客戶分級定聯、銷售流程、服務案件、商品推薦。資料存在你的裝置。",
   "lang": "zh-Hant-TW",
   "start_url": "./",

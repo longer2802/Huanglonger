@@ -312,6 +312,8 @@ function rebuild(d: Draft, data: VoiceData, ctx: Ctx): Draft {
     for (const [k, v] of Object.entries(profile)) {
       if (k === "budgetPeriod") continue;
       const before = currentValue(cust, k);
+      // 自由文字（需求描述、煩惱、顧慮）換句話說不算衝突，原文會留在聯繫紀錄裡
+      if ((k === "needSummary" || k === "painPoints" || k === "concerns") && before) continue;
       if (before === "" || before == null) fill[k] = v;
       else if (String(before) !== String(v)) {
         const budgetChange = k === "budgetMax" && /(改成|改為|調整|變成|不是)/.test(allText);

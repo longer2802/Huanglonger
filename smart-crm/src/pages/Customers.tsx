@@ -211,7 +211,7 @@ export default function Customers() {
                 <div className="row-main">
                   <div className="row" style={{ gap: 6 }}>
                     <b>{c.name}</b>
-                    <GradeBadge grade={c.grade} />
+                    <GradeBadge grade={c.grade} status={c.gradeStatus} />
                   </div>
                   <div className="meta">
                     {c.code}

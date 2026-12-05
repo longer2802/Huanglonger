@@ -17,7 +17,7 @@ export default function Calendar() {
   const [sel, setSel] = useState(t);
   const [view, setView] = useState<"month" | "agenda">("month");
   const [dlg, setDlg] = useState<{ date?: string; existing?: Appointment } | null>(null);
-  const appts = useLive(() => list("appointments")).data;
+  const appts = useLive(async () => (await list("appointments")).filter((a) => !a.cancelled)).data;
   const customers = useLive(() => list("customers")).data ?? [];
   const { tasks } = useTasks(62);
   const open = useMemo(() => tasks.filter((x) => !x.done && x.source !== "appointment"), [tasks]);
@@ -30,7 +30,7 @@ export default function Calendar() {
   const name = (id?: string) => customers.find((c) => c.id === id)?.name;
 
   const exportIcs = () => {
-    download(`smart-crm_${t}.ics`, buildIcs(appts.filter((a) => a.date >= addDays(t, -30)), sortTasks(open)), "text/calendar;charset=utf-8");
+    download(`crm_${t}.ics`, buildIcs(appts.filter((a) => a.date >= addDays(t, -30)), sortTasks(open)), "text/calendar;charset=utf-8");
     toast("已下載 .ics（一次性匯出，不會自動同步）");
   };
 

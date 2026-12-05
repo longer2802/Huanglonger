@@ -244,7 +244,7 @@ describe("隔離、標籤、檔案、備份", () => {
     // 重複還原不會產生重複資料
     const again = await restoreBackup(parseBackup(text));
     expect(again.added).toBe(0);
-    expect(() => parseBackup("{}")).toThrow("不是 Smart CRM");
+    expect(() => parseBackup("{}")).toThrow("不是智能客戶管理系統CRM");
     expect(() => parseBackup("not json")).toThrow("JSON");
   });
 

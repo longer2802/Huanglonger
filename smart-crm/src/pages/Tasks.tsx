@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, CalendarClock, Check, Download, Plus, RotateCcw } from "lucide-react";
 import { Empty, Loading, Modal, PageHeader, Tabs, Field, toast } from "../components/ui";
-import { useTasks } from "../lib/hooks";
+import { useRoute, useTasks } from "../lib/hooks";
 import { addDays, fmtDate, today, weekdayLabel } from "../lib/dates";
 import { filterTasks, sortTasks, type Task, type TaskView } from "../lib/tasks";
 import { buildIcs } from "../lib/ics";
@@ -12,7 +12,8 @@ import { TaskDialog } from "./dialogs";
 
 export default function Tasks() {
   const { tasks, loading } = useTasks(31);
-  const [view, setView] = useState<TaskView>("today");
+  const { query } = useRoute();
+  const [view, setView] = useState<TaskView>(() => (["today", "week", "month", "overdue", "done"].includes(query.get("f") ?? "") ? (query.get("f") as TaskView) : "today"));
   const [adding, setAdding] = useState(false);
   const [moving, setMoving] = useState<Task | null>(null);
   if (loading) return <Loading />;
@@ -23,7 +24,7 @@ export default function Tasks() {
 
   const exportIcs = async () => {
     const appts = (await list("appointments")).filter((a) => a.date >= t);
-    download(`smart-crm_${t}.ics`, buildIcs(appts, sortTasks(filterTasks(tasks, "month", t))), "text/calendar;charset=utf-8");
+    download(`crm_${t}.ics`, buildIcs(appts, sortTasks(filterTasks(tasks, "month", t))), "text/calendar;charset=utf-8");
     toast("已下載 .ics，可匯入 Google 日曆或手機行事曆（一次性匯出，不會自動同步）");
   };
 

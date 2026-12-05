@@ -1,3 +1,4 @@
+import { completeCustomTask } from "../voice/executor";
 import { Cake, CalendarClock, Gift, Handshake, LifeBuoy, ListTodo, PhoneCall } from "lucide-react";
 import { errToast, toast } from "../components/ui";
 import { get } from "../lib/db";
@@ -39,8 +40,8 @@ export async function completeTask(t: Task) {
       return;
     }
     if (t.source === "custom" && t.refId) {
-      const ct = await get("tasks", t.refId);
-      if (ct) await saveCustomTask({ ...ct, done: true, doneAt: nowIso() });
+      // 每月固定日的待辦完成後會自動產生下個月的一筆
+      await completeCustomTask(t.refId);
     } else {
       await setTaskState(t.key, { done: true, doneAt: nowIso(), title: t.title, source: t.source, customerId: t.customerId ?? "" });
     }

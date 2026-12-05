@@ -205,8 +205,9 @@ export async function saveCustomer(input: CustomerInput, reason?: string): Promi
 export async function changeGrade(customerId: ID, to: Grade, reason?: string) {
   const c = await get("customers", customerId);
   if (!c) throw new Error("找不到客戶");
-  if (c.grade === to) return c;
-  return saveCustomer({ ...c, grade: to }, reason || "調整等級");
+  if (c.grade === to && c.gradeStatus !== "pending" && c.gradeStatus !== "suggested") return c;
+  // 使用者手動調整 = 已確認等級；語音秘書之後不會自動覆蓋
+  return saveCustomer({ ...c, grade: to, gradeStatus: c.gradeStatus ? "confirmed" : c.gradeStatus, gradeReason: reason || c.gradeReason }, reason || "調整等級");
 }
 
 /** 批次加標籤 */

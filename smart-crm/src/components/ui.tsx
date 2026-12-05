@@ -277,7 +277,8 @@ export function TagList({ ids, tagMap, max = 6 }: { ids: ID[]; tagMap: Map<ID, T
 
 // ---------------- 顯示 ----------------
 
-export function GradeBadge({ grade }: { grade: Grade }) {
+export function GradeBadge({ grade, status }: { grade: Grade; status?: "pending" | "suggested" | "confirmed" }) {
+  if (status === "pending") return <span className="grade grade-P" title={`待分級（暫依 ${grade} 級週期提醒）`}>待分級</span>;
   return <span className={`grade grade-${grade}`}>{grade} 級</span>;
 }
 

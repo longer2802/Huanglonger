@@ -1,4 +1,4 @@
-// Smart CRM Service Worker：只快取網站本身（App 外殼），讓 App 可以離線開啟。
+// 智能客戶管理系統CRM Service Worker：只快取網站本身（App 外殼），讓 App 可以離線開啟。
 // 客戶資料在 IndexedDB，本來就在本機，不經過這裡；不做背景推播或背景同步。
 const CACHE = "smart-crm-v2";
 self.addEventListener("install", (e) => {

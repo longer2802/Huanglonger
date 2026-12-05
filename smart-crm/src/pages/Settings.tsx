@@ -52,6 +52,71 @@ export default function SettingsPage() {
         </fieldset>
 
         <fieldset>
+          <legend>語音秘書</legend>
+          <label className="check">
+            <input type="checkbox" checked={f.voiceTts !== false} onChange={(e) => save({ voiceTts: e.target.checked }, e.target.checked ? "已開啟語音回覆" : "已關閉語音回覆")} />
+            語音回覆（由手機朗讀問題與結果，可隨時關閉）
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!f.voiceCloudConsent}
+              onChange={(e) => save({ voiceCloudConsent: e.target.checked }, e.target.checked ? "已同意使用瀏覽器語音辨識" : "已停用瀏覽器語音辨識，改用文字輸入")}
+            />
+            允許使用瀏覽器語音辨識
+          </label>
+          <p className="small muted" style={{ margin: 0 }}>
+            語音辨識由瀏覽器（Chrome／Safari 等）提供，聲音可能傳送到瀏覽器廠商的伺服器轉文字；本系統不保存錄音，也不使用付費 AI。不同意時仍可用鍵盤聽寫或打字，功能相同。
+          </p>
+        </fieldset>
+
+        <fieldset>
+          <legend>工作時間與每日容量</legend>
+          <div className="small muted">工作日</div>
+          <div className="chips">
+            {["一", "二", "三", "四", "五", "六", "日"].map((w, i) => {
+              const days = f.workDays?.length ? f.workDays : [1, 2, 3, 4, 5];
+              const on = days.includes(i + 1);
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  className={`chip ${on ? "chip-on" : ""}`}
+                  aria-pressed={on}
+                  onClick={() => {
+                    const next = on ? days.filter((x) => x !== i + 1) : [...days, i + 1].sort();
+                    if (next.length) save({ workDays: next });
+                  }}
+                >
+                  週{w}
+                </button>
+              );
+            })}
+          </div>
+          <div className="form form-2">
+            <Field label="上班時間">
+              <input type="time" value={f.workStart || "09:00"} onChange={(e) => e.target.value && save({ workStart: e.target.value })} />
+            </Field>
+            <Field label="下班時間">
+              <input type="time" value={f.workEnd || "18:00"} onChange={(e) => e.target.value && save({ workEnd: e.target.value })} />
+            </Field>
+            <Field label="每日可處理件數" hint="超過時首頁會提醒，截止日不會自動延後">
+              <input type="number" min={1} max={50} value={f.dailyCapacity || 8} onChange={(e) => setF({ ...f, dailyCapacity: Number(e.target.value) })} onBlur={() => f.dailyCapacity && f.dailyCapacity >= 1 && f.dailyCapacity <= 50 && save({ dailyCapacity: Math.round(f.dailyCapacity) })} />
+            </Field>
+            <Field label="休假日（每行一個，YYYY-MM-DD）">
+              <textarea
+                rows={2}
+                defaultValue={(f.daysOff ?? []).join("\n")}
+                onBlur={(e) => {
+                  const v = e.target.value.split(/\s+/).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x));
+                  save({ daysOff: v });
+                }}
+              />
+            </Field>
+          </div>
+        </fieldset>
+
+        <fieldset>
           <legend>ABCD 定聯週期</legend>
           <p className="small muted" style={{ margin: 0 }}>
             下次應聯繫日 = 最近有效聯繫日 + 週期。以「月」計算時採日曆月份（例如 1/31 + 1 個月 = 2/28）。修改後會立即重算所有客戶。
@@ -120,7 +185,7 @@ export default function SettingsPage() {
             onClick={async () => {
               const ok = await ask({
                 title: "清除這台裝置上的所有資料",
-                message: "會刪除這個瀏覽器中 Smart CRM 的全部資料（正式資料、示範資料、照片、設定）。此動作無法復原，請先確認已匯出備份。",
+                message: "會刪除這個瀏覽器中 本系統 的全部資料（正式資料、示範資料、照片、設定）。此動作無法復原，請先確認已匯出備份。",
                 danger: true,
                 confirmText: "永久清除",
                 requireText: "清除資料",
@@ -133,7 +198,7 @@ export default function SettingsPage() {
                   const r = indexedDB.deleteDatabase("smart-crm");
                   r.onsuccess = () => res();
                   r.onerror = () => rej(r.error);
-                  r.onblocked = () => rej(new Error("請關閉其他開著 Smart CRM 的分頁後再試"));
+                  r.onblocked = () => rej(new Error("請關閉其他開著 本系統 的分頁後再試"));
                 });
                 try {
                   localStorage.removeItem("smart-crm-workspace");

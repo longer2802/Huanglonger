@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { BarChart3, CheckSquare, Home, Menu, Package, Users } from "lucide-react";
+import { CheckSquare, Home, Menu, Mic, Users } from "lucide-react";
 import { AskHost, ErrorBox, Loading, Toasts, ask } from "./components/ui";
 import { DEMO_WS, MAIN_WS, ensureWorkspaces, getSession, setWorkspace } from "./lib/db";
 import { ensureDefaultTags, getSettings } from "./lib/store";
@@ -7,6 +7,7 @@ import { useRoute, useSettings, useTasks } from "./lib/hooks";
 import { filterTasks } from "./lib/tasks";
 import { setAppBadge } from "./lib/pwa";
 import Dashboard from "./pages/Dashboard";
+import { VoiceHost, openVoice } from "./voice/VoiceAssistant";
 
 const Customers = lazy(() => import("./pages/Customers"));
 const CustomerDetail = lazy(() => import("./pages/CustomerDetail"));
@@ -95,12 +96,11 @@ function Page() {
 const NAV = [
   { href: "#/", key: "", label: "首頁", icon: Home },
   { href: "#/customers", key: "customers", label: "客戶", icon: Users },
+  { href: "", key: "voice", label: "語音助理", icon: Mic },
   { href: "#/tasks", key: "tasks", label: "任務", icon: CheckSquare },
-  { href: "#/products", key: "products", label: "商品", icon: Package },
-  { href: "#/reports", key: "reports", label: "報表", icon: BarChart3 },
   { href: "#/more", key: "more", label: "更多", icon: Menu },
 ];
-const MORE_KEYS = ["more", "opportunities", "service", "calendar", "referrals", "tags", "backup", "team", "settings"];
+const MORE_KEYS = ["more", "products", "reports", "opportunities", "service", "calendar", "referrals", "tags", "backup", "team", "settings"];
 
 function Shell() {
   const { path } = useRoute();
@@ -132,7 +132,7 @@ function Shell() {
       <header className="topbar">
         <a className="brand" href="#/">
           <img src="./icon.svg" width={26} height={26} alt="" />
-          <span>Smart CRM</span>
+          <span>智能客戶管理系統CRM</span>
         </a>
         <button className={`ws-pill ${ws === DEMO_WS ? "demo" : ""}`} onClick={switchWs} aria-label="切換資料空間">
           {ws === DEMO_WS ? "示範資料" : "正式資料"}
@@ -149,6 +149,13 @@ function Shell() {
         {NAV.map((n) => {
           const on = n.key === cur || (n.key === "more" && MORE_KEYS.includes(cur));
           const Icon = n.icon;
+          if (n.key === "voice")
+            return (
+              <button key="voice" className="nav-voice" onClick={() => openVoice({ mode: "auto", customerId: cur === "customers" && path[1] && path[1] !== "new" ? path[1] : undefined })}>
+                <Icon size={22} />
+                <span>{n.label}</span>
+              </button>
+            );
           return (
             <a key={n.key} href={n.href} className={on ? "on" : ""} aria-current={on ? "page" : undefined}>
               <Icon size={22} />
@@ -160,6 +167,7 @@ function Shell() {
       </nav>
       <Toasts />
       <AskHost />
+      <VoiceHost />
     </div>
   );
 }

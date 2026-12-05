@@ -15,10 +15,10 @@ function stamp() {
 }
 
 export function buildIcs(appointments: Appointment[], tasks: Task[]): string {
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Smart CRM//ZH-TW", "CALSCALE:GREGORIAN", "X-WR-TIMEZONE:Asia/Taipei"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CRM//ZH-TW", "CALSCALE:GREGORIAN", "X-WR-TIMEZONE:Asia/Taipei"];
   const st = stamp();
   for (const a of appointments) {
-    if (a.deletedAt) continue;
+    if (a.deletedAt || a.cancelled) continue;
     lines.push("BEGIN:VEVENT", `UID:${a.id}@smart-crm`, `DTSTAMP:${st}`);
     if (a.time) {
       const [h, m] = a.time.split(":").map(Number);
@@ -31,7 +31,7 @@ export function buildIcs(appointments: Appointment[], tasks: Task[]): string {
     } else {
       lines.push(`DTSTART;VALUE=DATE:${ymd(a.date)}`, `DTEND;VALUE=DATE:${ymd(addDays(a.date, 1))}`);
     }
-    lines.push(`SUMMARY:${esc(a.title)}`);
+    lines.push(`SUMMARY:${esc(a.title + (a.timeTbd ? "（時間待確認）" : ""))}`);
     if (a.location) lines.push(`LOCATION:${esc(a.location)}`);
     if (a.note) lines.push(`DESCRIPTION:${esc(a.note)}`);
     lines.push("END:VEVENT");

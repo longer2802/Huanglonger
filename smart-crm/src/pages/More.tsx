@@ -26,7 +26,7 @@ export default function More() {
         ))}
       </nav>
       <p className="small muted" style={{ marginTop: 20 }}>
-        Smart CRM 免費使用、不使用付費 AI、不上傳客戶資料。資料存在這台裝置，請定期備份。
+        智能客戶管理系統CRM 免費使用、不使用付費 AI、不上傳客戶資料。資料存在這台裝置，請定期備份。
       </p>
     </>
   );

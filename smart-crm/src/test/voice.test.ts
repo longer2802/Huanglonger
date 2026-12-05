@@ -370,3 +370,16 @@ describe("撤銷、多意圖、引導式對話、排程、商品", () => {
     expect((await get("customers", c.id))?.city).toBe("台中");
   });
 });
+
+describe("同名客戶判斷", () => {
+  it("談話主題（需求）相符不會自動選人，仍要詢問；身分線索（城市）可以縮小", async () => {
+    const tags = await list("tags");
+    const retire = tags.find((t) => t.name === "退休規劃")!.id;
+    await mkCustomer("王志明", { gender: "男", needTagIds: [retire] });
+    const b = await mkCustomer("王建明", { gender: "男", city: "高雄" });
+    const d = await say("今天跟王先生見面聊退休規劃");
+    expect(d.target.kind).toBe("ambiguous");
+    const d2 = await say("今天跟高雄的王先生見面聊退休規劃");
+    expect(d2.target).toMatchObject({ kind: "existing", id: b.id });
+  });
+});

@@ -69,7 +69,7 @@ export function parseBackup(text: string): Backup {
     throw new Error("不是有效的備份檔（JSON 格式錯誤）");
   }
   const b = j as Backup;
-  if (!b || b.format !== BACKUP_FORMAT) throw new Error("不是 Smart CRM 的備份檔");
+  if (!b || b.format !== BACKUP_FORMAT) throw new Error("不是智能客戶管理系統CRM的備份檔");
   if (typeof b.version !== "number" || b.version > BACKUP_VERSION) throw new Error("備份檔版本較新，請先更新 App");
   if (!b.data || typeof b.data !== "object") throw new Error("備份檔缺少資料");
   return b;

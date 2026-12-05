@@ -51,21 +51,27 @@ export function resolveCustomer(
       const boss = cands.filter((c) => c.occupation === "企業主" || /董|總|老闆/.test(c.nickname ?? ""));
       if (boss.length) cands = boss;
     }
-    // 「上次談退休的王先生」：用口述中的需求、職業、城市縮小範圍
+    // 「高雄的王先生」「開公司的王先生」：只用職業、公司、城市這類「身分線索」縮小範圍。
+    // 需求（例如「聊退休規劃」）是談話主題，不足以判斷是哪一位 → 只把相符的人排在前面，仍然要詢問。
+    let hint = "";
+    if (cands.length > 1) {
+      const idHit = cands.filter((c) => [c.occupation, c.company, c.city].some((w) => w && w.length >= 2 && text.includes(w.slice(0, 2))));
+      if (idHit.length >= 1 && idHit.length < cands.length) {
+        cands = idHit;
+        hint = "＋身分線索";
+      }
+    }
     if (cands.length > 1 && ctx.tags) {
       const tm = new Map(ctx.tags.map((t) => [t.id, t]));
-      const narrowed = cands.filter((c) => {
-        const words = [c.occupation, c.company, c.city, c.needSummary, ...c.needTagIds.map((id) => tm.get(id)?.name)].filter(Boolean) as string[];
-        return words.some((w) => w && text.includes(w.slice(0, 2)));
-      });
-      if (narrowed.length >= 1 && narrowed.length < cands.length) cands = narrowed;
+      const topical = (c: Customer) => [c.needSummary, ...c.needTagIds.map((id) => tm.get(id)?.name)].some((w) => w && text.includes(w.slice(0, 2)));
+      cands = [...cands.filter(topical), ...cands.filter((c) => !topical(c))];
     }
     // 目前畫面或上一句提到的客戶優先
     if (cands.length > 1) {
       const pref = cands.find((c) => c.id === ctx.currentId) ?? cands.find((c) => c.id === ctx.lastId);
       if (pref) return { status: "found", customer: pref, by: "對話中的客戶" };
     }
-    if (cands.length === 1) return { status: "found", customer: cands[0], by: "稱謂" };
+    if (cands.length === 1) return { status: "found", customer: cands[0], by: `稱謂${hint}` };
     if (cands.length > 1) return { status: "ambiguous", candidates: cands, ref: titled.raw };
     return { status: "none", ref: titled.raw };
   }

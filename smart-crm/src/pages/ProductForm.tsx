@@ -8,6 +8,7 @@ import { compressImage } from "../lib/image";
 import { LIFE_STAGES, REGULATED_CATEGORIES, type Currency, type PricePeriod } from "../lib/types";
 import { validateProduct } from "../lib/validate";
 import { today } from "../lib/dates";
+import { ProductVoicePanel } from "../voice/ProductVoicePanel";
 
 type Pending = { blob: Blob; url: string };
 const TEXT_FIELDS: [keyof ProductInput, string][] = [
@@ -102,6 +103,7 @@ export default function ProductForm({ id }: { id?: string }) {
           submit();
         }}
       >
+        <ProductVoicePanel form={f} tags={tags} categories={data.settings.productCategories} consent={!!data.settings.voiceCloudConsent} onApply={(p) => setF({ ...f, ...p })} />
         <fieldset>
           <legend>商品照片（最多 8 張）</legend>
           <div className="thumbs">
