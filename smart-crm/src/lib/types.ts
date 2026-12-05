@@ -82,6 +82,29 @@ export interface Customer extends Meta {
   nextContactDate: DateStr;
   photoId?: ID | "";
   assignedUserId: ID;
+  // ---- 2.0 語音秘書新增（皆為選填，舊資料不受影響）----
+  /** 分級狀態：待分級（資料不足）／系統建議／使用者確認。舊資料視為 confirmed */
+  gradeStatus?: "pending" | "suggested" | "confirmed";
+  gradeReason?: string;
+  /** 口述得知的年齡（不知道生日時），與記錄日期 */
+  ageKnown?: number | null;
+  ageKnownOn?: DateStr | "";
+  /** 主要需求、痛點、疑慮的文字摘要 */
+  needSummary?: string;
+  painPoints?: string;
+  concerns?: string;
+  /** 資料異動紀錄（漸進式補充；衝突需確認） */
+  profileHistory?: ProfileChange[];
+}
+
+export interface ProfileChange {
+  field: string;
+  from: unknown;
+  to: unknown;
+  source: "voice" | "manual" | "import";
+  at: Iso;
+  confirmed: boolean;
+  note?: string;
 }
 
 export interface CustomerGradeHistory extends Meta {
@@ -121,6 +144,9 @@ export interface ContactLog extends Meta {
   nextAction?: string;
   nextDate?: DateStr | "";
   attachmentIds: ID[];
+  /** 2.0：同一筆定聯的活動標籤（八階段編號，可多個），主要階段放在 stage */
+  activityStages?: number[];
+  source?: "voice" | "manual";
 }
 
 export type DealStatus = "進行中" | "已成交" | "未成交" | "暫緩" | "已取消";
@@ -269,6 +295,13 @@ export interface CustomTask extends Meta {
   note?: string;
   done: boolean;
   doneAt?: Iso | "";
+  /** 2.0：待安排（只知道大概期間，例如「下週找時間」）；dueDate 為期間最後一天 */
+  unscheduled?: boolean;
+  windowStart?: DateStr | "";
+  /** 每月固定日（完成後自動產生下個月） */
+  repeatMonthlyDay?: number | null;
+  /** 2.0：準備建議書等追蹤事項 */
+  kind?: "follow" | "prepare" | "contact" | "service" | "other";
 }
 
 /** 推導任務的狀態覆寫：完成、延後、手動排序 */
@@ -292,6 +325,9 @@ export interface Appointment extends Meta {
   durationMin?: number;
   location?: string;
   note?: string;
+  /** 2.0：時間待確認、已取消 */
+  timeTbd?: boolean;
+  cancelled?: boolean;
 }
 
 export const REFERRAL_STATUSES = ["尚未取得聯繫同意", "待聯繫", "已聯繫", "已建立關係", "已成交", "暫不聯繫"] as const;
@@ -357,6 +393,27 @@ export interface Settings extends Meta {
   customerSeq: number;
   productSeq: number;
   caseSeq: number;
+  // ---- 2.0 語音與排程設定（選填，有預設值）----
+  voiceTts?: boolean;
+  /** 已閱讀並同意：瀏覽器語音辨識可能把音訊傳到瀏覽器廠商的伺服器 */
+  voiceCloudConsent?: boolean;
+  workDays?: number[];
+  workStart?: string;
+  workEnd?: string;
+  dailyCapacity?: number;
+  daysOff?: DateStr[];
+}
+
+/** 2.0：語音操作紀錄（防重複、可撤銷、稽核）。不保存錄音，只保存辨識文字與異動內容 */
+export interface VoiceOp extends Meta {
+  /** 草稿編號：同一份草稿只會執行一次 */
+  draftId: string;
+  transcript: string;
+  status: "done" | "undone" | "failed";
+  summary: string[];
+  created: { collection: Collection; id: ID }[];
+  updated: { collection: Collection; id: ID; before: unknown }[];
+  error?: string;
 }
 
 export interface Workspace {
@@ -390,6 +447,7 @@ export const COLLECTIONS = [
   "transactions",
   "recommendationResults",
   "settings",
+  "voiceOps",
 ] as const;
 export type Collection = (typeof COLLECTIONS)[number];
 
@@ -411,4 +469,5 @@ export interface CollectionMap {
   transactions: Transaction;
   recommendationResults: RecommendationResult;
   settings: Settings;
+  voiceOps: VoiceOp;
 }

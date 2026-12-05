@@ -255,7 +255,11 @@ export async function saveContactLog(input: ContactInput): Promise<ContactLog> {
 export async function deleteContactLog(id: ID) {
   const l = await get("contactLogs", id);
   await softDelete("contactLogs", id);
-  if (l) await recomputeCustomerContact(l.customerId);
+  if (!l) return;
+  // 刪掉的正是目前的最近有效聯繫 → 先清掉，再由剩下的紀錄重算
+  const c = await get("customers", l.customerId);
+  if (c && l.effective && isoToDate(l.at) === c.lastEffectiveContactAt) await save("customers", { ...c, lastEffectiveContactAt: "" }, "silent");
+  await recomputeCustomerContact(l.customerId);
 }
 
 export async function recomputeCustomerContact(customerId: ID) {

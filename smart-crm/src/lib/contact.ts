@@ -68,7 +68,8 @@ export function applyContactLogs(customer: Customer, logs: ContactLog[], setting
     .filter((l) => l.customerId === customer.id && l.effective && !l.deletedAt)
     .map((l) => isoToDate(l.at))
     .sort();
-  const last = eff.length ? eff[eff.length - 1] : "";
+  // 沒有任何有效聯繫紀錄時，保留手動輸入／匯入的最近有效聯繫日（未接電話等無效聯繫不會重置週期）
+  const last = eff.length ? eff[eff.length - 1] : customer.lastEffectiveContactAt || "";
   const next = { ...customer, lastEffectiveContactAt: last };
   next.nextContactDate = computeNextContact(next, settings.gradeCycles);
   return next;

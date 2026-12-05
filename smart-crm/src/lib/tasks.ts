@@ -160,7 +160,7 @@ export function deriveTasks(d: TaskData, on: DateStr = today(), horizonDays = 31
 
   // 6. 預約
   for (const a of d.appointments) {
-    if (a.deletedAt) continue;
+    if (a.deletedAt || a.cancelled) continue;
     if (a.date > horizon && a.date !== on) continue;
     push({
       key: `appt:${a.id}`,
@@ -182,7 +182,7 @@ export function deriveTasks(d: TaskData, on: DateStr = today(), horizonDays = 31
       key: `custom:${t.id}`,
       source: "custom",
       title: t.title,
-      detail: [t.category, name(t.customerId || undefined)].filter(Boolean).join("・"),
+      detail: [t.unscheduled ? (t.windowStart ? `待安排（${t.windowStart.slice(5).replace("-", "/")}～${t.dueDate.slice(5).replace("-", "/")}）` : "待安排（未指定日期）") : t.category, name(t.customerId || undefined)].filter(Boolean).join("・"),
       customerId: t.customerId || undefined,
       refId: t.id,
       due: t.dueDate,

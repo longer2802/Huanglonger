@@ -7,7 +7,7 @@ import type { AuditLog, Collection, CollectionMap, FileRecord, ID, Meta, Workspa
 import { COLLECTIONS } from "./types";
 
 const DB_NAME = "smart-crm";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const MAIN_WS = "ws_main";
 export const DEMO_WS = "ws_demo";
@@ -31,6 +31,11 @@ export function db(): Promise<IDBPDatabase> {
           const a = d.createObjectStore("auditLogs", { keyPath: "id" });
           a.createIndex("workspaceId", "workspaceId");
           d.createObjectStore("workspaces", { keyPath: "id" });
+        }
+        // v2（CRM 2.0）：新增語音操作紀錄表；既有資料不動
+        if (oldVersion < 2 && !d.objectStoreNames.contains("voiceOps")) {
+          const s = d.createObjectStore("voiceOps", { keyPath: "id" });
+          s.createIndex("workspaceId", "workspaceId");
         }
       },
       blocked() {
