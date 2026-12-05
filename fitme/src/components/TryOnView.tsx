@@ -218,8 +218,12 @@ export default function TryOnView({ photo, garments, session, onSession, onImpor
     ctx.textAlign = "right";
     ctx.fillText(opts.logo ? "穿搭視覺模擬・FitMe." : "穿搭視覺模擬", c.width - 20, photo.height + footer - 24);
     const blob = await toBlob(c, opts.format === "jpg" ? "image/jpeg" : "image/png", 0.92);
-    download(blob, `FitMe-look-${new Date().toISOString().slice(0, 10)}.${opts.format}`);
-    toast("已下載穿搭圖片");
+    try {
+      await download(blob, `FitMe-look-${new Date().toISOString().slice(0, 10)}.${opts.format}`);
+      toast("已下載穿搭圖片");
+    } catch {
+      toast("沒有下載");
+    }
     setShowDl(false);
   };
 

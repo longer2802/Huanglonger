@@ -5,6 +5,7 @@ import { download } from "../lib/image";
 import type { BodyPhoto, BodyProfile } from "../lib/types";
 import BodyPhotoStep from "./BodyPhotoStep";
 import MeasureForm, { PrefPicker } from "./MeasureForm";
+import { askConfirm } from "./ui";
 
 export const emptyProfile = (): BodyProfile => ({ nickname: "", m: {}, estimated: [], preference: "regular", updatedAt: Date.now() });
 
@@ -53,7 +54,7 @@ export function ProfilePage({ profile, photo, onProfile, onPhoto, onDeletePhoto,
       <section className="card space-y-3">
         <h2 className="font-bold text-forest-900">全身照片與定位點</h2>
         <BodyPhotoStep photo={photo} onPhoto={onPhoto} />
-        {photo ? <button className="btn-danger w-full" onClick={() => confirm("刪除全身照片？身形數據會保留。") && onDeletePhoto()}><Trash2 className="h-4 w-4" /> 刪除個人照片</button> : null}
+        {photo ? <button className="btn-danger w-full" onClick={async () => (await askConfirm("刪除全身照片？身形數據會保留。", "刪除", true)) && onDeletePhoto()}><Trash2 className="h-4 w-4" /> 刪除個人照片</button> : null}
       </section>
       <section className="card space-y-3">
         <h2 className="font-bold text-forest-900">身形數據</h2>
@@ -71,15 +72,15 @@ export function ProfilePage({ profile, photo, onProfile, onPhoto, onDeletePhoto,
         </ul>
         <div className="grid grid-cols-2 gap-2">
           <button className="btn-ghost" disabled={busy} onClick={async () => {
-            if (!confirm("備份檔會包含您的全身照片與身形資料，請妥善保存，不要傳給不信任的人。要繼續嗎？")) return;
+            if (!(await askConfirm("備份檔會包含您的全身照片與身形資料，請妥善保存，不要傳給不信任的人。要繼續嗎？", "匯出"))) return;
             setBusy(true);
-            try { download(await onExport(), `FitMe-backup-${new Date().toISOString().slice(0, 10)}.json`); } finally { setBusy(false); }
+            try { await download(await onExport(), `FitMe-backup-${new Date().toISOString().slice(0, 10)}.json`); } catch { /* 使用者取消下載 */ } finally { setBusy(false); }
           }}><Download className="h-4 w-4" /> 匯出完整備份</button>
           <label className="btn-ghost cursor-pointer"><Upload className="h-4 w-4" /> 匯入備份
-            <input type="file" accept="application/json,.json" className="sr-only" aria-label="匯入備份檔" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f && confirm("匯入會取代這台裝置上目前所有 FitMe 資料，要繼續嗎？")) onImport(f); }} />
+            <input type="file" accept="application/json,.json" className="sr-only" aria-label="匯入備份檔" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f && (await askConfirm("匯入會取代這台裝置上目前所有 FitMe 資料，要繼續嗎？", "匯入"))) onImport(f); }} />
           </label>
         </div>
-        <button className="btn-danger w-full" onClick={() => confirm("清除所有資料？照片、身形、衣櫃、收藏都會刪除且無法復原。") && onClearAll()}><Trash2 className="h-4 w-4" /> 清除所有資料</button>
+        <button className="btn-danger w-full" onClick={async () => (await askConfirm("清除所有資料？照片、身形、衣櫃、收藏都會刪除且無法復原。", "全部清除", true)) && onClearAll()}><Trash2 className="h-4 w-4" /> 清除所有資料</button>
       </section>
     </div>
   );

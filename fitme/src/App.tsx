@@ -5,7 +5,7 @@ import GarmentImport from "./components/GarmentImport";
 import { Onboarding, ProfilePage } from "./components/Profile";
 import SizeSheet from "./components/SizeSheet";
 import TryOnView from "./components/TryOnView";
-import { useToast } from "./components/ui";
+import { ConfirmHost, useToast } from "./components/ui";
 import * as db from "./lib/db";
 import type { BodyPhoto, BodyProfile, Garment, Session } from "./lib/types";
 import { layerOf } from "./lib/types";
@@ -95,6 +95,7 @@ export default function App() {
         <main className="px-4">
           {banner}
           <p className="mx-auto mb-3 max-w-lg text-sm text-slate-600">先試穿，再下單；買得好看，也買得合身。第一次使用先建立你的身形資料。</p>
+          <ConfirmHost />
           <Onboarding onDone={(p, ph) => { setProfile(p); savePhoto(ph); db.saveProfile(p).catch(onErr); }} />
         </main>
       </div>
@@ -170,6 +171,7 @@ export default function App() {
       ) : null}
       {sizeFor && profile ? <SizeSheet garment={sizeFor} profile={profile} onClose={() => setSizeFor(null)} onSave={saveGarment} /> : null}
       {toastNode}
+      <ConfirmHost />
     </div>
   );
 }

@@ -137,3 +137,32 @@ export function PickImage({ onFile, camera = "environment", label = "選擇圖�
     </div>
   );
 }
+
+/* ---------- 頁面內的確認視窗（不使用瀏覽器 confirm，嵌入式預覽中也能用） ---------- */
+type Ask = { msg: string; ok: string; danger?: boolean; resolve: (v: boolean) => void };
+let pushAsk: ((a: Ask) => void) | null = null;
+
+export function askConfirm(msg: string, ok = "確定", danger = false): Promise<boolean> {
+  return new Promise((resolve) => (pushAsk ? pushAsk({ msg, ok, danger, resolve }) : resolve(window.confirm(msg))));
+}
+
+export function ConfirmHost() {
+  const [a, setA] = useState<Ask | null>(null);
+  useEffect(() => {
+    pushAsk = setA;
+    return () => void (pushAsk = null);
+  }, []);
+  if (!a) return null;
+  const done = (v: boolean) => (a.resolve(v), setA(null));
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-6" onClick={() => done(false)}>
+      <div role="alertdialog" aria-modal="true" aria-label="確認" className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <p className="text-[15px] leading-relaxed text-slate-700">{a.msg}</p>
+        <div className="mt-4 flex gap-2">
+          <button className="btn-ghost flex-1" onClick={() => done(false)}>取消</button>
+          <button className={`${a.danger ? "btn bg-red-600 text-white" : "btn-primary"} flex-1`} onClick={() => done(true)}>{a.ok}</button>
+        </div>
+      </div>
+    </div>
+  );
+}

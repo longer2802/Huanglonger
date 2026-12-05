@@ -71,7 +71,13 @@ export function imageFromClipboard(e: ClipboardEvent): File | null {
   return null;
 }
 
-export function download(blob: Blob, name: string) {
+/** 下載檔案；在 claude.ai 預覽頁中改用平台提供的下載確認（其他環境用一般連結下載） */
+export async function download(blob: Blob, name: string) {
+  const host = (window as unknown as { claude?: { use?: (n: string) => Promise<{ save: (f: { filename: string; data: Blob }) => Promise<unknown> } | null> } }).claude;
+  if (host?.use) {
+    const d = await host.use("downloads").catch(() => null);
+    if (d) return void (await d.save({ filename: name, data: blob }));
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

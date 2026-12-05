@@ -206,11 +206,14 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     // 18. 備份、刪除、還原
     await p.getByRole("button", { name: "個人身形" }).click();
     check(`${name}：19 個人身形頁沒有橫向溢出`, await noOverflow(p));
-    const [bk] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "匯出完整備份" }).click()]);
+    await p.getByRole("button", { name: "匯出完整備份" }).click();
+    const [bk] = await Promise.all([p.waitForEvent("download"), p.getByRole("alertdialog").getByRole("button", { name: "匯出" }).click()]);
     const bkPath = await bk.path();
     const bkJson = JSON.parse(fs.readFileSync(bkPath, "utf8"));
     check(`${name}：匯出備份含照片與衣物`, bkJson.app === "FitMe" && !!bkJson.bodyPhoto?.blob?.__blob && bkJson.garments.length === 2);
     await p.getByRole("button", { name: "清除所有資料" }).click();
+    check(`${name}：清除前先在頁面內確認`, await p.getByRole("alertdialog").getByText(/無法復原/).isVisible());
+    await p.getByRole("alertdialog").getByRole("button", { name: "全部清除" }).click();
     await p.getByLabel("全身照片（相簿）").waitFor();
     check(`${name}：18 清除所有資料`, (await idb(p, "profile")) === null && (await garmentsCount(p)) === 0);
     await p.reload();

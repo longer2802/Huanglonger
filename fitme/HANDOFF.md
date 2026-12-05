@@ -19,6 +19,7 @@
 - 尚未實機測試 iPhone Safari、Android Chrome（只在 Chromium 的 iPhone 13 模擬中通過測試）。
 - 沒有 Service Worker，尚不能離線、尚不能安裝成 PWA。
 - 下載的檔名在部分瀏覽器可能顯示為 "download"（Playwright 測試中如此），內容正確。
+- 刪除與清除改用頁面內確認視窗（嵌入式預覽會忽略瀏覽器 confirm）。
 
 ## 下一步
 1. 第二階段：MediaPipe Pose（`@mediapipe/tasks-vision`，Apache-2.0），模型檔放 `public/models` 自行託管，延遲載入；拿到骨架後只替換 `BodyPhoto.landmarks` 的來源，其他不用動。

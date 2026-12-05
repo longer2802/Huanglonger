@@ -3,7 +3,7 @@ import { ExternalLink, Pencil, Plus, Search, Shirt, Trash2 } from "lucide-react"
 import { useState } from "react";
 import type { BuyStatus, Category, Garment } from "../lib/types";
 import { BUY_LABEL, CATEGORY_LABEL, SUPPORTED } from "../lib/types";
-import { Sheet, TextField, useBlobURL } from "./ui";
+import { Sheet, TextField, askConfirm, useBlobURL } from "./ui";
 
 function Img({ blob, alt, className }: { blob?: Blob; alt: string; className?: string }) {
   const url = useBlobURL(blob);
@@ -66,7 +66,7 @@ export function Wardrobe({ garments, onAdd, onTry, onSave, onDelete }: { garment
               <div className="flex gap-1">
                 <button className="btn-soft h-9 min-h-0 flex-1 px-1 text-xs" disabled={!SUPPORTED.includes(g.category)} onClick={() => onTry(g)}>試穿</button>
                 <button className="btn-ghost h-9 min-h-0 px-2" aria-label={`編輯 ${g.name}`} onClick={() => setEdit(g)}><Pencil className="h-3.5 w-3.5" /></button>
-                <button className="btn-danger h-9 min-h-0 px-2" aria-label={`刪除 ${g.name}`} onClick={() => confirm(`刪除「${g.name}」？`) && onDelete(g)}><Trash2 className="h-3.5 w-3.5" /></button>
+                <button className="btn-danger h-9 min-h-0 px-2" aria-label={`刪除 ${g.name}`} onClick={async () => (await askConfirm(`刪除「${g.name}」？`, "刪除", true)) && onDelete(g)}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             </div>
           </div>
