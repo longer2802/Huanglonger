@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { -webkit-text-size-adjust: 100%; background: #F6F3EA; }
+body { @apply bg-cream-100 text-slate-800 antialiased; overscroll-behavior-y: none; }
+input, select, textarea { font-size: 16px; }
+.num { font-variant-numeric: tabular-nums; }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+.pt-safe { padding-top: env(safe-area-inset-top); }
+.checker { background-color: #fff; background-image: linear-gradient(45deg, #eceae4 25%, transparent 25%), linear-gradient(-45deg, #eceae4 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #eceae4 75%), linear-gradient(-45deg, transparent 75%, #eceae4 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; }
+@layer components {
+  .card { @apply rounded-2xl border border-cream-200 bg-white p-4 shadow-sm; }
+  .label { @apply mb-1 block text-xs font-medium text-slate-500; }
+  .field { @apply h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-[16px] outline-none focus:border-forest-500 focus:ring-2 focus:ring-forest-200; }
+  .btn { @apply inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold transition active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-40; }
+  .btn-primary { @apply btn bg-forest-600 text-white hover:bg-forest-700; }
+  .btn-ghost { @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-cream-50; }
+  .btn-soft { @apply btn bg-forest-50 text-forest-800 hover:bg-forest-100; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-red-600 hover:bg-red-50; }
+  .chip { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold; }
+}
+:focus-visible { outline: 2px solid #3F7F5C; outline-offset: 2px; }
+input[type="range"] { accent-color: #2F6B4F; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
