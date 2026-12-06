@@ -52,7 +52,7 @@ const ok = (c, m) => (c ? (pass++, console.log("✓", m)) : (fail++, console.log
   await dlg().getByRole("button", { name: "D 級" }).click();
   await dlg().getByRole("button", { name: "儲存" }).click();
   await dlg().waitFor({ state: "detached" });
-  ok(await p.locator(".grade-D").first().isVisible(), "等級改為 D");
+  ok(await seen(p.locator(".grade-D").first()), "等級改為 D");
   ok(await seen(p.getByText("A → D")), "等級歷程有 A → D");
 
   // 5. 新增兩個銷售機會、成交一個
@@ -145,7 +145,16 @@ const ok = (c, m) => (c ? (pass++, console.log("✓", m)) : (fail++, console.log
   ok(JSON.parse(fs.readFileSync(bkPath, "utf8")).files.length >= 1, "備份檔含照片");
   await p.goto(BASE + "#/settings");
   await p.getByRole("button", { name: "清除本機所有資料" }).click();
-  await dlg().getByLabel("確認文字").fill("清除資料");
+  // 回歸測試：手機一個字一個字輸入（含注音組字）時，焦點不能被對話框搶走
+  const confirmInput = dlg().getByLabel("確認文字");
+  await confirmInput.click();
+  const cdp = await p.context().newCDPSession(p);
+  for (const comp of ["ㄑ", "ㄑㄧ", "ㄑㄧㄥ"]) await cdp.send("Input.imeSetComposition", { text: comp, selectionStart: comp.length, selectionEnd: comp.length });
+  await cdp.send("Input.insertText", { text: "清" });
+  for (const ch of ["除", "資", "料"]) await p.keyboard.insertText(ch);
+  const focusKept = await confirmInput.evaluate((el) => document.activeElement === el);
+  ok(focusKept && (await confirmInput.inputValue()) === "清除資料", "注音逐字輸入「清除資料」不會被打斷");
+  ok(await dlg().getByRole("button", { name: "永久清除" }).isEnabled(), "輸入正確後可以按永久清除");
   await dlg().getByRole("button", { name: "永久清除" }).click();
   await p.getByText("今日工作").waitFor();
   await p.goto(BASE + "#/customers");

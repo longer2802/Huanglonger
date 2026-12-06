@@ -111,5 +111,8 @@
 ## 已知問題
 - 無。
 
+## 已修正
+- 2026-12-06：對話框中的輸入框在手機用注音／拼音輸入時會被打斷（例如「清除資料」只能打出「ㄑㄧ」）。原因：`Modal` 的 effect 依賴每次 render 新建的 `onClose`，每打一個字就重新執行並把焦點搶回對話框。修正後以 ref 保存 onClose、effect 只在開啟時執行一次；新增 e2e 回歸測試（CDP 模擬注音組字）。已發佈，檢查點 `6b14f04b59dd0c010a9d6cda`；正式網址 flow 29／29、voice 65／65、smoke 25／25、offline 4／4。
+
 ## 下一步
 - 使用者提供 Firebase（Spark 免費）專案設定後，實作 Firestore 版 `db.ts`、登入、同步狀態與衝突處理，並以 Firebase Emulator 測試 Rules。

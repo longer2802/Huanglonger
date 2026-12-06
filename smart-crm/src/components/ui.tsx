@@ -50,8 +50,12 @@ export function Toasts() {
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  // onClose 常是每次 render 都新建的函式；不能放進 effect 依賴，
+  // 否則每打一個字就重新執行 effect、把焦點從輸入框搶走（注音／拼音組字會被打斷）。
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const k = (e: KeyboardEvent) => e.key === "Escape" && !e.isComposing && closeRef.current();
     addEventListener("keydown", k);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -60,7 +64,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
       removeEventListener("keydown", k);
       document.body.style.overflow = prev;
     };
-  }, [onClose]);
+  }, []);
   return createPortal(
     <div className="modal-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? "modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
