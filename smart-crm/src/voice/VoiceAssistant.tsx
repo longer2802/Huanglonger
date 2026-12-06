@@ -2,7 +2,7 @@
 // 三步驟：按語音鍵 → 說話或回答引導問題 → 確認後儲存。確認前不會寫入任何資料。
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, Check, Keyboard, Loader2, Mic, MicOff, RotateCcw, Send, Square, Undo2, Volume2, VolumeX, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Keyboard, SkipForward, Loader2, Mic, MicOff, RotateCcw, Send, Square, Undo2, Volume2, VolumeX, X } from "lucide-react";
 import { Photo, errToast, toast } from "../components/ui";
 import { getSession, list, DEMO_WS } from "../lib/db";
 import { getSettings, saveSettings } from "../lib/store";
@@ -10,6 +10,8 @@ import { DISCLAIMER } from "../lib/recommend";
 import { chooseTarget, setOverride, type DraftAction, type VoiceData } from "./draft";
 import { executeDraft, undoLastVoiceOp, type ExecResult } from "./executor";
 import { respond, startConversation, type Conversation } from "./conversation";
+import { intakeProgress, pickNameChar, typeName } from "./intake";
+import { homophones, surnameLength } from "./homophones";
 import { REC_ERROR_TEXT, Recognizer, speak, speechSupported, stopSpeaking, ttsSupported, type RecError } from "./speech";
 import type { ID } from "../lib/types";
 
@@ -315,7 +317,8 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
   };
 
   const d = conv.draft;
-  const showPanel = !result && (conv.phase === "review" || d.actions.length > 0 || !!d.answer || d.target.kind === "ambiguous");
+  const showPanel = !result && (conv.intake ? !!conv.intake.name && !conv.intake.nameCheck : conv.phase === "review" || d.actions.length > 0 || !!d.answer || d.target.kind === "ambiguous");
+  const progress = conv.intake && conv.phase === "asking" ? intakeProgress(conv.intake) : null;
   const enabledCount = d.actions.filter((a) => a.enabled).length;
   const productOf = (id: ID) => data?.products.find((p) => p.id === id);
 
@@ -379,6 +382,15 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
                 </div>
               )}
 
+              {conv.intake?.nameCheck && !result && (
+                <NameCheck
+                  name={conv.intake.nameCheck.name}
+                  onPick={(i, ch) => setConv({ ...conv, intake: pickNameChar(conv.intake!, i, ch) })}
+                  onType={(n) => setConv({ ...conv, intake: typeName(conv.intake!, n) })}
+                  onOk={() => void handle("對")}
+                />
+              )}
+
               {showPanel && (
                 <ConfirmationPanel
                   conv={conv}
@@ -387,7 +399,7 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
                   onPickTarget={pickTarget}
                   productOf={productOf}
                   editing={editing}
-                  onEdit={() => setEditing(true)}
+                  onEdit={conv.intake ? undefined : () => setEditing(true)}
                   onApplyEdit={applyEdit}
                   onCancelEdit={() => setEditing(false)}
                   currentCustomerId={init.customerId}
@@ -428,6 +440,19 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
           <div className="voice-status" aria-live="polite">
             <span className={`dot dot-${status}`} /> {STATUS_TEXT[status]}
           </div>
+          {progress && (
+            <div className="intake-bar">
+              <button className="btn btn-sm btn-ghost" onClick={() => void handle("修改上一個")} disabled={progress.index <= 1}>
+                <ChevronLeft size={16} /> 上一題
+              </button>
+              <span className="small muted" aria-live="polite">
+                第 {progress.index}／{progress.total} 題：{progress.label}
+              </span>
+              <button className="btn btn-sm btn-ghost" onClick={() => void handle("跳過")}>
+                跳過 <SkipForward size={16} />
+              </button>
+            </div>
+          )}
           <div className="voice-controls">
             <button className={`mic-btn ${status === "listening" ? "on" : ""}`} onClick={micTap} disabled={!data || status === "saving"} aria-label={status === "listening" ? "停止聆聽" : "開始說話"}>
               {status === "listening" ? <Square size={30} /> : consent === false || !speechSupported() ? <MicOff size={32} /> : <Mic size={34} />}
@@ -486,7 +511,7 @@ function ConfirmationPanel({
   onPickTarget: (id: ID) => void;
   productOf: (id: ID) => { name: string; photoIds: ID[] } | undefined;
   editing: boolean;
-  onEdit: () => void;
+  onEdit?: () => void;
   onApplyEdit: (t: string[]) => void;
   onCancelEdit: () => void;
 }) {
@@ -572,7 +597,7 @@ function ConfirmationPanel({
             </div>
           </div>
         ) : (
-          d.actions.length > 0 && (
+          d.actions.length > 0 && onEdit && (
             <p className="small muted">
               辨識錯了？可以直接說「不是兩萬，是一萬五」，或
               <button className="link-btn" onClick={onEdit}>
@@ -615,6 +640,62 @@ function ActionCard({ a, onToggle, onChoose }: { a: DraftAction; onToggle: () =>
           <AlertTriangle size={14} /> {w}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 姓名用字確認：每個字下方列出同音字，點一下就換 */
+function NameCheck({ name, onPick, onType, onOk }: { name: string; onPick: (i: number, ch: string) => void; onType: (n: string) => void; onOk: () => void }) {
+  const [typed, setTyped] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 對話區會自動捲到最下面；姓名卡片出現時改成讓卡片頂端（姓名本身）看得到
+    const t = setTimeout(() => ref.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 400);
+    return () => clearTimeout(t);
+  }, []);
+  const sl = surnameLength(name);
+  const chars = [...name];
+  return (
+    <div className="card name-check" aria-label="確認姓名用字" ref={ref}>
+      <b>請確認姓名用字</b>
+      <p className="small muted">語音容易聽錯同音字，請點選正確的字；都對就按「姓名正確」。</p>
+      <div className="name-cols">
+        {chars.map((ch, i) => {
+          const isHan = /[\u4e00-\u9fff]/u.test(ch);
+          const alts = isHan ? homophones(ch, i < Math.max(sl, 1) ? "surname" : "given", 6) : [];
+          return (
+            <div key={i} className="name-col">
+              <div className="name-char">{ch}</div>
+              <div className="small muted">{!isHan ? "" : i < Math.max(sl, 1) ? "姓" : "名"}</div>
+              <div className="name-alts">
+                {alts.map((a) => (
+                  <button key={a} type="button" className="chip" onClick={() => onPick(i, a)} aria-label={`第 ${i + 1} 個字改成「${a}」`}>
+                    {a}
+                  </button>
+                ))}
+                {isHan && !alts.length && <span className="small muted">沒有常見同音字</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="inline" style={{ marginTop: 10, flexWrap: "nowrap" }}>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="或直接輸入正確姓名" aria-label="直接輸入正確姓名" />
+        <button
+          type="button"
+          className="btn btn-sm"
+          disabled={!typed.trim()}
+          onClick={() => {
+            onType(typed);
+            setTyped("");
+          }}
+        >
+          套用
+        </button>
+      </div>
+      <button type="button" className="btn btn-primary btn-block" style={{ marginTop: 10 }} onClick={onOk}>
+        <Check size={18} /> 姓名正確：{name}
+      </button>
     </div>
   );
 }

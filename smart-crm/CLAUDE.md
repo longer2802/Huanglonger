@@ -15,7 +15,7 @@
 - `src/lib/contact.ts`：ABCD 週期與聯繫狀態。`src/lib/tasks.ts`：任務由資料即時推導（key 唯一，不會重複），完成／延後／排序存在 `taskStates`。
 - `src/lib/recommend.ts`：推薦引擎（純函式，有完整單元測試）。`src/lib/reports.ts`：報表與公式。
 - `src/lib/csv.ts`、`ics.ts`、`backup.ts`、`demo.ts`、`image.ts`、`ocr.ts`（Tesseract.js，本機執行，語言檔由 vite 外掛打包到 `ocr-lang/`）。
-- `src/voice/`（CRM 2.0 語音秘書）：純函式的規則式 NLP（normalize／datetime／intent／classify／resolver）→ `draft.ts` 由所有語句「重新推導」草稿（修正句與上下文都靠這個，不要改成累加式）→ `executor.ts` 確認後才寫入（draftId 冪等、快照比對、失敗回滾、撤銷）。UI：`VoiceAssistant.tsx`（`openVoice()` 全域開啟）、`ProductVoicePanel.tsx`。規則說明在 `docs/INTENT_RULES.md`。
+- `src/voice/`（CRM 2.0 語音秘書）：純函式的規則式 NLP（normalize／datetime／intent／classify／resolver）→ `draft.ts` 由所有語句「重新推導」草稿（修正句與上下文都靠這個，不要改成累加式）→ `executor.ts` 確認後才寫入（draftId 冪等、快照比對、失敗回滾、撤銷）。UI：`VoiceAssistant.tsx`（`openVoice()` 全域開啟）、`ProductVoicePanel.tsx`。規則說明在 `docs/INTENT_RULES.md`。新增客戶模式是引導式逐題建檔（`intake.ts`＋同音字 `homophones.ts`），說明在 `docs/VOICE_INTAKE.md`。
 - 語音規則：不捏造沒說的欄位；有歧義就問；建議性操作（升階、分級建議、衝突）預設不勾選；成交只認明確說法；不得把拒絕行銷的客戶改回可行銷；不得加入付費 AI。
 - 頁面在 `src/pages/`，共用元件在 `src/components/ui.tsx`，各種對話框在 `src/pages/dialogs.tsx`。
 

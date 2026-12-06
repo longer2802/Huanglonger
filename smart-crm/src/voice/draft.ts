@@ -99,6 +99,8 @@ export interface Draft {
   answer?: { title: string; lines: { text: string; href?: string }[]; speech: string };
   understood: string[];
   unknown: boolean;
+  /** 引導式建檔逐題確認過的欄位（優先於自由口述推導出的值） */
+  intake?: { name?: string; profile: Record<string, unknown> };
 }
 
 export interface Ctx {
@@ -164,6 +166,11 @@ export function chooseTarget(draft: Draft, id: ID, data: VoiceData, ctx: Ctx = {
   return rebuild({ ...draft, target: { kind: "existing", id, name: c.name, by: "你的選擇" } }, data, ctx);
 }
 
+/** 引導式建檔：寫入逐題確認過的姓名與欄位，並重新推導草稿 */
+export function setIntake(draft: Draft, intake: NonNullable<Draft["intake"]>, data: VoiceData, ctx: Ctx = {}): Draft {
+  return rebuild({ ...draft, intake, target: intake.name ? { kind: "new", name: intake.name } : draft.target }, data, ctx);
+}
+
 export function setOverride(draft: Draft, key: string, patch: { enabled?: boolean; chosen?: ID }, data: VoiceData, ctx: Ctx = {}): Draft {
   return rebuild({ ...draft, overrides: { ...draft.overrides, [key]: { ...draft.overrides[key], ...patch } } }, data, ctx);
 }
@@ -215,7 +222,7 @@ function rebuild(d: Draft, data: VoiceData, ctx: Ctx): Draft {
   const actions: DraftAction[] = [];
   const allText = d.transcripts.join("，");
   const understood: string[] = f.intents.map((i) => INTENT_LABEL[i]);
-  const target = d.target;
+  const target: Target = d.intake?.name ? { kind: "new", name: d.intake.name } : d.target;
   const cust = target.kind === "existing" ? data.customers.find((c) => c.id === target.id) : undefined;
   const custName = target.kind === "existing" || target.kind === "new" ? target.name : "（尚未確定客戶）";
   const custId = cust?.id ?? (target.kind === "new" ? "$new" : "");
@@ -265,6 +272,10 @@ function rebuild(d: Draft, data: VoiceData, ctx: Ctx): Draft {
   if (budget) {
     profile.budgetMax = budget.amount;
     profile.budgetPeriod = budget.period === "once" && cust?.budgetPeriod ? cust.budgetPeriod : budget.period;
+  }
+  if (d.intake) {
+    Object.assign(profile, d.intake.profile);
+    if (profile.birthday) delete profile.ageKnown;
   }
   const referrer = e.referrerName ? data.customers.find((c) => !c.deletedAt && (c.name === e.referrerName || c.name.startsWith(e.referrerName!.slice(0, 1)) && e.referrerName!.length > 2 && c.name === e.referrerName)) : undefined;
 
@@ -648,6 +659,10 @@ const SERVICE_TODO: Record<string, string> = {
 };
 
 export const FIELD_LABEL: Record<string, string> = {
+  gender: "性別",
+  birthday: "生日",
+  line: "LINE",
+  note: "備註",
   ageKnown: "年齡",
   occupation: "職業",
   company: "公司",

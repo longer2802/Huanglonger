@@ -164,6 +164,70 @@ const fakeSpeech = (mode) => {
   ok((await p.locator(".field", { has: p.locator('span:text-is("商品名稱")') }).locator("input").inputValue()) === "安心醫療險", "商品語音建檔：填入表單（仍需按儲存）");
   ok(p.errors.length === 0, "沒有 JS 錯誤 " + p.errors.slice(0, 3).join(" | "));
 
+  // ---------- 語音建立客戶：逐題引導、姓名同音字、數字不明確再問 ----------
+  {
+    const g = await mk("ok");
+    await g.goto(BASE);
+    await g.getByRole("button", { name: "語音建立客戶" }).first().click();
+    const dlg = g.getByRole("dialog");
+    await dlg.waitFor();
+    const sayG = async (t) => {
+      await dlg.getByRole("button", { name: "開始說話" }).click();
+      const consentBtn = g.getByRole("button", { name: "我了解，使用語音辨識" });
+      if (await consentBtn.isVisible().catch(() => false)) {
+        await consentBtn.click();
+      }
+      await g.waitForFunction(() => window.__listening === true);
+      await g.evaluate((x) => (window.__next = x), t);
+      await dlg.getByRole("button", { name: "停止聆聽" }).click();
+      await g.waitForFunction(() => window.__listening === false);
+      await g.waitForTimeout(250);
+    };
+    const typeG = async (t) => {
+      await dlg.getByRole("textbox", { name: "文字輸入" }).fill(t);
+      await dlg.getByRole("button", { name: "送出文字" }).click();
+      await g.waitForTimeout(150);
+    };
+    const lastAi = () => dlg.locator(".bubble-ai").last().innerText();
+    ok(await seen(dlg.getByText(/第 1／12 題：姓名/)), "引導建檔：顯示題目進度");
+    await sayG("程志偉");
+    ok(await seen(dlg.getByLabel("確認姓名用字")), "引導建檔：姓名顯示同音字卡片");
+    ok(await seen(dlg.getByRole("button", { name: "第 1 個字改成「陳」" })), "姓氏列出同音字（程→陳）");
+    ok(await seen(dlg.getByRole("button", { name: "第 3 個字改成「瑋」" })), "名字列出同音字（偉→瑋）");
+    await dlg.getByRole("button", { name: "第 1 個字改成「陳」" }).click();
+    await dlg.getByRole("button", { name: "第 3 個字改成「瑋」" }).click();
+    ok(await seen(dlg.getByRole("button", { name: "姓名正確：陳志瑋" })), "點選後姓名更新為陳志瑋");
+    ok(await noHScroll(g), "同音字卡片無水平捲動");
+    await g.screenshot({ path: `${SHOTS}/voice-intake-name.png` });
+    await dlg.getByRole("button", { name: "姓名正確：陳志瑋" }).click();
+    ok(await seen(dlg.getByText(/先生還是小姐/)), "確認姓名後問稱謂");
+    await sayG("先生");
+    await sayG("零九零零零零零一二");
+    ok(/9 碼/.test(await lastAi()), "電話碼數不對會再問一次");
+    await sayG("零九零零 零零零 一二三");
+    ok(/0900-000-123.*對嗎/.test(await lastAi()), "電話唸回來請使用者確認");
+    await sayG("對");
+    await typeG("跟電話一樣");
+    await sayG("三十幾歲");
+    ok(/不太明確/.test(await lastAi()), "年齡不明確（三十幾歲）會再問");
+    await sayG("三月五號");
+    ok(/哪一年/.test(await lastAi()), "只說月日會再問年份");
+    await sayG("民國75年");
+    ok(/1986 年 3 月 5 日/.test(await lastAi()), "生日換算西元並請確認");
+    await sayG("對");
+    for (const t of ["業務", "新北", "未婚", "活動認識", "想規劃退休"]) await sayG(t);
+    await sayG("兩三萬");
+    ok(/範圍/.test(await lastAi()), "預算是範圍（兩三萬）會再問");
+    await sayG("每月兩萬");
+    await sayG("跳過");
+    ok(await seen(dlg.getByText("新增客戶：陳志瑋")), "問完後出現確認卡片");
+    for (const t of ["電話：0900-000-123", "生日：1986-03-05", "城市：新北", "LINE：0900000123"]) ok(await seen(dlg.getByText(t)), `確認卡片：${t}`);
+    await g.screenshot({ path: `${SHOTS}/voice-intake-review.png` });
+    await dlg.getByRole("button", { name: /確認儲存/ }).click();
+    ok(await seen(dlg.getByText("已儲存", { exact: true })), "引導建檔：儲存成功");
+    ok(g.errors.length === 0, "沒有 JS 錯誤（引導建檔）" + g.errors.slice(0, 3).join(" | "));
+  }
+
   // ---------- 麥克風被拒 → 文字輸入照常 ----------
   const q = await mk("denied");
   await q.goto(BASE);

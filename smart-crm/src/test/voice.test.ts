@@ -284,38 +284,60 @@ describe("撤銷、多意圖、引導式對話、排程、商品", () => {
     expect((await list("transactions"))[0].amount).toBe(120000);
   });
 
-  it("引導式建檔：跳過、修改上一個、確認建立", async () => {
+  it("引導式建檔：姓名確認、跳過、修改上一個、確認建立", async () => {
     const dd = await data();
     let c = startConversation("customer");
-    expect(c.prompt).toContain("姓名");
+    expect(c.prompt).toContain("全名");
     c = respond(c, "跳過", dd);
     expect(c.prompt).toContain("不能跳過");
     c = respond(c, "王志明，朋友介紹的", dd);
-    expect(c.prompt).toContain("背景");
+    expect(c.intake?.nameCheck?.name).toBe("王志明");
+    c = respond(c, "對", dd);
+    expect(c.prompt).toContain("先生還是小姐");
+    c = respond(c, "先生", dd);
+    expect(c.prompt).toContain("手機");
     c = respond(c, "不知道", dd);
-    expect(c.prompt).toContain("需求");
+    expect(c.prompt).toContain("LINE");
     c = respond(c, "修改上一個", dd);
-    expect(c.prompt).toContain("背景");
-    c = respond(c, "他45歲，是工程師", dd);
-    expect(c.prompt).toContain("需求");
+    expect(c.prompt).toContain("手機");
+    c = respond(c, "跳過", dd);
+    c = respond(c, "跳過", dd);
+    expect(c.prompt).toContain("生日或年齡");
+    c = respond(c, "45歲", dd);
+    expect(c.prompt).toContain("職業");
+    c = respond(c, "工程師", dd);
+    c = respond(c, "台中", dd);
+    c = respond(c, "已婚，有兩個小孩", dd);
+    expect(c.prompt).toContain("需求"); // 來源已在第一題說過，不重複問
     c = respond(c, "想存小孩教育基金", dd);
     c = respond(c, "先這樣", dd);
     expect(c.phase).toBe("review");
     const lines = act(c.draft, "createCustomer")!.lines.join();
     expect(lines).toContain("年齡：45");
     expect(lines).toContain("需求：教育基金");
+    expect(lines).toContain("城市：台中");
     const r = await executeDraft(c.draft);
-    expect((await get("customers", r.customerId!))?.source).toBe("朋友介紹");
+    const saved = await get("customers", r.customerId!);
+    expect(saved?.source).toBe("朋友介紹");
+    expect(saved?.gender).toBe("男");
+    expect(saved?.occupation).toBe("工程師");
+    expect(saved?.children).toBe("2 個小孩");
   });
 
-  it("引導式：只有姓名也能建立暫存客戶，分級為待分級", async () => {
+  it("引導式：只有稱呼也能建立暫存客戶，分級為待分級", async () => {
     const dd = await data();
     let c = startConversation("customer");
     c = respond(c, "張先生", dd);
+    expect(c.prompt).toContain("全名");
+    c = respond(c, "跳過", dd);
+    expect(c.intake?.nameCheck?.name).toBe("張先生");
     c = respond(c, "確認建立", dd);
     expect(c.phase).toBe("review");
     const r = await executeDraft(c.draft);
-    expect((await get("customers", r.customerId!))?.gradeStatus).toBe("pending");
+    const saved = await get("customers", r.customerId!);
+    expect(saved?.name).toBe("張先生");
+    expect(saved?.gender).toBe("男");
+    expect(saved?.gradeStatus).toBe("pending");
   });
 
   it("容量提醒：排不完不偷偷延後", async () => {
