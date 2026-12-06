@@ -1,4 +1,30 @@
-# HANDOFF（2026-12-06・V3.0 預覽版）
+# HANDOFF（2026-12-06・V3.1 預覽版）
+
+## V3.1 目前進度
+- 預設 AI 引擎改為 **FASHN VTON v1.5**（Apache-2.0，免遮罩）。真實推論已在無 GPU 的雲端容器用 CPU（bf16）跑通：每件約 7 分鐘、上衣＋褲子約 15 分鐘；4 個案例全部成功（`docs/v3.1-test/README.md`）。
+- App 主流程不再需要遮罩、定位點或任何手動調整；上衣＋褲子分兩階段生成。
+- **GPU 實機尚未驗證**；安裝腳本、手機區網連線也尚未實測。
+
+## V3.1 技術決策
+- **FASHN 安裝**：`pip install --no-deps "fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git@7c0f10a…"`（需要 Git）；權重由 `python -m fitme_ai.download` 下載到 `ai-backend/models/fashn`（.gitignore）。
+- **不在啟動時載入人體解析**：`FashnEngine.load` 用 `TryOnPipeline.__new__` 手動初始化，跳過 `_setup_hp_model`；平拍商品照＋`segmentation_free=True` 時官方程式不會用到解析結果，所以塞一個回傳零陣列的替代物件。模特兒穿著照才呼叫 `_setup_hp_model`（NVIDIA 非商業授權）。
+- **進度**：替換 `fashn_vton.pipeline.tqdm`，回報真實步數、每一步檢查取消。兩階段時 total＝2×步數。
+- **CPU**：有 AMX／AVX512-BF16 時用 bf16（約 21.6 秒／步，fp32 約 67 秒／步）。
+- **guidance**：API 預設 0＝由引擎決定（FASHN 免遮罩 1.5、CatVTON 2.5）。
+- **我的 AI 穿搭**：`kv.looks`（Blob），包含在備份匯出／匯入。商品照類型存在 `Garment.photoType`。
+- `CatVTONLocalProvider` 保留為 `LocalAIProvider` 的別名。
+
+## V3.1 已知問題
+- 寬鬆衣服可能被生成得較合身；兩階段會讓第一件的小字略模糊；輸出最大 576×864。
+- 線上預覽版（HTTPS）無法連到 http 的區網主機，要用主機提供的網址。
+
+## V3.1 下一步
+1. 在有 NVIDIA 顯示卡的電腦執行 `install` → `start`，跑 `tests/e2e-ai.cjs`，補 GPU 數據到 `docs/v3.1-test/README.md`。
+2. 手機區網實測；更多商品類型。
+
+---
+
+# V3.0 HANDOFF（2026-12-06，已由 V3.1 取代的部分：遮罩流程）
 
 ## V3 目前進度
 - AI 主機（`ai-backend/`）完成並通過 API 測試；CatVTON **真實推論已在無 GPU 的雲端容器用 CPU 跑通**（384×512、20 步、約 140～165 秒／張），App 端到端（同源、同意、真實進度、下載、收藏）通過。

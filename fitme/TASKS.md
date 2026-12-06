@@ -1,5 +1,20 @@
 # TASKS
 
+## V3.1：AI 直接生成式擬真穿搭（2026-12-06，預覽版）
+- [x] 模型評估：CatVTON／IDM-VTON／FASHN VTON v1.5／Qwen-Image-Edit／FLUX.1 Kontext（授權、硬體、多件衣服）→ 採用 FASHN VTON v1.5（Apache-2.0）
+- [x] AI 主機 `fashn_engine.py`：免遮罩推論、真實步數進度與取消、OOM 偵測、CPU bf16、人體解析只在模特兒穿著照才載入
+- [x] 上衣＋褲子兩階段生成（`cloth2`），第二階段以第一階段結果為人物照；`stage1` 結果可下載
+- [x] CatVTON 改為選用引擎（`--engine catvton`／`FITME_ENGINE`）；安裝腳本預設只裝 FASHN
+- [x] 前端主流程：大預覽＋我的全身照／匯入上衣／匯入褲子／AI 生成穿搭／尺寸推薦；移除遮罩編輯與手動調整；定位點改為 2D 選用
+- [x] 商品照類型（平拍／模特兒穿著照）、兩階段提醒、外部官方 Demo（先徵求同意）
+- [x] 結果：原始／AI／前後比較、全螢幕、重新生成、儲存穿搭（我的 AI 穿搭，含備份）、下載、商品收藏、刪除；標示 AI 穿搭視覺模擬
+- [x] 2D 疊圖改為「基礎模式（2D）」，AI 失敗時不會用 2D 冒充
+- [x] 真實推論（CPU）：短袖上衣 2 件、長褲 1 件、上衣＋長褲 1 組，全部成功（docs/v3.1-test）
+- [x] 測試：API 11 項、單元 23 項、2D 驗收 82 項、AI 端到端（真實主機）
+- [ ] **GPU 實機驗證**（生成時間、VRAM、OOM）
+- [ ] Windows／Linux 安裝腳本實機執行、手機區網實測
+- [ ] 寬鬆版型、長袖換短袖、條紋格紋等更多商品
+
 ## V3.0：開源 AI 擬真試穿（2026-12-06，預覽版）
 - [x] AI 主機（`ai-backend/`，FastAPI）：環境檢查、模型載入、前處理、遮罩、推論、單一工作佇列、真實步數進度、結果、錯誤（OOM／輸入）、暫存清理（輸入即刪、結果 TTL）
 - [x] API：`/health`、`/system-info`、`/try-on`、`/jobs/{id}`、`/results/{id}`、`DELETE /jobs/{id}`，另有 `/pair`、`/load`、`/mask`、`DELETE /jobs`
