@@ -69,7 +69,7 @@
 - 檢查點預覽網址需要 Base44 擁有者登入（401），所以測試是在正式網址上執行。
 - **CRM 2.0（2026-12-05）**：2.0 所有變更檔（voice/ 13 檔、lib 7 檔、App、ui、9 個頁面、styles.css）以 write-batch 上傳；網頁標題、manifest 改名為「智能客戶管理系統CRM」（主畫面短名「智能CRM」）。檢查點 `6b149e0bf1a80147901930f1`（「CRM 2.0 語音秘書」）建置成功後發佈到正式網址。
 - 2.0 正式網址實測：voice 45／45、smoke 25／25、flow 27／27、offline 4／4，共 101 項全部通過；語音以模擬 SpeechRecognition 與文字輸入測試，真實麥克風辨識需在手機上親自試。
-- **語音引導建檔＋同音字（2026-12-06）**：homophone-data／homophones／intake／conversation／draft／VoiceAssistant／intake.css 以 write-batch 上傳（draft.ts 與 VoiceAssistant.tsx 為壓縮版，原始碼以 git 為準）。檢查點 `6b14ee181239e2e1ce980425` 建置成功；尚未發佈到正式網址。
+- **語音引導建檔＋同音字（2026-12-06）**：homophone-data／homophones／intake／conversation／draft／VoiceAssistant／intake.css 以 write-batch 上傳（draft.ts 與 VoiceAssistant.tsx 為壓縮版，原始碼以 git 為準）。檢查點 `6b14ee181239e2e1ce980425` 建置成功，經使用者同意後發佈到正式網址；正式網址實測 voice 65／65、smoke 25／25、flow 27／27、offline 4／4，共 121 項通過。
 - 若要退回 1.0：在 Base44 部署檢查點 `6b1267283b88287f348025ec`；退回 2.0（引導建檔前）：`6b149e0bf1a80147901930f1`。
 
 ## 階段進度
