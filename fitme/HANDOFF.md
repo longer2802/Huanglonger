@@ -1,4 +1,32 @@
-# HANDOFF（2026-12-05）
+# HANDOFF（2026-12-06・V3.0 預覽版）
+
+## V3 目前進度
+- AI 主機（`ai-backend/`）完成並通過 API 測試；CatVTON **真實推論已在無 GPU 的雲端容器用 CPU 跑通**（384×512、20 步、約 140～165 秒／張），App 端到端（同源、同意、真實進度、下載、收藏）通過。
+- **GPU 實機尚未驗證**：這個開發環境沒有顯示卡，也沒有連上使用者的電腦。GPU 生成時間、VRAM 峰值、OOM 提示、安裝腳本、手機區網連線都還沒實測。
+- 測試記錄與失敗案例：`docs/v3-test/README.md`。
+
+## V3 技術決策
+- **CatVTON 程式碼不放進 repo**：install 腳本從官方 HF Space 固定版本 `24a6952` 下載到 `ai-backend/vendor/catvton`（CC BY-NC-SA 4.0）。權重放 Hugging Face 快取。
+- **進度**：CatVTON pipeline 沒有 callback，`engine.run` 暫時把 `model.pipeline.tqdm` 換成會回報步數的進度條；取消也在每一步結束時檢查。進度完全來自真實步數。
+- **單一工作執行緒**：GPU 一次只跑一張；排隊上限 4。輸入檔在任務結束時刪除，結果 6 小時 TTL。
+- **遮罩**：App 用定位點＋人體輪廓畫草稿，使用者用畫筆／橡皮擦修正；主機有 detectron2 時可用官方 AutoMasker（DensePose＋SCHP）。人物照在 App 端先裁成 3:4，讓遮罩座標與模型輸入一致。
+- **安全**：預設 127.0.0.1；`--lan` 才開區網並顯示 6 位數配對碼，非本機請求需 `X-FitMe-Token`。不開 CORS（只有設定 `FITME_DEV_ORIGINS` 時）。網頁由主機同源提供，手機不用處理 CORS／混合內容。
+- **模式**：試衣間預設「AI 擬真試穿」，可切「快速試穿（2D）」，選擇存在 IndexedDB `kv.tryonMode`；AI 主機設定存 `kv.aiHost`，同意紀錄 `kv.aiConsent:<url>`。
+
+## V3 已知問題
+- 遮罩草稿在漸層背景、陰影、側身走路照片會蓋到背景，導致生成失敗（測試 A1、A2），必須手動修正。改進方向：MediaPipe 人體分割（Apache-2.0）。
+- 長褲沒有真實商品照可測；程式繪製的純色長褲會生成雜亂花紋。
+- 線上預覽版（HTTPS）無法連到 http 的區網主機（瀏覽器混合內容限制），要用主機提供的網址。
+- Apple Silicon 不保證。
+
+## V3 下一步
+1. 在有 NVIDIA 顯示卡的電腦執行 `install` → `start`，跑 `tests/e2e-ai.cjs`，把 GPU 數據補進 `docs/v3-test/README.md`。
+2. 手機區網實測（配對、生成、下載）。
+3. 遮罩草稿改用人體分割；長褲真實商品照驗證。
+
+---
+
+# V1 HANDOFF（2026-12-05）
 
 ## 目前進度
 第一階段 MVP 完成，可實際操作：建檔 → 匯入短袖上衣／長褲 → 自動定位 → 手動微調 → 尺寸推薦 → 下載／收藏／衣櫃。詳見 TASKS.md。

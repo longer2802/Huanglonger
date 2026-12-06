@@ -1,0 +1,26 @@
+{
+ "device": "cpu",
+ "profile": {
+  "width": 384,
+  "height": 512,
+  "steps": 20,
+  "min_vram_gb": 0,
+  "name": "cpu-test",
+  "dtype": "no",
+  "reason": "只用 CPU：僅供驗證流程，生成一張可能要數分鐘到數十分鐘。"
+ },
+ "load_s": 17.7,
+ "timings": {
+  "mask_s": 0.0,
+  "inference_s": 149.51,
+  "per_step_s": 7.48
+ },
+ "size": [
+  384,
+  512
+ ],
+ "steps": 20,
+ "seed": 42,
+ "guidance": 2.5,
+ "total_s": 149.6
+}

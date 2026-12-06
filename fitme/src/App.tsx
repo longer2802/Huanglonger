@@ -1,11 +1,12 @@
 import { Heart, Shirt, Sparkles, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import AITryOn, { AIHostSheet, HostChip, useAIHost } from "./components/AITryOn";
 import { Favorites, Wardrobe } from "./components/Closet";
 import GarmentImport from "./components/GarmentImport";
 import { Onboarding, ProfilePage } from "./components/Profile";
 import SizeSheet from "./components/SizeSheet";
 import TryOnView from "./components/TryOnView";
-import { ConfirmHost, useToast } from "./components/ui";
+import { ConfirmHost, Seg, useToast } from "./components/ui";
 import * as db from "./lib/db";
 import type { BodyPhoto, BodyProfile, Garment, Session } from "./lib/types";
 import { layerOf } from "./lib/types";
@@ -33,11 +34,19 @@ export default function App() {
   const [importing, setImporting] = useState<{ kind?: "top" | "bottom"; owned?: boolean } | null>(null);
   const [sizeFor, setSizeFor] = useState<Garment | null>(null);
   const [toastNode, toast] = useToast();
+  const [mode, setModeState] = useState<"ai" | "2d">("ai");
+  const setMode = (m: "ai" | "2d") => {
+    setModeState(m);
+    db.kvSet("tryonMode", m).catch(onErr);
+  };
+  const [hostOpen, setHostOpen] = useState(false);
+  const ai = useAIHost();
   const onErr = useCallback((e: Error) => setStoreErr(`無法儲存到本機：${e.message}`), []);
 
   const load = useCallback(async () => {
     try {
-      const [p, ph, gs, s] = await Promise.all([db.getProfile(), db.getBodyPhoto(), db.listGarments(), db.getSession()]);
+      const [p, ph, gs, s, m] = await Promise.all([db.getProfile(), db.getBodyPhoto(), db.listGarments(), db.getSession(), db.kvGet<"ai" | "2d">("tryonMode")]);
+      if (m) setModeState(m);
       setProfile(p);
       setPhoto(ph);
       setGarments(gs);
@@ -108,19 +117,43 @@ export default function App() {
         {banner}
         {tab === "tryon" ? (
           photo ? (
-            <TryOnView
-              photo={photo}
-              garments={garments.filter((g) => g.category === "tee" || g.category === "pants")}
-              session={session}
-              onSession={setSession}
-              onImport={(kind) => setImporting({ kind })}
-              onSize={setSizeFor}
-              toast={toast}
-              onFavorite={(gs, preview) => {
-                gs.forEach((g) => saveGarment({ ...g, fav: { status: g.fav?.status ?? "considering", preview, savedAt: Date.now() } }));
-                toast("已加入購物收藏");
-              }}
-            />
+            <div className="space-y-3">
+              <div className="flex items-center gap-2">
+                <div className="flex-1">
+                  <Seg label="試穿模式" value={mode} onChange={setMode} options={[["ai", "AI 擬真試穿"], ["2d", "快速試穿（2D）"]]} />
+                </div>
+                {mode === "2d" ? <HostChip state={ai.state} /> : null}
+              </div>
+              {mode === "ai" ? (
+                <AITryOn
+                  photo={photo}
+                  garments={garments.filter((g) => g.category === "tee" || g.category === "pants")}
+                  preferId={session.topId ?? session.bottomId}
+                  ctl={ai}
+                  onOpenHost={() => setHostOpen(true)}
+                  onImport={() => setImporting({ kind: "top" })}
+                  toast={toast}
+                  onFavorite={(g, preview) => {
+                    saveGarment({ ...g, fav: { status: g.fav?.status ?? "considering", preview, savedAt: Date.now(), ai: true } });
+                    toast("已把 AI 試穿圖存到購物收藏");
+                  }}
+                />
+              ) : (
+              <TryOnView
+                photo={photo}
+                garments={garments.filter((g) => g.category === "tee" || g.category === "pants")}
+                session={session}
+                onSession={setSession}
+                onImport={(kind) => setImporting({ kind })}
+                onSize={setSizeFor}
+                toast={toast}
+                onFavorite={(gs, preview) => {
+                  gs.forEach((g) => saveGarment({ ...g, fav: { status: g.fav?.status ?? "considering", preview, savedAt: Date.now() } }));
+                  toast("已加入購物收藏");
+                }}
+              />
+              )}
+            </div>
           ) : (
             <div className="card space-y-3 text-center">
               <p className="text-sm text-slate-600">還沒有全身照片。先到「個人身形」上傳一張，才能試穿。</p>
@@ -170,6 +203,7 @@ export default function App() {
         />
       ) : null}
       {sizeFor && profile ? <SizeSheet garment={sizeFor} profile={profile} onClose={() => setSizeFor(null)} onSave={saveGarment} /> : null}
+      {hostOpen ? <AIHostSheet ctl={ai} onClose={() => setHostOpen(false)} toast={toast} /> : null}
       {toastNode}
       <ConfirmHost />
     </div>

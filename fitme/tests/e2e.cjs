@@ -65,6 +65,12 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     await p.getByRole("button", { name: /下一步/ }).click();
     await p.getByRole("radio", { name: /一般舒適/ }).click();
     await p.getByRole("button", { name: "完成，進入試衣間" }).click();
+    // V3：預設是 AI 擬真試穿；沒有 AI 主機時要誠實顯示未連線，不能假裝可以生成
+    await p.getByRole("radio", { name: "AI 擬真試穿" }).waitFor();
+    check(`${name}：V3 預設 AI 擬真試穿模式`, (await p.getByRole("radio", { name: "AI 擬真試穿" }).getAttribute("aria-checked")) === "true");
+    await p.getByRole("status", { name: /AI 主機狀態：(尚未連線|主機離線)/ }).first().waitFor();
+    check(`${name}：V3 沒有 AI 主機時顯示未連線且不能生成`, await p.getByRole("button", { name: "開始 AI 生成" }).isDisabled());
+    await p.getByRole("radio", { name: "快速試穿（2D）" }).click();
     await p.locator(STAGE).waitFor();
     await p.waitForTimeout(800);
     const prof = await idb(p, "profile");
@@ -173,7 +179,7 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     await p.getByRole("radio", { name: "前後比較" }).first().click();
     check(`${name}：14 原圖／前後比較`, orig[0] < 120 && (await p.getByLabel("前後比較滑桿").isVisible()), String(orig));
     await p.screenshot({ path: `${OUT}/${name}-6-compare.png` });
-    await p.getByRole("radio", { name: "試穿" }).first().click();
+    await p.getByRole("radio", { name: "試穿", exact: true }).first().click();
 
     // 15. 下載
     await p.getByRole("button", { name: "下載" }).click();

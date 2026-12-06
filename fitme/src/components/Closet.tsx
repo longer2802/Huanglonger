@@ -84,8 +84,9 @@ export function Favorites({ garments, onSave, onDelete, onTry }: { garments: Gar
       {!favs.length ? <Empty text="還沒有收藏。在試衣間試穿後按「收藏」，商品、穿搭預覽與推薦尺寸都會存在這裡。" /> : null}
       {favs.map((g) => (
         <div key={g.id} className="card flex gap-3 p-3" aria-label={`收藏 ${g.name}`}>
-          <div className="h-32 w-24 shrink-0 overflow-hidden rounded-xl bg-cream-100">
+          <div className="relative h-32 w-24 shrink-0 overflow-hidden rounded-xl bg-cream-100">
             <Img blob={g.fav!.preview ?? g.cutout} alt={`${g.name} 穿搭預覽`} className="h-full w-full object-cover" />
+            {g.fav!.preview ? <span className="absolute inset-x-0 bottom-0 bg-white/85 text-center text-[9px] font-semibold text-forest-800">{g.fav!.ai ? "AI 生成・僅供參考" : "穿搭視覺模擬"}</span> : null}
           </div>
           <div className="min-w-0 flex-1 space-y-1">
             <p className="truncate font-bold">{g.name}</p>

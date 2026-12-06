@@ -1,0 +1,18 @@
+{
+ "person": "model_7.png",
+ "cloth": "24083449_54173465_2048.jpg",
+ "type": "upper",
+ "timings": {
+  "mask_s": 0.0,
+  "inference_s": 146.08,
+  "per_step_s": 7.3
+ },
+ "total_s": 146.3,
+ "size": [
+  384,
+  512
+ ],
+ "steps": 20,
+ "seed": 42,
+ "guidance": 2.5
+}

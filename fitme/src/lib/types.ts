@@ -106,7 +106,7 @@ export interface Garment {
   chart?: SizeChart;
   recommended?: string;
   owned: boolean;
-  fav?: { status: BuyStatus; preview?: Blob; savedAt: number };
+  fav?: { status: BuyStatus; preview?: Blob; savedAt: number; /** preview 是本機 CatVTON 生成的 AI 影像 */ ai?: boolean };
   createdAt: number;
 }
 

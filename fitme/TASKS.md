@@ -1,5 +1,26 @@
 # TASKS
 
+## V3.0：開源 AI 擬真試穿（2026-12-06，預覽版）
+- [x] AI 主機（`ai-backend/`，FastAPI）：環境檢查、模型載入、前處理、遮罩、推論、單一工作佇列、真實步數進度、結果、錯誤（OOM／輸入）、暫存清理（輸入即刪、結果 TTL）
+- [x] API：`/health`、`/system-info`、`/try-on`、`/jobs/{id}`、`/results/{id}`、`DELETE /jobs/{id}`，另有 `/pair`、`/load`、`/mask`、`DELETE /jobs`
+- [x] 配對碼＋token、錯誤次數限制、上傳大小限制、排隊上限；預設只聽 127.0.0.1，`--lan` 才開放區網；同源提供網頁；mkcert HTTPS 選項
+- [x] VRAM 自動選設定（high／medium／low／cpu-test），bf16 不支援時用 fp16
+- [x] 一鍵安裝／啟動腳本（Windows bat＋ps1、Linux／macOS sh）；CatVTON 官方程式碼固定版本下載
+- [x] 前端：AI 擬真試穿（預設）／快速試穿 2D 兩種模式（記住選擇）
+- [x] TryOnProvider：Local2DProvider、CatVTONLocalProvider、ExternalDemoProvider（只開官方 HF Space 連結，先徵求同意）
+- [x] AI 主機狀態：尚未連線／模型載入中／可以使用／AI 運算中／生成完成／GPU 記憶體不足／主機離線（另有尚未配對、沒有可用 GPU、模型錯誤）
+- [x] AI 主機設定頁：位址、這台電腦、同源偵測、配對、硬體與模型資訊、載入模型、清除主機暫存、手機連線說明
+- [x] 遮罩：依定位點＋人體輪廓自動草稿、畫筆／橡皮擦修正、自動遮罩（主機有 detectron2 時才顯示）
+- [x] 生成、真實進度、取消、重新生成（新 seed）、下載、存到收藏（標示 AI 生成）、刪除結果、前後比較
+- [x] 傳照片到主機前徵求同意；AI 結果免責與授權標示
+- [x] 測試：API 9 項（假引擎）、2D 驗收 78 項、真實 CatVTON 端到端 8 項（CPU）
+- [x] 真實生成：上衣 2 個成功案例、長褲 1 個失敗案例、App 端到端 2 個失敗＋1 個成功（docs/v3-test）
+- [ ] **GPU 實機驗證**（生成時間、VRAM、OOM 提示）— 需要有 NVIDIA 顯示卡的電腦
+- [ ] Windows／Linux 安裝腳本實機執行、detectron2 自動遮罩
+- [ ] 手機區網連線＋配對實機驗證、mkcert HTTPS
+- [ ] 長褲真實商品照驗證（目前標示「尚未實機驗證」）
+- [ ] 遮罩草稿改用 MediaPipe 人體分割（目前在漸層背景／側身走路照片會畫錯，需手動修正）
+
 ## 第一階段：核心架構 ✅（2026-12-05）
 - [x] 手機優先介面（首頁大型預覽、四個主要按鈕、底部四個導覽、安全區域）
 - [x] 個人身形建檔三步驟（全身照片＋拍攝引導框、身形數據＋量測圖解、穿搭偏好）

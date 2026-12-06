@@ -1,0 +1,6 @@
+.venv/
+vendor/
+data/
+certs/
+__pycache__/
+*.pyc

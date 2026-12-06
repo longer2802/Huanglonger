@@ -1,0 +1,27 @@
+# FitMe AI 主機（CatVTON SD1.5）相依套件
+# PyTorch 請依顯示卡另外安裝（見 AI_BACKEND_SETUP.md），不要從這裡裝
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+psutil>=5.9
+huggingface_hub>=0.23
+# CatVTON 官方 requirements.txt（未鎖版本，以下為本專案實測可用範圍）
+diffusers>=0.29
+transformers>=4.40
+accelerate>=0.30
+safetensors
+peft
+numpy<2
+opencv-python-headless
+pillow
+scipy
+scikit-image
+PyYAML
+tqdm
+omegaconf
+fvcore
+cloudpickle
+pycocotools
+av
+sentencepiece
+protobuf

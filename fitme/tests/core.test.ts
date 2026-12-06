@@ -171,3 +171,22 @@ describe("去背與商品定位", () => {
     expect(lm.ankleL.y * h).toBeGreaterThan(170);
   });
 });
+
+import { normalizeUrl, uiState } from "../src/lib/aiHost";
+describe("V3 AI 主機", () => {
+  it("位址補上 http 與預設連接埠", () => {
+    expect(normalizeUrl("192.168.1.20")).toBe("http://192.168.1.20:8765");
+    expect(normalizeUrl("https://pc.local:9000/")).toBe("https://pc.local:9000");
+    expect(normalizeUrl("")).toBe("");
+  });
+  it("狀態對應：沒設定、離線、未配對、載入中、可以使用、運算中、沒有 GPU", () => {
+    const h = { app: "fitme-ai", version: "3", model: "ready" as const, paired: true, busy: false };
+    expect(uiState(null, null, false)).toBe("unset");
+    expect(uiState(null, Object.assign(new Error("x"), { status: 0 }) as never, true)).toBe("offline");
+    expect(uiState({ ...h, paired: false }, null, true)).toBe("unpaired");
+    expect(uiState({ ...h, model: "loading" }, null, true)).toBe("loading");
+    expect(uiState(h, null, true)).toBe("ready");
+    expect(uiState({ ...h, busy: true }, null, true)).toBe("busy");
+    expect(uiState({ ...h, model: "no_device" }, null, true)).toBe("nodevice");
+  });
+});
