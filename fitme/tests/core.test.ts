@@ -172,21 +172,75 @@ describe("去背與商品定位", () => {
   });
 });
 
-import { normalizeUrl, uiState } from "../src/lib/aiHost";
-describe("V3 AI 主機", () => {
-  it("位址補上 http 與預設連接埠", () => {
-    expect(normalizeUrl("192.168.1.20")).toBe("http://192.168.1.20:8765");
-    expect(normalizeUrl("https://pc.local:9000/")).toBe("https://pc.local:9000");
-    expect(normalizeUrl("")).toBe("");
+import { classifyError, generateOnline, OnlineError, validToken } from "../src/lib/onlineTryOn";
+import { vi } from "vitest";
+
+const calls: unknown[][] = [];
+let mode: "ok" | "quota" = "ok";
+vi.mock("@gradio/client", () => ({
+  handle_file: (b: Blob) => ({ file: b }),
+  Client: {
+    connect: async (_id: string, _o: unknown) => ({
+      submit: (_ep: string, data: unknown[]) => {
+        calls.push(data);
+        const n = calls.length;
+        const events =
+          mode === "quota"
+            ? [{ type: "status", stage: "pending", position: 0 }, { type: "status", stage: "error", message: "You have exceeded your ZeroGPU runs limit." }]
+            : [{ type: "status", stage: "pending", position: 2, eta: 30 }, { type: "status", stage: "pending" }, { type: "data", data: [{ url: `https://x/result${n}.png` }] }];
+        return { cancel: async () => {}, async *[Symbol.asyncIterator]() { yield* events; } };
+      },
+    }),
+  },
+}));
+
+describe("V3.2 線上生成（FASHN 官方 Hugging Face Space）", () => {
+  it("token 格式", () => {
+    expect(validToken("hf_abcdefghijklmnopqrstuvwxyz")).toBe(true);
+    expect(validToken("abc")).toBe(false);
   });
-  it("狀態對應：沒設定、離線、未配對、載入中、可以使用、運算中、沒有 GPU", () => {
-    const h = { app: "fitme-ai", version: "3", model: "ready" as const, paired: true, busy: false };
-    expect(uiState(null, null, false)).toBe("unset");
-    expect(uiState(null, Object.assign(new Error("x"), { status: 0 }) as never, true)).toBe("offline");
-    expect(uiState({ ...h, paired: false }, null, true)).toBe("unpaired");
-    expect(uiState({ ...h, model: "loading" }, null, true)).toBe("loading");
-    expect(uiState(h, null, true)).toBe("ready");
-    expect(uiState({ ...h, busy: true }, null, true)).toBe("busy");
-    expect(uiState({ ...h, model: "no_device" }, null, true)).toBe("nodevice");
+  it("錯誤分類：額度、排隊已滿、服務無法使用", () => {
+    expect(classifyError("You have exceeded your ZeroGPU runs limit.").code).toBe("quota");
+    expect(classifyError("Queue is full").code).toBe("queue_full");
+    expect(classifyError("Space is sleeping").code).toBe("unavailable");
+  });
+  it("上衣＋褲子分兩階段：先上衣，第二階段用第一階段的結果當人物照", async () => {
+    calls.length = 0;
+    mode = "ok";
+    const fetchMock = vi.fn(async (u: string) => new Response(new Blob([u], { type: "image/png" })));
+    vi.stubGlobal("fetch", fetchMock);
+    const person = new Blob(["person"]);
+    const top = new Blob(["top"]);
+    const pants = new Blob(["pants"]);
+    const seen: string[] = [];
+    const r = await generateOnline({
+      person,
+      seed: 7,
+      garments: [
+        { image: pants, category: "pants", photoType: "model", label: "褲子" },
+        { image: top, category: "tee", photoType: "flat-lay", label: "上衣" },
+      ],
+      onStatus: (s) => seen.push(`${s.stage}/${s.stages}:${s.phase}${s.position ? `#${s.position}` : ""}`),
+      signal: { cancelled: false },
+    });
+    expect(calls.length).toBe(2);
+    expect((calls[0][0] as { file: Blob }).file).toBe(person);
+    expect((calls[0][1] as { file: Blob }).file).toBe(top);
+    expect(calls[0].slice(2)).toEqual(["tops", "flat-lay", 30, 1.5, 7, true]);
+    expect(await (calls[1][0] as { file: Blob }).file.text()).toBe("https://x/result1.png");
+    expect(calls[1].slice(2, 4)).toEqual(["bottoms", "model"]);
+    expect(await r.result.text()).toBe("https://x/result2.png");
+    expect(await r.stage1!.text()).toBe("https://x/result1.png");
+    expect(seen).toContain("1/2:queued#2");
+    expect(seen).toContain("2/2:running");
+    vi.unstubAllGlobals();
+  });
+  it("額度用完時丟出 quota 錯誤，不回傳任何圖片", async () => {
+    calls.length = 0;
+    mode = "quota";
+    await expect(
+      generateOnline({ person: new Blob(["p"]), seed: 1, garments: [{ image: new Blob(["t"]), category: "tee", photoType: "flat-lay", label: "上衣" }], onStatus: () => {}, signal: { cancelled: false } }),
+    ).rejects.toMatchObject({ code: "quota" });
+    expect(new OnlineError("x", "quota")).toBeInstanceOf(Error);
   });
 });

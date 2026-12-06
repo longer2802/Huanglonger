@@ -1,5 +1,16 @@
 # TASKS
 
+## V3.2：改為線上 AI 生成（2026-12-06，使用者決定「只用線上生成」）
+- [x] `src/lib/onlineTryOn.ts`：@gradio/client（ISC）呼叫 FASHN VTON v1.5 官方 Hugging Face Space；兩階段；真實狀態（連線、排隊位置、生成中、下載）；錯誤分類（額度、排隊已滿、服務無法使用、離線、取消）
+- [x] 同意視窗（第三方、額度、條款）、可撤回；同意前不發出任何 Hugging Face 請求
+- [x] 線上生成設定：選填 Hugging Face 免費帳號 token（只存本機、不進備份、清除資料時一併清除）
+- [x] 失敗訊息顯示在大預覽上；額度用完時提供「設定 Hugging Face token」
+- [x] 移除本機 AI 主機（ai-backend、AI_BACKEND_SETUP、aiHost、主機設定、e2e-ai）；可從 git 歷史 92a50e1 找回
+- [x] 測試：單元 25 項、驗收 92 項、線上真實生成端到端（上衣成功 26 秒；兩階段遇到額度用完，如實失敗）
+- [ ] 有 token 時的額度、線上兩階段生成（尚未驗證）
+- [ ] 部署到 HTTPS 網址後用 iPhone／Android 實測線上生成（尚未驗證）
+- [ ] Claude 預覽頁是否能連到 Hugging Face（尚未驗證）
+
 ## V3.1：AI 直接生成式擬真穿搭（2026-12-06，預覽版）
 - [x] 模型評估：CatVTON／IDM-VTON／FASHN VTON v1.5／Qwen-Image-Edit／FLUX.1 Kontext（授權、硬體、多件衣服）→ 採用 FASHN VTON v1.5（Apache-2.0）
 - [x] AI 主機 `fashn_engine.py`：免遮罩推論、真實步數進度與取消、OOM 偵測、CPU bf16、人體解析只在模特兒穿著照才載入

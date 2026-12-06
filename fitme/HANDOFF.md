@@ -1,3 +1,25 @@
+# HANDOFF（2026-12-06・V3.2 預覽版）
+
+## V3.2 目前進度
+- 使用者決定「只用線上生成」：AI 主機已移除，AI 生成穿搭改為呼叫 FASHN VTON v1.5 官方 Hugging Face 免費 Space（`fashn-ai/fashn-vton-1.5`，ZeroGPU）。
+- 真實線上生成已在 App 端到端成功一次（短袖上衣，26 秒）；之後同一個 IP 立刻遇到免費額度用完。測試記錄：`docs/v3.2-test/README.md`。
+- 尚未驗證：有 token 時的額度、線上兩階段、手機實機、Claude 預覽頁能否連到 Hugging Face。
+
+## V3.2 技術決策
+- `@gradio/client` 2.8.0（ISC），在 `generateOnline` 裡動態 import（不影響 2D 模式的載入）。`Client.connect(SPACE_ID, { hf_token, events: ["data","status"] })`，`submit("/try_on", [person, garment, "tops"|"bottoms", "flat-lay"|"model", 30, 1.5, seed, true])`。
+- Space 的 API 名稱與參數以 2026-12-06 讀到的 `app.py` 為準；對方改 API 時 `classifyError`／錯誤訊息會顯示失敗，需要更新這裡。
+- 狀態：Space 沒有 `gr.Progress`，不回報步數；App 只顯示連線／排隊位置（官方 eta）／生成中／下載與經過秒數，不顯示百分比。
+- 取消：`job.cancel()`。結果 URL 用 `fetch` 下載（有 token 時帶 Authorization），存成 Blob（WebP）。
+- 同意：`kv.onlineConsent`；token：`kv.hfToken`（不在備份、清除所有資料時一併清除）。
+- 開發環境網路：個人環境「Huanglonger」已允許 `fashn-ai-fashn-vton-1-5.hf.space`（huggingface.co 原本就允許）。
+
+## V3.2 已知問題
+- 未登入免費額度非常少（實測約 1 次），上衣＋褲子很可能第二階段失敗。
+- 線上結果偶爾多出原圖沒有的細節（O1 腰部的黑色皮帶）。
+- 依賴第三方免費 Demo：可能關閉、修改或限制，不適合商業營運。
+
+---
+
 # HANDOFF（2026-12-06・V3.1 預覽版）
 
 ## V3.1 目前進度

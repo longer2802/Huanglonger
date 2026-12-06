@@ -37,6 +37,7 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     const p = await ctx.newPage();
     const errors = [];
     const external = [];
+    let hfBeforeConsent = -1;
     p.on("pageerror", (e) => errors.push(String(e)));
     p.on("request", (r) => { const u = r.url(); if (!/^(https?:\/\/(localhost|127\.0\.0\.1)|data:|blob:)/.test(u)) external.push(u); });
     p.on("dialog", (d) => d.accept());
@@ -68,11 +69,11 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     await p.getByRole("button", { name: /下一步/ }).click();
     await p.getByRole("radio", { name: /一般舒適/ }).click();
     await p.getByRole("button", { name: "完成，進入試衣間" }).click();
-    // V3：預設是 AI 擬真試穿；沒有 AI 主機時要誠實顯示未連線，不能假裝可以生成
+    // V3.2：預設是 AI 生成穿搭（線上）；還沒選商品時不能生成
     await p.getByRole("radio", { name: "AI 生成穿搭" }).waitFor();
-    check(`${name}：V3.1 預設 AI 生成穿搭模式`, (await p.getByRole("radio", { name: "AI 生成穿搭" }).getAttribute("aria-checked")) === "true");
-    await p.getByRole("status", { name: /AI 主機狀態：(尚未連線|主機離線)/ }).first().waitFor();
-    check(`${name}：V3.1 沒有 AI 主機時顯示未連線且不能生成`, await p.getByRole("button", { name: "AI 生成穿搭", exact: true }).isDisabled());
+    check(`${name}：預設 AI 生成穿搭模式`, (await p.getByRole("radio", { name: "AI 生成穿搭" }).getAttribute("aria-checked")) === "true");
+    check(`${name}：線上生成狀態顯示未登入`, await p.getByRole("status", { name: /線上生成：未登入/ }).isVisible());
+    check(`${name}：沒選商品時不能生成`, await p.getByRole("button", { name: "AI 生成穿搭", exact: true }).isDisabled());
     for (const b of ["我的全身照", "匯入上衣", "匯入褲子", "尺寸推薦"]) if (!(await p.getByRole("button", { name: b, exact: true }).isVisible())) check(`${name}：V3.1 主要按鈕 ${b}`, false);
     check(`${name}：V3.1 AI 模式沒有拖曳／縮放／旋轉／透明度控制`, (await p.getByLabel("透明度").count()) === 0 && (await p.locator("canvas[aria-label^='穿搭預覽']").count()) === 0);
     await p.getByRole("radio", { name: "基礎模式（2D）" }).click();
@@ -214,6 +215,20 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     await p.getByRole("button", { name: "我的試衣間" }).click();
     check(`${name}：19 試衣間沒有橫向溢出`, await noOverflow(p));
 
+    // V3.2 線上生成：同意前不得連到 Hugging Face；連不上時要誠實顯示失敗，不能拿 2D 疊圖冒充
+    await p.route(/huggingface\.co|hf\.space/, (r) => r.abort());
+    await p.getByRole("radio", { name: "AI 生成穿搭" }).click();
+    await p.getByRole("button", { name: "AI 生成穿搭", exact: true }).click();
+    await p.getByRole("alertdialog").waitFor();
+    check(`${name}：上傳照片到線上 Demo 前先徵求同意`, (await p.getByRole("alertdialog").innerText()).includes("Hugging Face"));
+    hfBeforeConsent = external.filter((u) => /huggingface\.co|hf\.space/.test(u)).length;
+    await p.getByRole("button", { name: "同意並生成" }).click();
+    await p.getByRole("alert").filter({ hasText: "生成失敗" }).waitFor({ timeout: 20000 });
+    check(`${name}：線上服務連不上時顯示生成失敗`, await p.getByText(/生成失敗，沒有產生穿搭照片/).isVisible());
+    check(`${name}：失敗時沒有任何假結果`, (await p.getByRole("img", { name: "AI 生成穿搭照片" }).count()) === 0);
+    check(`${name}：同意前沒有連到 Hugging Face`, hfBeforeConsent === 0);
+    await p.getByRole("radio", { name: "基礎模式（2D）" }).click();
+
     // 18. 備份、刪除、還原
     await p.getByRole("button", { name: "個人身形" }).click();
     check(`${name}：19 個人身形頁沒有橫向溢出`, await noOverflow(p));
@@ -230,7 +245,8 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     await p.reload();
     check(`${name}：18 清除後重開回到建檔`, await p.getByText("步驟 1｜拍攝全身照片").isVisible());
 
-    check(`${name}：20 沒有呼叫任何外部服務`, external.length === 0, external.slice(0, 3).join(" "));
+    const other = external.filter((u) => !/huggingface\.co|hf\.space/.test(u));
+    check(`${name}：20 除了使用者同意的線上生成外沒有呼叫外部服務`, other.length === 0, other.slice(0, 3).join(" "));
     check(`${name}：沒有 JavaScript 錯誤`, errors.length === 0, errors.slice(0, 2).join(" | "));
     await ctx.close();
   }

@@ -1,6 +1,6 @@
 import { Heart, Shirt, Sparkles, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import AITryOn, { AIHostSheet, HostChip, useAIHost } from "./components/AITryOn";
+import AITryOn, { OnlineSheet, useOnlineSettings } from "./components/AITryOn";
 import { Favorites, Wardrobe } from "./components/Closet";
 import GarmentImport from "./components/GarmentImport";
 import { Onboarding, ProfilePage } from "./components/Profile";
@@ -39,8 +39,8 @@ export default function App() {
     setModeState(m);
     db.kvSet("tryonMode", m).catch(onErr);
   };
-  const [hostOpen, setHostOpen] = useState(false);
-  const ai = useAIHost();
+  const [onlineOpen, setOnlineOpen] = useState(false);
+  const online = useOnlineSettings();
   const [looks, setLooks] = useState<Look[]>([]);
   const saveLooks = (l: Look[]) => {
     setLooks(l);
@@ -124,22 +124,17 @@ export default function App() {
         {tab === "tryon" ? (
           photo ? (
             <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <div className="flex-1">
-                  <Seg label="試穿模式" value={mode} onChange={setMode} options={[["ai", "AI 生成穿搭"], ["2d", "基礎模式（2D）"]]} />
-                </div>
-                {mode === "2d" ? <HostChip state={ai.state} /> : null}
-              </div>
+              <Seg label="試穿模式" value={mode} onChange={setMode} options={[["ai", "AI 生成穿搭"], ["2d", "基礎模式（2D）"]]} />
               {mode === "ai" ? (
                 <AITryOn
                   photo={photo}
                   garments={garments.filter((g) => g.category === "tee" || g.category === "pants")}
                   topId={session.topId}
                   bottomId={session.bottomId}
-                  ctl={ai}
+                  online={online}
                   onPick={(g) => setSession((s) => ({ ...s, [layerOf(g.category) === "top" ? "topId" : "bottomId"]: g.id }))}
                   onUnpick={(slot) => setSession((s) => ({ ...s, [slot === "top" ? "topId" : "bottomId"]: undefined }))}
-                  onOpenHost={() => setHostOpen(true)}
+                  onOpenSettings={() => setOnlineOpen(true)}
                   onImport={(kind) => setImporting({ kind })}
                   onPhoto={() => setTab("me")}
                   onSize={setSizeFor}
@@ -186,7 +181,7 @@ export default function App() {
             onDeletePhoto={() => { setPhoto(undefined); db.deleteBodyPhoto().catch(onErr); toast("已刪除個人照片"); }}
             onExport={db.exportBackup}
             onImport={async (f) => { try { await db.importBackup(f); await load(); toast("已匯入備份"); } catch (e) { setStoreErr((e as Error).message); } }}
-            onClearAll={async () => { await db.clearAll().catch(onErr); setProfile(undefined); setPhoto(undefined); setGarments([]); setLooks([]); setSession({ transforms: {} }); setTab("tryon"); }}
+            onClearAll={async () => { await db.clearAll().catch(onErr); setProfile(undefined); setPhoto(undefined); setGarments([]); setLooks([]); online.setToken(""); online.setConsent(false); setSession({ transforms: {} }); setTab("tryon"); }}
           />
         )}
       </main>
@@ -216,7 +211,7 @@ export default function App() {
         />
       ) : null}
       {sizeFor && profile ? <SizeSheet garment={sizeFor} profile={profile} onClose={() => setSizeFor(null)} onSave={saveGarment} /> : null}
-      {hostOpen ? <AIHostSheet ctl={ai} onClose={() => setHostOpen(false)} toast={toast} /> : null}
+      {onlineOpen ? <OnlineSheet s={online} onClose={() => setOnlineOpen(false)} toast={toast} /> : null}
       {toastNode}
       <ConfirmHost />
     </div>
