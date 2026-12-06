@@ -1,0 +1,24 @@
+{
+ "engine": "fashn-vton-1.5",
+ "device": "cpu",
+ "steps": 20,
+ "guidance": 1.5,
+ "seed": 42,
+ "load_s": 9.4,
+ "stages": [
+  {
+   "cloth": "23255574_53383833_1000.jpg",
+   "type": "upper",
+   "photo": "flat-lay",
+   "timings": {
+    "inference_s": 432.55,
+    "per_step_s": 21.63
+   },
+   "size": [
+    576,
+    768
+   ],
+   "total_s": 432.7
+  }
+ ]
+}
