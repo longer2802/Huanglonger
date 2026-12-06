@@ -90,6 +90,8 @@ const check = (n, ok, d = "") => { results.push(ok); console.log(`${ok ? "PASS" 
     check("結果標示 AI 穿搭視覺模擬", await p.getByText(/^AI 穿搭視覺模擬・/).isVisible());
     await p.getByRole("radio", { name: "前後比較" }).first().click();
     await p.getByLabel("前後比較滑桿").fill("0.5");
+    check("檢視切換為前後比較", (await p.getByRole("radio", { name: "前後比較" }).first().getAttribute("aria-checked")) === "true");
+    await p.waitForTimeout(400); // 等切換按鈕的底色動畫結束再截圖
     await p.screenshot({ path: `${OUT}/ai-4-compare.png` });
     await p.getByRole("radio", { name: "AI 穿搭" }).first().click();
     const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "下載圖片" }).click()]);
