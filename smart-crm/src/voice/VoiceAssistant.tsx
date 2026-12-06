@@ -14,6 +14,7 @@ import { intakeProgress, pickNameChar, typeName } from "./intake";
 import { homophones, surnameLength } from "./homophones";
 import { REC_ERROR_TEXT, Recognizer, speak, speechSupported, stopSpeaking, ttsSupported, type RecError } from "./speech";
 import type { ID } from "../lib/types";
+import "./intake.css";
 
 export type VoiceMode = Conversation["mode"];
 export interface VoiceOpen {
