@@ -4,3 +4,4 @@ data/
 certs/
 __pycache__/
 *.pyc
+models/

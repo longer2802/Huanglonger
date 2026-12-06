@@ -12,11 +12,11 @@ export interface HostConfig {
 }
 
 export type ModelState = "not_loaded" | "loading" | "ready" | "error" | "no_device";
-export interface Health { app: string; version: string; model: ModelState; paired: boolean; busy: boolean; automask?: boolean }
-export interface ModelStatus { state: ModelState; error?: string | null; device?: string | null; profile?: { name: string; width: number; height: number; steps: number; dtype: string; note?: string } | null; automask: boolean; automask_error?: string | null; load_seconds?: number | null; cloth_types: string[] }
+export interface Health { app: string; version: string; model: ModelState; paired: boolean; busy: boolean; automask?: boolean; engine?: string; maskless?: boolean }
+export interface ModelStatus { engine?: string; maskless?: boolean; state: ModelState; error?: string | null; device?: string | null; profile?: { name: string; width: number; height: number; steps: number; dtype: string; note?: string } | null; automask: boolean; automask_error?: string | null; load_seconds?: number | null; cloth_types: string[] }
 export interface SystemInfo { system: Record<string, unknown> & { torch?: { gpus?: { name: string; vram_gb: number }[]; cuda_available?: boolean; version?: string }; device?: string | null; profile_reason?: string }; model: ModelStatus; license: string; limits: { max_upload_mb: number; max_queue: number; result_ttl_hours: number } }
 export type JobStatus = "queued" | "running" | "done" | "error" | "cancelled";
-export interface Job { id: string; cloth_type: string; steps: number; guidance: number; seed: number; mask_source: string; status: JobStatus; stage: string; step: number; total: number; error?: string | null; error_code?: "oom" | "bad_input" | "internal" | null; timings: Record<string, number>; peak_vram_gb?: number | null; size?: [number, number] | null; elapsed_s: number; queue_position?: number }
+export interface Job { id: string; cloth_type: string; steps: number; guidance: number; seed: number; mask_source: string; status: JobStatus; stage: string; step: number; total: number; error?: string | null; error_code?: "oom" | "bad_input" | "internal" | null; timings: Record<string, number>; peak_vram_gb?: number | null; size?: [number, number] | null; elapsed_s: number; queue_position?: number; garments?: { type: string; photo: string }[]; stage_index?: number; engine?: string }
 
 /** App 介面上的 AI 主機狀態（V3 規格的七種狀態） */
 export type HostUiState = "unset" | "offline" | "unpaired" | "loading" | "ready" | "busy" | "done" | "oom" | "nodevice" | "error";
@@ -98,19 +98,25 @@ export class AIHost {
     f.set("code", code.trim());
     return ((await (await this.req("/pair", { method: "POST", body: f })).json()) as { token: string }).token;
   }
-  async submit(p: { person: Blob; cloth: Blob; mask?: Blob; clothType: string; steps?: number; guidance?: number; seed: number }): Promise<Job> {
+  async submit(p: { person: Blob; cloth: Blob; mask?: Blob; clothType: string; steps?: number; guidance?: number; seed: number; photoType?: string; cloth2?: Blob; cloth2Type?: string; photoType2?: string }): Promise<Job> {
     const f = new FormData();
     f.set("person", p.person, "person.jpg");
     f.set("cloth", p.cloth, "cloth.png");
     if (p.mask) f.set("mask", p.mask, "mask.png");
     f.set("cloth_type", p.clothType);
     f.set("steps", String(p.steps ?? 0));
-    f.set("guidance", String(p.guidance ?? 2.5));
+    f.set("guidance", String(p.guidance ?? 0));
+    if (p.photoType) f.set("photo_type", p.photoType);
+    if (p.cloth2 && p.cloth2Type) {
+      f.set("cloth2", p.cloth2, "cloth2.png");
+      f.set("cloth2_type", p.cloth2Type);
+      f.set("photo_type2", p.photoType2 ?? "flat-lay");
+    }
     f.set("seed", String(p.seed));
     return (await (await this.req("/try-on", { method: "POST", body: f }, 60000)).json()) as Job;
   }
   job = async (id: string) => (await (await this.req(`/jobs/${id}`)).json()) as Job;
-  result = async (id: string, kind: "result" | "person" | "mask" = "result") => (await this.req(`/results/${id}?kind=${kind}`, {}, 30000)).blob();
+  result = async (id: string, kind: "result" | "person" | "mask" | "stage1" = "result") => (await this.req(`/results/${id}?kind=${kind}`, {}, 30000)).blob();
   cancel = async (id: string) => void (await this.req(`/jobs/${id}`, { method: "DELETE" }));
   clearAll = async () => void (await this.req("/jobs", { method: "DELETE" }));
   async autoMask(person: Blob, clothType: string): Promise<Blob> {

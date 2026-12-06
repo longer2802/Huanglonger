@@ -106,7 +106,9 @@ export interface Garment {
   chart?: SizeChart;
   recommended?: string;
   owned: boolean;
-  fav?: { status: BuyStatus; preview?: Blob; savedAt: number; /** preview 是本機 CatVTON 生成的 AI 影像 */ ai?: boolean };
+  fav?: { status: BuyStatus; preview?: Blob; savedAt: number; /** preview 是本機 AI 主機生成的影像 */ ai?: boolean };
+  /** AI 生成用：商品照是平拍／去背商品照，或模特兒穿著照（V3.1） */
+  photoType?: "flat-lay" | "model";
   createdAt: number;
 }
 
@@ -115,4 +117,13 @@ export interface Session {
   topId?: string;
   bottomId?: string;
   transforms: { top?: LayerTransform; bottom?: LayerTransform };
+}
+
+/** 儲存的 AI 穿搭照片（V3.1） */
+export interface Look {
+  id: string;
+  blob: Blob;
+  garmentIds: string[];
+  engine: string;
+  createdAt: number;
 }

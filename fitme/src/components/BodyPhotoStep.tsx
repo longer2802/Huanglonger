@@ -113,6 +113,8 @@ export default function BodyPhotoStep({ photo, onPhoto }: { photo?: BodyPhoto; o
   const [stage, setStage] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [key, setKey] = useState(0);
+  const [showLm, setShowLm] = useState(false);
+  const url = useBlobURL(photo?.blob);
   const handle = async (f: File) => {
     setErr(null);
     try {
@@ -144,16 +146,26 @@ export default function BodyPhotoStep({ photo, onPhoto }: { photo?: BodyPhoto; o
         </>
       ) : (
         <>
-          <LandmarkEditor key={key} photo={photo} guide={false} onChange={(landmarks) => onPhoto({ ...photo, landmarks, landmarkSource: "manual" })} />
-          <p className="text-xs text-slate-500">
-            {photo.landmarkSource === "silhouette" ? "已依人體輪廓估算定位點" : photo.landmarkSource === "template" ? "找不到清楚的人體輪廓，先放在一般比例位置" : "已手動校正定位點"}
-            ，請把綠點拖到<b>肩膀外側、髖部兩側、膝蓋、腳踝</b>。這些點決定衣服放的位置。
-          </p>
+          {showLm ? (
+            <>
+              <LandmarkEditor key={key} photo={photo} guide={false} onChange={(landmarks) => onPhoto({ ...photo, landmarks, landmarkSource: "manual" })} />
+              <p className="text-xs text-slate-500">
+                {photo.landmarkSource === "silhouette" ? "已依人體輪廓估算定位點" : photo.landmarkSource === "template" ? "找不到清楚的人體輪廓，先放在一般比例位置" : "已手動校正定位點"}
+                ，請把綠點拖到<b>肩膀外側、髖部兩側、膝蓋、腳踝</b>。這些點只用在 2D 基礎模式。
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex justify-center rounded-2xl bg-cream-200 p-2">{url ? <img src={url} alt="我的全身照" className="max-h-[52dvh] w-auto rounded-xl" /> : null}</div>
+              <p className="text-xs text-slate-500">AI 生成穿搭會直接參考這張照片，不需要調整任何定位點。</p>
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
             <PickImage onFile={handle} label="重新選擇全身照片" compact />
-            <button className="btn-ghost" onClick={() => (onPhoto({ ...photo, landmarks: templateLandmarks(photo.bodyTop !== undefined ? { x0: 0.25, y0: photo.bodyTop, w: 0.5, h: (photo.bodyBottom ?? 1) - photo.bodyTop } : undefined, 1, 1), landmarkSource: "template" }), setKey((k) => k + 1))}>
+            {!showLm ? <button className="btn-ghost text-xs" onClick={() => setShowLm(true)}>2D 基礎模式定位點（選用）</button> : null}
+            {showLm ? <button className="btn-ghost" onClick={() => (onPhoto({ ...photo, landmarks: templateLandmarks(photo.bodyTop !== undefined ? { x0: 0.25, y0: photo.bodyTop, w: 0.5, h: (photo.bodyBottom ?? 1) - photo.bodyTop } : undefined, 1, 1), landmarkSource: "template" }), setKey((k) => k + 1))}>
               <RotateCcw className="h-4 w-4" /> 重設定位點
-            </button>
+            </button> : null}
           </div>
         </>
       )}

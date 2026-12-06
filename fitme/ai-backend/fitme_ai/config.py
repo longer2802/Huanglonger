@@ -16,6 +16,9 @@ class Settings:
     data_dir: Path = Path(os.getenv("FITME_DATA", str(ROOT / "data")))
     # CatVTON 官方推論程式碼（install 腳本從官方 Hugging Face Space 下載到這裡）
     catvton_code: Path = Path(os.getenv("FITME_CATVTON_CODE", str(ROOT / "vendor" / "catvton")))
+    # V3.1 預設 fashn（FASHN VTON v1.5，Apache-2.0，免遮罩）；catvton 為 V3.0 舊引擎（非商業）
+    engine: str = os.getenv("FITME_ENGINE", "fashn")
+    fashn_weights: Path = Path(os.getenv("FITME_FASHN_WEIGHTS", str(ROOT / "models" / "fashn")))
     base_model: str = os.getenv("FITME_BASE_MODEL", "booksforcharlie/stable-diffusion-inpainting")
     attn_repo: str = os.getenv("FITME_ATTN_REPO", "zhengchong/CatVTON")
     attn_version: str = os.getenv("FITME_ATTN_VERSION", "mix")

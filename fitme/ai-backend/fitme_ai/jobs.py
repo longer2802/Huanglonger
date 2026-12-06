@@ -40,6 +40,10 @@ class Job:
     peak_vram_gb: float | None = None
     size: list[int] | None = None
     mask_source: str = "auto"
+    # 多件分階段：[{"type": "upper", "photo": "flat-lay"}, {"type": "lower", ...}]；第二階段以第一階段結果為人物照
+    garments: list[dict[str, str]] = field(default_factory=list)
+    stage_index: int = 0
+    engine: str = ""
     cancel_requested: bool = False
 
     def public(self) -> dict[str, Any]:
@@ -64,15 +68,23 @@ class JobManager:
         self._purge_old_dirs()
 
     # ---------- 提交 ----------
-    def submit(self, person: bytes, cloth: bytes, mask: bytes | None, cloth_type: str, steps: int, guidance: float, seed: int) -> Job:
+    def submit(self, person: bytes, cloth: bytes, mask: bytes | None, cloth_type: str, steps: int, guidance: float, seed: int,
+               photo_type: str = "flat-lay", cloth2: bytes | None = None, cloth2_type: str | None = None, photo_type2: str = "flat-lay") -> Job:
         pending = sum(1 for j in self.jobs.values() if j.status in ("queued", "running"))
         if pending >= self.max_queue:
             raise OverflowError("排隊的任務太多，請稍後再試")
-        job = Job(id=uuid.uuid4().hex[:12], cloth_type=cloth_type, steps=steps, guidance=guidance, seed=seed, mask_source="app" if mask else "auto")
+        garments = [{"type": cloth_type, "photo": photo_type}]
+        if cloth2 is not None and cloth2_type:
+            garments.append({"type": cloth2_type, "photo": photo_type2})
+        job = Job(id=uuid.uuid4().hex[:12], cloth_type=cloth_type, steps=steps, guidance=guidance, seed=seed,
+                  mask_source="app" if mask else ("none" if getattr(self.engine, "name", "") == "fashn-vton-1.5" else "auto"),
+                  garments=garments, engine=getattr(self.engine, "name", "catvton"))
         d = self.dir / job.id
         d.mkdir()
         (d / "person.in").write_bytes(person)
         (d / "cloth.in").write_bytes(cloth)
+        if cloth2 is not None:
+            (d / "cloth2.in").write_bytes(cloth2)
         if mask:
             (d / "mask.in").write_bytes(mask)
         self.jobs[job.id] = job
@@ -100,7 +112,7 @@ class JobManager:
     def result_path(self, job_id: str, kind: str = "result") -> Path | None:
         job = self.jobs.get(job_id)
         p = self.dir / job_id / f"{kind}.png"
-        return p if job and job.status == "done" and kind in ("result", "person", "mask") and p.exists() else None
+        return p if job and job.status == "done" and kind in ("result", "person", "mask", "stage1") and p.exists() else None
 
     def queue_position(self, job_id: str) -> int:
         queued = [j for j in sorted(self.jobs.values(), key=lambda j: j.created) if j.status == "queued"]
@@ -112,7 +124,7 @@ class JobManager:
         job.error, job.error_code = error, code
         job.stage = {"done": "生成完成", "cancelled": "已取消", "error": "失敗"}.get(status, job.stage)
         d = self.dir / job.id
-        for f in ("person.in", "cloth.in", "mask.in"):  # 不保留原始照片
+        for f in ("person.in", "cloth.in", "cloth2.in", "mask.in"):  # 不保留原始照片
             (d / f).unlink(missing_ok=True)
         if status != "done":
             shutil.rmtree(d, ignore_errors=True)
@@ -134,32 +146,52 @@ class JobManager:
         job.status, job.started, job.stage = "running", time.time(), "準備照片"
         try:
             person = Image.open(io.BytesIO((d / "person.in").read_bytes()))
-            cloth = Image.open(io.BytesIO((d / "cloth.in").read_bytes()))
+            cloths = [Image.open(io.BytesIO((d / f).read_bytes())) for f in ("cloth.in", "cloth2.in") if (d / f).exists()]
             mask = Image.open(io.BytesIO((d / "mask.in").read_bytes())) if (d / "mask.in").exists() else None
-            person.load(); cloth.load()
+            person.load()
+            for c in cloths:
+                c.load()
         except Exception as e:  # noqa: BLE001
             return self._finish(job, "error", f"照片無法讀取：{e}", "bad_input")
 
-        def on_step(n: int, total: int) -> None:
-            job.step, job.total = n, total
-
-        def on_stage(s: str) -> None:
-            job.stage = s
-
+        n = len(job.garments)
+        labels = {"upper": "上衣", "lower": "褲子", "overall": "連身"}
+        current, original, results = person, person, []
         try:
-            r = self.engine.run(person, cloth, mask, job.cloth_type, job.steps, job.guidance, job.seed, on_step, lambda: job.cancel_requested, on_stage)
+            for i, (g, cloth) in enumerate(zip(job.garments, cloths)):
+                job.stage_index = i
+
+                def on_step(k: int, total: int, i: int = i) -> None:
+                    job.step, job.total = i * total + k, n * total
+
+                def on_stage(s: str, i: int = i, g: dict = g) -> None:
+                    job.stage = f"第 {i + 1}／{n} 階段：{labels.get(g['type'], g['type'])}・{s}" if n > 1 else s
+
+                kw = {"photo_type": g.get("photo", "flat-lay")} if getattr(self.engine, "name", "") == "fashn-vton-1.5" else {}
+                r = self.engine.run(current, cloth, mask if i == 0 else None, g["type"], job.steps, job.guidance, job.seed, on_step,
+                                    lambda: job.cancel_requested, on_stage, **kw)
+                results.append(r)
+                current = r.image
+                if job.cancel_requested:
+                    return self._finish(job, "cancelled")
         except Cancelled:
             return self._finish(job, "cancelled")
         except OutOfMemory:
             return self._finish(job, "error", "GPU 記憶體不足。請關閉其他使用顯示卡的程式，或改用較低的解析度設定（--profile low）。", "oom")
         except Exception as e:  # noqa: BLE001
             return self._finish(job, "error", f"{type(e).__name__}: {e}", "internal")
-        if job.cancel_requested:
-            return self._finish(job, "cancelled")
-        r.image.save(d / "result.png")
-        r.person.save(d / "person.png")
-        r.mask.convert("L").save(d / "mask.png")
-        job.timings, job.peak_vram_gb, job.size = r.timings, r.peak_vram_gb, list(r.image.size)
+        final = results[-1]
+        final.image.save(d / "result.png")
+        original.convert("RGB").resize(final.image.size).save(d / "person.png")
+        results[0].mask.convert("L").save(d / "mask.png")
+        if n > 1:
+            results[0].image.save(d / "stage1.png")
+        timings: dict[str, float] = {}
+        for i, r in enumerate(results):
+            for k, v in r.timings.items():
+                timings[f"{k}" if n == 1 else f"stage{i + 1}_{k}"] = v
+        peaks = [r.peak_vram_gb for r in results if r.peak_vram_gb is not None]
+        job.timings, job.peak_vram_gb, job.size = timings, (max(peaks) if peaks else None), list(final.image.size)
         (d / "meta.json").write_text(json.dumps(job.public(), ensure_ascii=False))
         self._finish(job, "done")
 

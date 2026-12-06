@@ -1,9 +1,8 @@
-"""下載 CatVTON 官方推論程式碼與模型權重（全部免費、公開，來自 Hugging Face）。
+"""下載模型權重（全部免費、公開，來自 Hugging Face）。
 
-python -m fitme_ai.download            # 程式碼＋權重
-python -m fitme_ai.download --code     # 只下載程式碼
-
-授權：CatVTON 程式碼與權重為 CC BY-NC-SA 4.0，僅限非商業用途。
+python -m fitme_ai.download                 # V3.1 預設：FASHN VTON v1.5（Apache-2.0）＋DWPose（Apache-2.0）
+python -m fitme_ai.download --catvton       # 另外下載 V3.0 的 CatVTON（CC BY-NC-SA 4.0，非商業）
+python -m fitme_ai.download --catvton --code  # 只下載 CatVTON 程式碼
 """
 from __future__ import annotations
 
@@ -42,20 +41,40 @@ def fetch_weights(s: Settings) -> None:
     snapshot_download(VAE, allow_patterns=["*.json", "*.safetensors"])
 
 
+FASHN_REPO = "fashn-ai/fashn-vton-1.5"
+DWPOSE_REPO = "fashn-ai/DWPose"
+
+
+def fetch_fashn(s: Settings) -> None:
+    from huggingface_hub import hf_hub_download
+
+    w = s.fashn_weights
+    (w / "dwpose").mkdir(parents=True, exist_ok=True)
+    print(f"下載 FASHN VTON v1.5 權重（{FASHN_REPO}，約 2 GB，Apache-2.0）→ {w}")
+    hf_hub_download(FASHN_REPO, "model.safetensors", local_dir=str(w))
+    print(f"下載 DWPose 姿勢模型（{DWPOSE_REPO}，約 350 MB，Apache-2.0）")
+    for f in ("yolox_l.onnx", "dw-ll_ucoco_384.onnx"):
+        hf_hub_download(DWPOSE_REPO, f, local_dir=str(w / "dwpose"))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--code", action="store_true", help="只下載程式碼")
+    ap.add_argument("--catvton", action="store_true", help="另外下載 CatVTON（非商業）")
+    ap.add_argument("--code", action="store_true", help="CatVTON 只下載程式碼")
     a = ap.parse_args()
     os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
     s = Settings()
     try:
-        fetch_code(s)
-        if not a.code:
-            fetch_weights(s)
+        if not a.catvton:
+            fetch_fashn(s)
+        else:
+            fetch_code(s)
+            if not a.code:
+                fetch_weights(s)
     except Exception as e:  # noqa: BLE001
         print(f"下載失敗：{e}\n請確認網路連線後重新執行。", file=sys.stderr)
         sys.exit(1)
-    print("完成。CatVTON 為 CC BY-NC-SA 4.0 授權，僅限個人非商業測試。")
+    print("完成。" + ("CatVTON 為 CC BY-NC-SA 4.0 授權，僅限個人非商業測試。" if a.catvton else "FASHN VTON v1.5 與 DWPose 為 Apache-2.0 授權。"))
 
 
 if __name__ == "__main__":

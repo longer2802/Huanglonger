@@ -25,3 +25,6 @@ pycocotools
 av
 sentencepiece
 protobuf
+# V3.1 FASHN VTON v1.5（fashn-vton 本身由安裝腳本從官方 GitHub 固定版本安裝）
+einops
+matplotlib

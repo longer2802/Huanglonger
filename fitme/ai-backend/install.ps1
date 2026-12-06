@@ -2,7 +2,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 Write-Host "== FitMe AI 主機安裝 ==" -ForegroundColor Green
-Write-Host "CatVTON 授權：CC BY-NC-SA 4.0，僅限個人非商業測試。"
+Write-Host "預設模型：FASHN VTON v1.5（Apache-2.0）。選用 CatVTON（非商業）：先設定 `$env:FITME_WITH_CATVTON=1"
 
 $py = $null
 foreach ($c in @("py -3.11", "py -3.10", "py -3.12", "python")) {
@@ -22,15 +22,19 @@ if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
   & $vpy -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 }
 & $vpy -m pip install -r requirements.txt
+if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { & $vpy -m pip install onnxruntime-gpu } else { & $vpy -m pip install onnxruntime }
+& $vpy -m pip install --no-deps "fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git@7c0f10af3f91ad4048fe9729c470a13ef905d25a"
+& $vpy -m pip install --no-deps fashn-human-parser
 
 $env:HF_HUB_DISABLE_TELEMETRY = "1"
-Write-Host "== 下載 CatVTON 官方程式碼與模型權重（約 6 GB，只需一次）=="
+Write-Host "== 下載模型權重（FASHN 約 2.4 GB，只需一次）=="
 & $vpy -m fitme_ai.download
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
-Write-Host "== 選用：安裝 detectron2（自動遮罩；需要 Visual Studio C++ Build Tools，失敗也可手動畫遮罩）=="
-& $vpy -m pip install --no-build-isolation --no-deps "git+https://github.com/facebookresearch/detectron2.git"
-if ($LASTEXITCODE -ne 0) { Write-Host "detectron2 安裝失敗：自動遮罩不可用，請在 App 內手動畫遮罩" -ForegroundColor Yellow }
+if ($env:FITME_WITH_CATVTON -eq "1") {
+  & $vpy -m fitme_ai.download --catvton
+  & $vpy -m pip install --no-build-isolation --no-deps "git+https://github.com/facebookresearch/detectron2.git"
+}
 
 if (Get-Command npm -ErrorAction SilentlyContinue) {
   Push-Location ..; npm ci; npm run build; Pop-Location

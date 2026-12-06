@@ -8,7 +8,7 @@ import SizeSheet from "./components/SizeSheet";
 import TryOnView from "./components/TryOnView";
 import { ConfirmHost, Seg, useToast } from "./components/ui";
 import * as db from "./lib/db";
-import type { BodyPhoto, BodyProfile, Garment, Session } from "./lib/types";
+import type { BodyPhoto, BodyProfile, Garment, Look, Session } from "./lib/types";
 import { layerOf } from "./lib/types";
 
 type Tab = "tryon" | "closet" | "fav" | "me";
@@ -41,12 +41,18 @@ export default function App() {
   };
   const [hostOpen, setHostOpen] = useState(false);
   const ai = useAIHost();
+  const [looks, setLooks] = useState<Look[]>([]);
+  const saveLooks = (l: Look[]) => {
+    setLooks(l);
+    db.saveLooks(l).catch(onErr);
+  };
   const onErr = useCallback((e: Error) => setStoreErr(`無法儲存到本機：${e.message}`), []);
 
   const load = useCallback(async () => {
     try {
-      const [p, ph, gs, s, m] = await Promise.all([db.getProfile(), db.getBodyPhoto(), db.listGarments(), db.getSession(), db.kvGet<"ai" | "2d">("tryonMode")]);
+      const [p, ph, gs, s, m, lk] = await Promise.all([db.getProfile(), db.getBodyPhoto(), db.listGarments(), db.getSession(), db.kvGet<"ai" | "2d">("tryonMode"), db.getLooks()]);
       if (m) setModeState(m);
+      setLooks(lk ?? []);
       setProfile(p);
       setPhoto(ph);
       setGarments(gs);
@@ -120,7 +126,7 @@ export default function App() {
             <div className="space-y-3">
               <div className="flex items-center gap-2">
                 <div className="flex-1">
-                  <Seg label="試穿模式" value={mode} onChange={setMode} options={[["ai", "AI 擬真試穿"], ["2d", "快速試穿（2D）"]]} />
+                  <Seg label="試穿模式" value={mode} onChange={setMode} options={[["ai", "AI 生成穿搭"], ["2d", "基礎模式（2D）"]]} />
                 </div>
                 {mode === "2d" ? <HostChip state={ai.state} /> : null}
               </div>
@@ -128,15 +134,22 @@ export default function App() {
                 <AITryOn
                   photo={photo}
                   garments={garments.filter((g) => g.category === "tee" || g.category === "pants")}
-                  preferId={session.topId ?? session.bottomId}
+                  topId={session.topId}
+                  bottomId={session.bottomId}
                   ctl={ai}
+                  onPick={(g) => setSession((s) => ({ ...s, [layerOf(g.category) === "top" ? "topId" : "bottomId"]: g.id }))}
+                  onUnpick={(slot) => setSession((s) => ({ ...s, [slot === "top" ? "topId" : "bottomId"]: undefined }))}
                   onOpenHost={() => setHostOpen(true)}
-                  onImport={() => setImporting({ kind: "top" })}
+                  onImport={(kind) => setImporting({ kind })}
+                  onPhoto={() => setTab("me")}
+                  onSize={setSizeFor}
+                  onSaveGarment={saveGarment}
                   toast={toast}
-                  onFavorite={(g, preview) => {
-                    saveGarment({ ...g, fav: { status: g.fav?.status ?? "considering", preview, savedAt: Date.now(), ai: true } });
-                    toast("已把 AI 試穿圖存到購物收藏");
+                  onFavorite={(gs, preview) => {
+                    gs.forEach((g) => saveGarment({ ...g, fav: { status: g.fav?.status ?? "considering", preview, savedAt: Date.now(), ai: true } }));
+                    toast("已把商品與 AI 穿搭照加入購物收藏");
                   }}
+                  onSaveLook={(l) => saveLooks([...looks, { ...l, id: db.newId(), createdAt: Date.now() }])}
                 />
               ) : (
               <TryOnView
@@ -163,7 +176,7 @@ export default function App() {
         ) : tab === "closet" ? (
           <Wardrobe garments={garments} onAdd={() => setImporting({ owned: true })} onTry={tryOn} onSave={saveGarment} onDelete={removeGarment} />
         ) : tab === "fav" ? (
-          <Favorites garments={garments} onSave={saveGarment} onDelete={removeGarment} onTry={tryOn} />
+          <Favorites garments={garments} looks={looks} onDeleteLook={(l) => saveLooks(looks.filter((x) => x.id !== l.id))} onSave={saveGarment} onDelete={removeGarment} onTry={tryOn} />
         ) : (
           <ProfilePage
             profile={profile}
@@ -173,7 +186,7 @@ export default function App() {
             onDeletePhoto={() => { setPhoto(undefined); db.deleteBodyPhoto().catch(onErr); toast("已刪除個人照片"); }}
             onExport={db.exportBackup}
             onImport={async (f) => { try { await db.importBackup(f); await load(); toast("已匯入備份"); } catch (e) { setStoreErr((e as Error).message); } }}
-            onClearAll={async () => { await db.clearAll().catch(onErr); setProfile(undefined); setPhoto(undefined); setGarments([]); setSession({ transforms: {} }); setTab("tryon"); }}
+            onClearAll={async () => { await db.clearAll().catch(onErr); setProfile(undefined); setPhoto(undefined); setGarments([]); setLooks([]); setSession({ transforms: {} }); setTab("tryon"); }}
           />
         )}
       </main>

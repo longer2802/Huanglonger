@@ -44,6 +44,9 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
 
     // 1. 上傳全身照片
     await p.getByLabel("全身照片（相簿）").setInputFiles(path.join(FIX, "mannequin.jpg"));
+    await p.getByText("AI 生成穿搭會直接參考這張照片，不需要調整任何定位點。").waitFor();
+    check(`${name}：V3.1 主流程不需要對齊定位點`, !(await p.getByLabel("人體定位點（可拖曳校正）").isVisible()));
+    await p.getByRole("button", { name: "2D 基礎模式定位點（選用）" }).click();
     await p.getByLabel("人體定位點（可拖曳校正）").waitFor();
     check(`${name}：1 上傳全身照片並找到人體輪廓`, await p.getByText(/已依人體輪廓估算定位點/).isVisible());
     // 手動校正：拖曳一個肩膀點
@@ -66,11 +69,13 @@ const noOverflow = (p) => p.evaluate(() => document.documentElement.scrollWidth 
     await p.getByRole("radio", { name: /一般舒適/ }).click();
     await p.getByRole("button", { name: "完成，進入試衣間" }).click();
     // V3：預設是 AI 擬真試穿；沒有 AI 主機時要誠實顯示未連線，不能假裝可以生成
-    await p.getByRole("radio", { name: "AI 擬真試穿" }).waitFor();
-    check(`${name}：V3 預設 AI 擬真試穿模式`, (await p.getByRole("radio", { name: "AI 擬真試穿" }).getAttribute("aria-checked")) === "true");
+    await p.getByRole("radio", { name: "AI 生成穿搭" }).waitFor();
+    check(`${name}：V3.1 預設 AI 生成穿搭模式`, (await p.getByRole("radio", { name: "AI 生成穿搭" }).getAttribute("aria-checked")) === "true");
     await p.getByRole("status", { name: /AI 主機狀態：(尚未連線|主機離線)/ }).first().waitFor();
-    check(`${name}：V3 沒有 AI 主機時顯示未連線且不能生成`, await p.getByRole("button", { name: "開始 AI 生成" }).isDisabled());
-    await p.getByRole("radio", { name: "快速試穿（2D）" }).click();
+    check(`${name}：V3.1 沒有 AI 主機時顯示未連線且不能生成`, await p.getByRole("button", { name: "AI 生成穿搭", exact: true }).isDisabled());
+    for (const b of ["我的全身照", "匯入上衣", "匯入褲子", "尺寸推薦"]) if (!(await p.getByRole("button", { name: b, exact: true }).isVisible())) check(`${name}：V3.1 主要按鈕 ${b}`, false);
+    check(`${name}：V3.1 AI 模式沒有拖曳／縮放／旋轉／透明度控制`, (await p.getByLabel("透明度").count()) === 0 && (await p.locator("canvas[aria-label^='穿搭預覽']").count()) === 0);
+    await p.getByRole("radio", { name: "基礎模式（2D）" }).click();
     await p.locator(STAGE).waitFor();
     await p.waitForTimeout(800);
     const prof = await idb(p, "profile");

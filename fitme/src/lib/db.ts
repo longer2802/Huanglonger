@@ -2,7 +2,7 @@
  * 本機 IndexedDB：所有照片與身形資料只存在這台裝置的瀏覽器，不會上傳。
  * kv：profile、bodyPhoto、session；garments：商品／衣櫃／收藏。
  */
-import type { BodyPhoto, BodyProfile, Garment, Session } from "./types";
+import type { BodyPhoto, BodyProfile, Garment, Look, Session } from "./types";
 
 const DB = "fitme";
 const VERSION = 1;
@@ -49,6 +49,9 @@ export const saveBodyPhoto = (p: BodyPhoto) => kvSet("bodyPhoto", p);
 export const deleteBodyPhoto = () => kvDel("bodyPhoto");
 export const getSession = () => kvGet<Session>("session");
 export const saveSession = (s: Session) => kvSet("session", s);
+
+export const getLooks = () => kvGet<Look[]>("looks");
+export const saveLooks = (l: Look[]) => kvSet("looks", l);
 
 export const listGarments = () => run<Garment[]>("garments", "readonly", (s) => s.getAll());
 export const putGarment = (g: Garment) => run<void>("garments", "readwrite", (s) => void s.put(g));
@@ -105,8 +108,8 @@ async function unpack(v: unknown): Promise<unknown> {
 }
 
 export async function exportBackup(): Promise<Blob> {
-  const [profile, bodyPhoto, session, garments] = await Promise.all([getProfile(), getBodyPhoto(), getSession(), listGarments()]);
-  const data = { app: "FitMe", version: 1, exportedAt: new Date().toISOString(), profile, bodyPhoto, session, garments };
+  const [profile, bodyPhoto, session, garments, looks] = await Promise.all([getProfile(), getBodyPhoto(), getSession(), listGarments(), getLooks()]);
+  const data = { app: "FitMe", version: 1, exportedAt: new Date().toISOString(), profile, bodyPhoto, session, garments, looks };
   return new Blob([JSON.stringify(await pack(data))], { type: "application/json" });
 }
 
@@ -119,12 +122,13 @@ export async function importBackup(file: Blob) {
   }
   const d = raw as { app?: string; profile?: unknown; bodyPhoto?: unknown; session?: unknown; garments?: unknown[] };
   if (d.app !== "FitMe") throw new Error("不是 FitMe 備份檔");
-  const u = (await unpack(d)) as { profile?: BodyProfile; bodyPhoto?: BodyPhoto; session?: Session; garments?: Garment[] };
+  const u = (await unpack(d)) as { profile?: BodyProfile; bodyPhoto?: BodyPhoto; session?: Session; garments?: Garment[]; looks?: Look[] };
   await clearAll();
   if (u.profile) await saveProfile(u.profile);
   if (u.bodyPhoto) await saveBodyPhoto(u.bodyPhoto);
   if (u.session) await saveSession(u.session);
   for (const g of u.garments ?? []) await putGarment(g);
+  if (u.looks?.length) await saveLooks(u.looks);
 }
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

@@ -144,3 +144,52 @@ def test_lan_clients_must_pair(client):
     for _ in range(6):
         lan.post("/pair", data={"code": "999999x"})
     assert lan.post("/pair", data={"code": app.state.auth.code}).status_code == 429
+
+
+class FakeMasklessEngine(FakeEngine):
+    """模擬 FASHN 這類免遮罩引擎：記錄每一階段收到的人物照與類型"""
+    name = "fashn-vton-1.5"
+    calls: list
+
+    def status(self):
+        return {"state": self.state, "maskless": True}
+
+    def run(self, person, cloth, mask, cloth_type, steps, guidance, seed, on_step, is_cancelled, on_stage, photo_type="flat-lay"):
+        self.calls.append((person.getpixel((0, 0)), cloth_type, photo_type, mask is None, guidance))
+        r = super().run(person, cloth, mask, cloth_type, steps, guidance, seed, on_step, is_cancelled, on_stage)
+        color = (10, 120, 60) if cloth_type == "upper" else (200, 200, 20)
+        r.image = Image.new("RGB", (48, 64), color)
+        return r
+
+
+@pytest.fixture
+def mclient(tmp_path):
+    eng = FakeMasklessEngine()
+    eng.calls = []
+    app = create_app(Settings(data_dir=tmp_path, frontend_dir=tmp_path / "none"), engine=eng)
+    with TestClient(app) as c:
+        c.eng = eng
+        yield c
+
+
+def test_maskless_no_mask_needed_and_two_stage_outfit(mclient):
+    f = files(mask=False)
+    f["cloth2"] = ("c2.png", png((0, 200, 0)), "image/png")
+    r = mclient.post("/try-on", files=f, data={"cloth_type": "upper", "cloth2_type": "lower", "photo_type2": "model"})
+    assert r.status_code == 202, r.text
+    j = wait(mclient, r.json()["id"])
+    assert j["status"] == "done" and [g["type"] for g in j["garments"]] == ["upper", "lower"]
+    assert j["total"] == 12 and j["step"] == 12  # 兩階段×6 步，真實步數累計
+    calls = mclient.eng.calls
+    # 第二階段用第一階段的結果（上衣顏色）當人物照，所以會保留上衣
+    assert calls[0][1:] == ("upper", "flat-lay", True, 1.5) and calls[1][1:] == ("lower", "model", True, 1.5)
+    assert calls[1][0] == (10, 120, 60)
+    assert mclient.get(f"/results/{j['id']}?kind=stage1").status_code == 200
+    assert mclient.get("/health").json()["maskless"] is True
+
+
+def test_two_garments_must_differ(mclient):
+    f = files(mask=False)
+    f["cloth2"] = ("c2.png", png(), "image/png")
+    assert mclient.post("/try-on", files=f, data={"cloth_type": "upper", "cloth2_type": "upper"}).status_code == 400
+    assert mclient.post("/try-on", files=files(mask=False), data={"photo_type": "selfie"}).status_code == 400

@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 PY="${PYTHON:-python3}"
 
 echo "== FitMe AI 主機安裝 =="
-echo "CatVTON 授權：CC BY-NC-SA 4.0，僅限個人非商業測試。"
+echo "預設模型：FASHN VTON v1.5（Apache-2.0）。選用 CatVTON（CC BY-NC-SA 4.0，非商業）：FITME_WITH_CATVTON=1 ./install.sh"
 command -v "$PY" >/dev/null || { echo "找不到 $PY，請先安裝 Python 3.10～3.12"; exit 1; }
 "$PY" -c 'import sys; v=sys.version_info; sys.exit(0 if (3,9)<=v[:2]<=(3,12) else 1)' || { echo "需要 Python 3.9～3.12（建議 3.10 或 3.11）"; exit 1; }
 
@@ -20,7 +20,7 @@ if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true
   pip install torch torchvision --index-url "${TORCH_INDEX:-https://download.pytorch.org/whl/cu121}"
 elif [ "$(uname -s)" = "Darwin" ]; then
-  echo "macOS：安裝含 Apple Silicon（MPS）支援的 PyTorch。注意：MPS 為實驗性，不保證能執行 CatVTON。"
+  echo "macOS：安裝含 Apple Silicon（MPS）支援的 PyTorch。注意：MPS 為實驗性，不保證能執行。"
   pip install torch torchvision
 else
   echo "沒有偵測到 NVIDIA 顯示卡：安裝 CPU 版 PyTorch（只能用 --allow-cpu 做很慢的流程測試）"
@@ -28,16 +28,19 @@ else
 fi
 
 pip install -r requirements.txt
+if command -v nvidia-smi >/dev/null 2>&1; then pip install onnxruntime-gpu; else pip install onnxruntime; fi
+# FASHN VTON v1.5 推論程式（Apache-2.0，官方 GitHub 固定版本）＋人體解析套件（只有模特兒穿著的商品照才會載入）
+pip install --no-deps "fashn-vton @ git+https://github.com/fashn-AI/fashn-vton-1.5.git@7c0f10af3f91ad4048fe9729c470a13ef905d25a"
+pip install --no-deps fashn-human-parser
 
-echo "== 下載 CatVTON 官方程式碼與模型權重（約 6 GB，只需一次）=="
+echo "== 下載模型權重（FASHN 約 2.4 GB，只需一次）=="
 export HF_HUB_DISABLE_TELEMETRY=1
 python -m fitme_ai.download
 
-echo "== 選用：安裝 detectron2（自動遮罩用；失敗也沒關係，可在 App 內手動畫遮罩）=="
-if pip install --no-build-isolation --no-deps "git+https://github.com/facebookresearch/detectron2.git"; then
-  echo "detectron2 安裝完成：可使用自動遮罩"
-else
-  echo "detectron2 安裝失敗（通常是缺少 C++ 編譯器）：自動遮罩不可用，請在 App 內手動畫遮罩"
+if [ "${FITME_WITH_CATVTON:-0}" = "1" ]; then
+  echo "== 選用：CatVTON（非商業）程式碼與權重（約 6 GB）=="
+  python -m fitme_ai.download --catvton
+  pip install --no-build-isolation --no-deps "git+https://github.com/facebookresearch/detectron2.git" || echo "detectron2 安裝失敗：CatVTON 自動遮罩不可用"
 fi
 
 if command -v npm >/dev/null 2>&1; then

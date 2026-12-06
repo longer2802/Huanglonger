@@ -1,7 +1,7 @@
 /** 我的衣櫃（已擁有的衣服）與購物收藏 */
 import { ExternalLink, Pencil, Plus, Search, Shirt, Trash2 } from "lucide-react";
 import { useState } from "react";
-import type { BuyStatus, Category, Garment } from "../lib/types";
+import type { BuyStatus, Category, Garment, Look } from "../lib/types";
 import { BUY_LABEL, CATEGORY_LABEL, SUPPORTED } from "../lib/types";
 import { Sheet, TextField, askConfirm, useBlobURL } from "./ui";
 
@@ -77,16 +77,30 @@ export function Wardrobe({ garments, onAdd, onTry, onSave, onDelete }: { garment
   );
 }
 
-export function Favorites({ garments, onSave, onDelete, onTry }: { garments: Garment[]; onSave: (g: Garment) => void; onDelete: (g: Garment) => void; onTry: (g: Garment) => void }) {
+export function Favorites({ garments, looks = [], onDeleteLook, onSave, onDelete, onTry }: { garments: Garment[]; looks?: Look[]; onDeleteLook?: (l: Look) => void; onSave: (g: Garment) => void; onDelete: (g: Garment) => void; onTry: (g: Garment) => void }) {
   const favs = garments.filter((g) => g.fav).sort((a, b) => b.fav!.savedAt - a.fav!.savedAt);
   return (
     <div className="space-y-3">
+      {looks.length ? (
+        <div className="card space-y-2 p-3">
+          <p className="text-sm font-bold">我的 AI 穿搭</p>
+          <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1">
+            {looks.slice().sort((a, b) => b.createdAt - a.createdAt).map((l) => (
+              <div key={l.id} className="relative h-40 w-28 shrink-0 overflow-hidden rounded-xl bg-cream-100" aria-label="儲存的 AI 穿搭">
+                <Img blob={l.blob} alt={`AI 穿搭 ${new Date(l.createdAt).toLocaleDateString("zh-TW")}`} className="h-full w-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 bg-white/85 text-center text-[9px] font-semibold text-forest-800">AI 穿搭視覺模擬</span>
+                {onDeleteLook ? <button className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-red-600" aria-label="刪除這張 AI 穿搭" onClick={async () => (await askConfirm("刪除這張 AI 穿搭？", "刪除", true)) && onDeleteLook(l)}><Trash2 className="h-3.5 w-3.5" /></button> : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {!favs.length ? <Empty text="還沒有收藏。在試衣間試穿後按「收藏」，商品、穿搭預覽與推薦尺寸都會存在這裡。" /> : null}
       {favs.map((g) => (
         <div key={g.id} className="card flex gap-3 p-3" aria-label={`收藏 ${g.name}`}>
           <div className="relative h-32 w-24 shrink-0 overflow-hidden rounded-xl bg-cream-100">
             <Img blob={g.fav!.preview ?? g.cutout} alt={`${g.name} 穿搭預覽`} className="h-full w-full object-cover" />
-            {g.fav!.preview ? <span className="absolute inset-x-0 bottom-0 bg-white/85 text-center text-[9px] font-semibold text-forest-800">{g.fav!.ai ? "AI 生成・僅供參考" : "穿搭視覺模擬"}</span> : null}
+            {g.fav!.preview ? <span className="absolute inset-x-0 bottom-0 bg-white/85 text-center text-[9px] font-semibold text-forest-800">{g.fav!.ai ? "AI 穿搭視覺模擬" : "2D 穿搭視覺模擬"}</span> : null}
           </div>
           <div className="min-w-0 flex-1 space-y-1">
             <p className="truncate font-bold">{g.name}</p>

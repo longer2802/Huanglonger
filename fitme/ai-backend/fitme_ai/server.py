@@ -54,7 +54,13 @@ class Auth:
 def create_app(s: Settings | None = None, engine: Any = None) -> FastAPI:
     s = s or Settings()
     s.data_dir.mkdir(parents=True, exist_ok=True)
-    engine = engine or CatVTONEngine(s)
+    if engine is None:
+        if s.engine == "catvton":
+            engine = CatVTONEngine(s)
+        else:
+            from .fashn_engine import FashnEngine
+
+            engine = FashnEngine(s)
     jobs = JobManager(engine, s.jobs_dir, s.max_queue, s.result_ttl_hours)
     auth = Auth()
     app = FastAPI(title="FitMe AI 主機", version=__version__, docs_url=None, redoc_url=None)
@@ -73,7 +79,8 @@ def create_app(s: Settings | None = None, engine: Any = None) -> FastAPI:
         ip = request.client.host if request.client else ""
         return {"app": "fitme-ai", "version": __version__, "model": engine.state, "paired": ip in LOOPBACK or auth.ok(x_fitme_token),
                 "busy": any(j.status == "running" for j in jobs.jobs.values()),
-                "automask": bool(getattr(engine, "automask_ready", False))}
+                "automask": bool(getattr(engine, "automask_ready", False)), "engine": getattr(engine, "name", "catvton"),
+                "maskless": bool(engine.status().get("maskless", False))}
 
     @app.post("/pair")
     def pair(request: Request, code: str = Form(...)) -> dict[str, str]:
@@ -81,7 +88,7 @@ def create_app(s: Settings | None = None, engine: Any = None) -> FastAPI:
 
     @app.get("/system-info", dependencies=[Depends(guard)])
     def info() -> dict[str, Any]:
-        return {"system": system_info(s), "model": engine.status(), "license": "CatVTON：CC BY-NC-SA 4.0（僅限非商業用途）",
+        return {"system": system_info(s), "model": engine.status(), "license": getattr(engine, "license", "CatVTON：CC BY-NC-SA 4.0（僅限非商業用途）"),
                 "limits": {"max_upload_mb": s.max_upload_mb, "max_queue": s.max_queue, "result_ttl_hours": s.result_ttl_hours}}
 
     @app.post("/load", dependencies=[Depends(guard)])
@@ -107,21 +114,30 @@ def create_app(s: Settings | None = None, engine: Any = None) -> FastAPI:
 
     @app.post("/try-on", dependencies=[Depends(guard)])
     async def try_on(person: UploadFile = File(...), cloth: UploadFile = File(...), mask: UploadFile | None = File(None),
-                     cloth_type: str = Form("upper"), steps: int = Form(0), guidance: float = Form(2.5), seed: int = Form(42)) -> JSONResponse:
+                     cloth_type: str = Form("upper"), steps: int = Form(0), guidance: float = Form(0), seed: int = Form(42),
+                     photo_type: str = Form("flat-lay"), cloth2: UploadFile | None = File(None), cloth2_type: str = Form(""),
+                     photo_type2: str = Form("flat-lay")) -> JSONResponse:
         if engine.state != "ready":
             raise HTTPException(503, engine.error or f"模型狀態：{engine.state}")
         if cloth_type not in CLOTH_TYPES:
             raise HTTPException(400, "cloth_type 只能是 upper、lower、overall")
-        if mask is None and not engine.automask_ready:
+        maskless = engine.status().get("maskless", False)
+        if cloth2 is not None and (cloth2_type not in CLOTH_TYPES or cloth2_type == cloth_type):
+            raise HTTPException(400, "第二件商品的類型要和第一件不同（上衣＋褲子）")
+        if photo_type not in ("flat-lay", "model") or photo_type2 not in ("flat-lay", "model"):
+            raise HTTPException(400, "photo_type 只能是 flat-lay 或 model")
+        if mask is None and not maskless and not engine.automask_ready:
             raise HTTPException(400, "這台主機無法自動建立遮罩，請在 App 內畫好遮罩再送出")
         steps = steps or int(engine.profile.get("steps", 30))
+        guidance = guidance or (1.5 if maskless else 2.5)
         if not 5 <= steps <= 100 or not 0 <= guidance <= 10:
             raise HTTPException(400, "步數 5～100、引導強度 0～10")
         p = await read_image(person, "人物照片")
         c = await read_image(cloth, "商品照片")
         m = await read_image(mask, "遮罩")
+        c2 = await read_image(cloth2, "第二件商品照片")
         try:
-            job = jobs.submit(p, c, m, cloth_type, steps, guidance, seed)  # type: ignore[arg-type]
+            job = jobs.submit(p, c, m, cloth_type, steps, guidance, seed, photo_type, c2, cloth2_type or None, photo_type2)  # type: ignore[arg-type]
         except OverflowError as e:
             raise HTTPException(429, str(e))
         return JSONResponse(job.public(), status_code=202)
