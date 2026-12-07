@@ -20,5 +20,5 @@ npx vite build && npx vite preview --port 4174
 NODE_PATH=/opt/node22/lib/node_modules node e2e/app.e2e.cjs   # 端對端測試（可用 BASE= 指定網址）
 ```
 
-線上版本：https://app-24f7808f.base44.app（Base44，2026-12-07 發佈，檢查點 6b164c8e708e154db71f27fe，含備份・匯出・匯入；正式網址 e2e 67 項通過）。
+線上版本：https://app-24f7808f.base44.app（Base44，2026-12-07 發佈，檢查點 6b164e7489ce6c95149e4aad，含備份・匯出・匯入，已移除範例資料按鈕；正式網址 e2e 68 項通過）。
 上傳到 Base44 的是 esbuild 打包後的 `src/inv/shared.js`、`src/inv/app.js`、`src/inv/inv.css`，入口 `src/inv/entry.jsx` 與 `src/routes/index.jsx`（ssr:false）。
