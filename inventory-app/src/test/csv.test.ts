@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { decodeBytes, movementsCsv, parseCsv, planImport, productsCsv, suppliersCsv, toCsv } from "../lib/csv";
-import { blankProduct, clearAll, getData, importTable, init, loadDemo, saveProduct, undoBatch } from "../lib/store";
+import { blankProduct, clearAll, importJson, getData, importTable, init, saveProduct, undoBatch } from "../lib/store";
+import { demoBackup } from "./demo";
 
 beforeEach(async () => {
   await init();
@@ -25,7 +26,7 @@ describe("CSV 格式", () => {
 
 describe("匯出再匯入", () => {
   it("範例資料匯出產品／供應商表格再匯入：全部視為更新，資料不變", async () => {
-    await loadDemo();
+    await importJson(demoBackup());
     const before = getData();
     const pCsv = productsCsv(before);
     const plan = planImport(pCsv, before, "2026-01-01T00:00:00Z");

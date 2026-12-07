@@ -231,8 +231,19 @@ const ok = (c, m) => (c ? (pass++, console.log("✓", m)) : (fail++, console.log
   p2.on("pageerror", (e) => errors.push(String(e)));
   await p.close();
   await p2.goto(BASE);
-  await p2.getByRole("button", { name: "先看範例資料" }).click();
-  ok(await p2.getByText("高麗菜").first().waitFor().then(() => true, () => false), "載入範例資料");
+  ok(!(await p2.getByText("範例資料").count()), "首頁不再有範例資料按鈕");
+  // 範例資料只存在測試程式裡：用 esbuild 產生一份備份檔，從「匯入備份檔」載入
+  const os = require("os"), pathm = require("path"), cp = require("child_process");
+  const demoJs = pathm.join(os.tmpdir(), "inv-e2e-demo.cjs");
+  cp.execFileSync("npx", ["esbuild", pathm.join(__dirname, "../src/test/demo.ts"), "--bundle", "--platform=node", "--format=cjs", "--log-level=error", "--outfile=" + demoJs]);
+  const demoPath = pathm.join(os.tmpdir(), "inv-e2e-demo.json");
+  fs.writeFileSync(demoPath, require(demoJs).demoBackup());
+  await p2.goto(BASE + "#/settings");
+  await p2.getByLabel("選擇備份檔").setInputFiles(demoPath);
+  await p2.getByRole("dialog").getByRole("button", { name: "匯入" }).click();
+  await p2.getByText("匯入完成").waitFor();
+  await p2.goto(BASE + "#/");
+  ok(await p2.getByText("高麗菜").first().waitFor().then(() => true, () => false), "匯入範例備份檔");
   ok(await p2.locator(".tag", { hasText: "高波動" }).first().isVisible(), "範例：一個月內異動 3 次的高麗菜列為高波動");
 
   // 10. 每頁都沒有水平溢出

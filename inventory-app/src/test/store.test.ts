@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { closeDb } from "../lib/db";
-import { blankProduct, clearAll, consume, deleteLocation, exportJson, getData, importJson, init, loadDemo, receive, saveLocation, saveProduct, saveSupplier, undoBatch } from "../lib/store";
+import { blankProduct, clearAll, consume, deleteLocation, exportJson, getData, importJson, init, receive, saveLocation, saveProduct, saveSupplier, undoBatch } from "../lib/store";
+import { demoBackup } from "./demo";
 
 beforeEach(async () => {
   await init();
@@ -56,7 +57,7 @@ describe("進貨、銷貨、復原", () => {
 
 describe("備份與範例", () => {
   it("匯出後清除再匯入，資料完整回來", async () => {
-    await loadDemo();
+    await importJson(demoBackup());
     const before = getData();
     const json = exportJson();
     await clearAll();

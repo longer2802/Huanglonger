@@ -4,8 +4,8 @@ import { daysSinceBackup } from "../lib/backup";
 import { backupNow } from "./More";
 import { md, today } from "../lib/dates";
 import { aggregate, inventoryValue, isLow, money, pctChange, priceIncreases, priceTrends, qtyText, recentPeriods, suggestQty, volatileProducts } from "../lib/logic";
-import { loadDemo, useData } from "../lib/store";
-import { Pct, Spark, errToast, toast } from "../ui";
+import { useData } from "../lib/store";
+import { Pct, Spark } from "../ui";
 
 export default function Dashboard() {
   const d = useData()!;
@@ -30,9 +30,9 @@ export default function Dashboard() {
             </li>
           </ol>
           <p className="muted small">資料只存在這台裝置的瀏覽器，不需要帳號密碼。記得定期到「更多 → 備份・匯出・匯入」匯出備份。</p>
-          <button className="btn" onClick={() => loadDemo().then(() => toast("已載入範例資料"), errToast)}>
-            先看範例資料
-          </button>
+          <p className="muted small">
+            已經有備份檔或 Excel 產品表？到 <a href="#/settings">備份・匯出・匯入</a> 直接匯入。
+          </p>
         </div>
       </div>
     );
