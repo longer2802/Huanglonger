@@ -172,6 +172,11 @@ const ok = (c, m) => (c ? (pass++, console.log("✓", m)) : (fail++, console.log
   await p.getByText("已儲存").waitFor();
 
   // 8. 備份 → 清除 → 匯入
+  await go("/");
+  ok(await seen(p.getByText("還沒備份過資料")), "總覽提醒還沒備份");
+  await go("/more");
+  ok(await seen(p.getByText("還沒備份過，建議現在匯出")), "更多頁第一項是備份・匯出・匯入");
+  await go("/settings");
   const [dl] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "匯出備份" }).click()]);
   const path = await dl.path();
   ok(/^inventory-backup-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), "匯出備份檔（英文檔名，各種瀏覽器都能正確存檔）");
@@ -182,13 +187,43 @@ const ok = (c, m) => (c ? (pass++, console.log("✓", m)) : (fail++, console.log
   await go("/");
   ok(await seen(p.getByText("歡迎使用進銷存")), "清除後回到空白");
   await go("/settings");
-  await p.locator('input[type=file]').setInputFiles(path);
+  ok(await seen(p.getByText(/上次備份：\d+\/\d+（今天）/)), "顯示上次備份日期");
+  await p.getByLabel("選擇備份檔").setInputFiles(path);
   await dlg().getByRole("button", { name: "匯入" }).click();
   await p.getByText("匯入完成").waitFor();
   await go("/products");
   ok((await seen(p.getByText("測試高麗菜"))) && (await seen(p.getByText("12 條"))), "匯入後資料回來");
   await p.reload();
   ok(await seen(p.getByText("測試高麗菜")), "重新整理資料仍在");
+  await go("/");
+  ok(!(await p.getByText("還沒備份過資料").isVisible()), "備份後總覽不再提醒");
+
+  // 8b. Excel 表格：匯出 → 修改 → 匯入
+  await go("/settings");
+  const fs = require("fs");
+  const [dp] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: "匯出產品" }).click()]);
+  ok(/^products-\d{4}-\d{2}-\d{2}\.csv$/.test(dp.suggestedFilename()), "匯出產品表格（CSV）");
+  const csvText = fs.readFileSync(await dp.path(), "utf8");
+  ok(csvText.startsWith("\uFEFF產品名稱,分類,單位,目前庫存") && csvText.includes("測試高麗菜"), "表格有 BOM（Excel 中文不亂碼）與產品資料");
+  for (const [btn, re] of [["匯出供應商", /^suppliers-/], ["匯出進銷紀錄", /^movements-/]]) {
+    const [x] = await Promise.all([p.waitForEvent("download"), p.getByRole("button", { name: btn }).click()]);
+    ok(re.test(x.suggestedFilename()), btn);
+  }
+  const edited = csvText.replace(/^(測試餐盒,耗材,條,)12,/m, "$120,") + "測試醬油,食材,瓶,5,150,測試蔬果行,庫房,2,6,,,\r\n";
+  const csvPath = require("path").join(require("os").tmpdir(), "inv-e2e-products.csv");
+  fs.writeFileSync(csvPath, edited);
+  await p.getByLabel("選擇表格檔").setInputFiles(csvPath);
+  ok(await seen(dlg().getByText(/新增 1 項、更新 2 項產品/)), "匯入前顯示摘要");
+  await dlg().getByRole("button", { name: "匯入" }).click();
+  await p.getByText("已匯入：新增 1、更新 2").waitFor();
+  await go("/products");
+  ok((await seen(p.getByText("測試醬油"))) && (await seen(p.getByText("20 條"))), "匯入表格：新增產品、更新庫存");
+  await go("/log");
+  ok(await seen(p.getByText(/測試餐盒 \+8條/)), "表格改庫存記為盤點調整");
+  fs.writeFileSync(csvPath, "產品名稱,分類\r\n壞資料,飲料\r\n");
+  await go("/settings");
+  await p.getByLabel("選擇表格檔").setInputFiles(csvPath);
+  ok(await seen(p.getByText("第 2 列分類只能填「食材」或「耗材」：飲料")), "表格有錯會指出第幾列");
 
   // 9. 範例資料：高波動
   await p.evaluate(() => new Promise((r) => { const q = indexedDB.deleteDatabase("inventory-app"); q.onsuccess = q.onerror = q.onblocked = r; }));

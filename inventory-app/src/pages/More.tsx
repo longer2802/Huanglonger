@@ -1,19 +1,22 @@
 // 更多：供應商、庫存位置、異動紀錄、設定與備份。
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, Pencil, Plus, Trash2, Truck, MapPin, History, Settings as Gear } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, Download, FileSpreadsheet, Pencil, Plus, Trash2, Truck, MapPin, History, Upload } from "lucide-react";
+import { daysSinceBackup, download, lastBackup, markBackup } from "../lib/backup";
+import { decodeBytes, movementsCsv, planImport, productsCsv, suppliersCsv } from "../lib/csv";
 import { md, today } from "../lib/dates";
 import { money, qtyText } from "../lib/logic";
-import { clearAll, deleteLocation, exportJson, importJson, moveLocation, saveLocation, saveSettings, undoBatch, useData } from "../lib/store";
+import { clearAll, deleteLocation, exportJson, getData, importJson, importTable, moveLocation, saveLocation, saveSettings, undoBatch, useData } from "../lib/store";
 import type { Movement } from "../lib/types";
 import { Empty, Field, Modal, ask, errToast, toast } from "../ui";
 
 export default function More() {
   const d = useData()!;
+  const days = daysSinceBackup();
   const links = [
+    { to: "/settings", icon: Download, label: "備份・匯出・匯入", sub: days == null ? "還沒備份過，建議現在匯出" : `上次備份：${days === 0 ? "今天" : `${days} 天前`}・Excel 表格・設定` },
     { to: "/suppliers", icon: Truck, label: "供應商管理", sub: `${d.suppliers.length} 家` },
     { to: "/locations", icon: MapPin, label: "庫存位置", sub: d.locations.map((l) => l.name).join("、") || "還沒有設定" },
     { to: "/log", icon: History, label: "異動紀錄", sub: "查看與復原進貨、銷貨、盤點" },
-    { to: "/settings", icon: Gear, label: "設定與備份", sub: "高波動條件、匯出／匯入備份" },
   ];
   return (
     <div className="page">
@@ -175,30 +178,50 @@ export function Log() {
   );
 }
 
+/** 下載完整備份（JSON）並記錄備份日期；總覽的提醒也用這個 */
+export function backupNow() {
+  download(`inventory-backup-${today()}.json`, exportJson(), "application/json");
+  markBackup();
+  toast("已匯出備份檔，請存到雲端硬碟或傳到 LINE 保存");
+}
+
 export function SettingsPage() {
   const d = useData()!;
   const [days, setDays] = useState(String(d.settings.volatilityDays));
   const [count, setCount] = useState(String(d.settings.volatilityCount));
-  const file = useRef<HTMLInputElement>(null);
+  const [, bump] = useState(0);
+  const jsonFile = useRef<HTMLInputElement>(null);
+  const csvFile = useRef<HTMLInputElement>(null);
+  const last = lastBackup();
   const saveVol = () =>
     saveSettings({ volatilityDays: Math.round(Number(days)), volatilityCount: Math.round(Number(count)) }).then(() => toast("已儲存"), errToast);
-  const download = () => {
-    const blob = new Blob([exportJson()], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `inventory-backup-${today()}.json`;
-    // 要先放進頁面再點，部分瀏覽器（含 iOS Safari）才會使用指定的檔名
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    toast("已匯出備份檔");
+  const csv = (name: string, text: string) => {
+    download(`${name}-${today()}.csv`, text, "text/csv;charset=utf-8");
+    toast("已匯出，可用 Excel 開啟");
   };
   const restore = async (f: File) => {
     if (!(await ask({ title: "匯入備份", message: "會用備份檔的內容取代這台裝置上目前的全部資料，確定嗎？", ok: "匯入", danger: true }))) return;
     try {
       await importJson(await f.text());
       toast("匯入完成");
+    } catch (e) {
+      errToast(e);
+    }
+  };
+  const importSheet = async (f: File) => {
+    try {
+      const text = decodeBytes(await f.arrayBuffer());
+      const plan = planImport(text, getData(), new Date().toISOString());
+      const what = plan.kind === "products" ? "產品" : "供應商";
+      const extra = [plan.newSuppliers.length && `新供應商 ${plan.newSuppliers.length} 家`, plan.newLocations.length && `新庫存位置 ${plan.newLocations.length} 個`].filter(Boolean).join("、");
+      const ok = await ask({
+        title: `匯入${what}表格`,
+        message: `新增 ${plan.added} 項、更新 ${plan.updated} 項${what}${extra ? `，並建立${extra}` : ""}。\n同名的${what}會被表格內容覆蓋${plan.kind === "products" ? "；庫存有變動的會記成盤點調整" : ""}。`,
+        ok: "匯入",
+      });
+      if (!ok) return;
+      const r = await importTable(text);
+      toast(`已匯入：新增 ${r.added}、更新 ${r.updated}`);
     } catch (e) {
       errToast(e);
     }
@@ -210,7 +233,79 @@ export function SettingsPage() {
   };
   return (
     <div className="page">
-      <h1>設定與備份</h1>
+      <h1>備份・匯出・匯入</h1>
+      <section className="card">
+        <h2>
+          <Download size={18} /> 完整備份
+        </h2>
+        <p className="muted small">
+          資料只存在這台裝置的瀏覽器。匯出的備份檔包含全部產品、供應商、位置與進銷紀錄，請存到雲端硬碟、Email 或 LINE；換手機或資料不見時再匯入還原。
+        </p>
+        <p className="small">
+          上次備份：<b>{last ? `${md(last)}${last === today() ? "（今天）" : ""}` : "還沒備份過"}</b>
+        </p>
+        <div className="btn-row">
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              backupNow();
+              bump((x) => x + 1);
+            }}
+          >
+            <Download size={18} /> 匯出備份檔
+          </button>
+          <button className="btn" onClick={() => jsonFile.current?.click()}>
+            <Upload size={18} /> 匯入備份檔
+          </button>
+          <input
+            ref={jsonFile}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            aria-label="選擇備份檔"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void restore(f);
+            }}
+          />
+        </div>
+      </section>
+      <section className="card">
+        <h2>
+          <FileSpreadsheet size={18} /> Excel 表格
+        </h2>
+        <p className="muted small">匯出成 Excel 可以開的表格（CSV），方便列印、對帳或給會計。</p>
+        <div className="btn-row">
+          <button className="btn" onClick={() => csv("products", productsCsv(d))} disabled={!d.products.length}>
+            匯出產品
+          </button>
+          <button className="btn" onClick={() => csv("suppliers", suppliersCsv(d))} disabled={!d.suppliers.length}>
+            匯出供應商
+          </button>
+          <button className="btn" onClick={() => csv("movements", movementsCsv(d))} disabled={!d.movements.length}>
+            匯出進銷紀錄
+          </button>
+        </div>
+        <p className="muted small sheet-help">
+          大量新增或修改：先匯出產品（或供應商）表格，在 Excel 裡修改或往下新增，存檔後再匯入。名稱相同的會更新，新的名稱會新增；表格裡寫到的供應商、庫存位置如果還沒有，會自動建立。
+        </p>
+        <button className="btn" onClick={() => csvFile.current?.click()}>
+          <Upload size={18} /> 匯入 Excel 表格
+        </button>
+        <input
+          ref={csvFile}
+          type="file"
+          accept=".csv,text/csv"
+          hidden
+          aria-label="選擇表格檔"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void importSheet(f);
+          }}
+        />
+      </section>
       <section className="card">
         <h2>高波動原物料條件</h2>
         <div className="inline-form">
@@ -219,29 +314,6 @@ export function SettingsPage() {
           <button className="btn btn-primary btn-sm" onClick={saveVol}>
             儲存
           </button>
-        </div>
-      </section>
-      <section className="card">
-        <h2>備份</h2>
-        <p className="muted small">資料只存在這台裝置的瀏覽器。換手機、清除瀏覽器資料前，請先匯出備份；到新裝置再匯入。</p>
-        <div className="btn-row">
-          <button className="btn btn-primary" onClick={download}>
-            匯出備份
-          </button>
-          <button className="btn" onClick={() => file.current?.click()}>
-            匯入備份
-          </button>
-          <input
-            ref={file}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f) void restore(f);
-            }}
-          />
         </div>
       </section>
       <section className="card">

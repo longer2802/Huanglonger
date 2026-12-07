@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { AlertTriangle, ChevronRight, TrendingUp, Activity } from "lucide-react";
+import { AlertTriangle, ChevronRight, Download, TrendingUp, Activity } from "lucide-react";
+import { daysSinceBackup } from "../lib/backup";
+import { backupNow } from "./More";
 import { md, today } from "../lib/dates";
 import { aggregate, inventoryValue, isLow, money, pctChange, priceIncreases, priceTrends, qtyText, recentPeriods, suggestQty, volatileProducts } from "../lib/logic";
 import { loadDemo, useData } from "../lib/store";
@@ -8,6 +10,7 @@ import { Pct, Spark, errToast, toast } from "../ui";
 export default function Dashboard() {
   const d = useData()!;
   const [allUp, setAllUp] = useState(false);
+  const [, bump] = useState(0);
   const now = today();
   if (!d.products.length) {
     return (
@@ -26,7 +29,7 @@ export default function Dashboard() {
               到 <a href="#/products">產品</a> 新增食材與耗材
             </li>
           </ol>
-          <p className="muted small">資料只存在這台裝置的瀏覽器，不需要帳號密碼。記得定期到「更多 → 設定與備份」匯出備份。</p>
+          <p className="muted small">資料只存在這台裝置的瀏覽器，不需要帳號密碼。記得定期到「更多 → 備份・匯出・匯入」匯出備份。</p>
           <button className="btn" onClick={() => loadDemo().then(() => toast("已載入範例資料"), errToast)}>
             先看範例資料
           </button>
@@ -41,8 +44,26 @@ export default function Dashboard() {
   const [td] = aggregate(d.movements, "day", recentPeriods(now, "day", 1));
   const name = (id: string) => d.products.find((p) => p.id === id);
   const food = d.products.filter((p) => p.category === "食材").length;
+  const since = daysSinceBackup(now);
   return (
     <div className="page">
+      {(since == null || since >= 7) && (
+        <div className="backup-tip">
+          <span className="grow">
+            <b>{since == null ? "還沒備份過資料" : `已經 ${since} 天沒備份`}</b>
+            <small className="muted block">資料只存在這台裝置，匯出備份檔存到雲端或 LINE 比較安心</small>
+          </span>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              backupNow();
+              bump((x) => x + 1);
+            }}
+          >
+            <Download size={16} /> 立即備份
+          </button>
+        </div>
+      )}
       <div className="stats">
         <div className="stat">
           <small>總庫存價值</small>
@@ -100,7 +121,7 @@ export default function Dashboard() {
           <Activity size={18} className="warn-ic" /> 高波動原物料
         </h2>
         <p className="muted small">
-          {d.settings.volatilityDays} 天內價格異動 {d.settings.volatilityCount} 次以上（可在「更多 → 設定」調整）
+          {d.settings.volatilityDays} 天內價格異動 {d.settings.volatilityCount} 次以上（可在「更多 → 備份・匯出・匯入」調整）
         </p>
         {!vol.length ? (
           <p className="muted">目前沒有高波動的原物料。</p>

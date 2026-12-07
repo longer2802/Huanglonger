@@ -249,6 +249,7 @@ textarea:focus {
 .steps {
   padding-left: 22px;
   margin: 6px 0 10px;
+  list-style: decimal;
 }
 .steps li {
   margin: 4px 0;
@@ -616,6 +617,7 @@ textarea:focus {
 .sub-h {
   font-size: 15px;
   margin: 6px 0 8px;
+  font-weight: 700;
 }
 .hint-box {
   background: var(--pri-soft);
@@ -852,4 +854,18 @@ textarea:focus {
   font-weight: 700;
   font: inherit;
   cursor: pointer;
+}
+
+.backup-tip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.sheet-help {
+  margin: 12px 0 8px;
 }

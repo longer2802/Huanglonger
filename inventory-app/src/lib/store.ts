@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { commit, loadAll, STORES, type Op } from "./db";
 import { addDays, newId, today } from "./dates";
+import { planImport, type ImportPlan } from "./csv";
 import { round2 } from "./logic";
 import { DEFAULT_SETTINGS, type Data, type ID, type Location, type Movement, type PriceChange, type Product, type Settings, type Supplier } from "./types";
 
@@ -226,6 +227,30 @@ export async function importJson(text: string) {
   }
   ops.push({ store: "settings", put: { ...DEFAULT_SETTINGS, ...((j.settings as object) ?? {}), id: "settings" } });
   await apply(ops);
+}
+
+/** 匯入 Excel 表格（產品或供應商）：同名更新、沒有就新增；回傳摘要 */
+export async function importTable(text: string): Promise<ImportPlan> {
+  const d = getData();
+  const now = nowIso();
+  const plan = planImport(text, d, now);
+  const ops: Op[] = [];
+  for (const l of plan.newLocations) ops.push({ store: "locations", put: l });
+  for (const s of plan.newSuppliers) ops.push({ store: "suppliers", put: s });
+  for (const s of plan.suppliers) ops.push({ store: "suppliers", put: s });
+  const batch = newId("b");
+  const date = today();
+  for (const { next, prev } of plan.products) {
+    ops.push({ store: "products", put: next });
+    if (prev && prev.price !== next.price) {
+      ops.push({ store: "priceChanges", put: { id: newId("c"), productId: next.id, date, at: now, oldPrice: prev.price, newPrice: next.price, source: "修改產品", batch } satisfies PriceChange });
+    }
+    if (prev && prev.stock !== next.stock) {
+      ops.push({ store: "movements", put: { id: newId("m"), batch, productId: next.id, type: "adjust", qty: round2(next.stock - prev.stock), unitPrice: next.price, locationId: next.locationId, date, at: now, note: "匯入表格調整" } satisfies Movement });
+    }
+  }
+  await apply(ops);
+  return plan;
 }
 
 export async function clearAll() {
