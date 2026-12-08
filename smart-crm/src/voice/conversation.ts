@@ -2,7 +2,11 @@
 // - 新增客戶（mode = customer）：引導式逐題建檔，見 intake.ts（姓名同音字確認、不明確的數字再問一次）。
 // - 其他模式：自由口述，整理成草稿後請使用者確認。
 // 任何時候都可以說「取消」；確認後才會寫入資料。
-import { addUtterance, emptyDraft, type Ctx, type Draft, type VoiceData } from "./draft";
+import { addUtterance, confirmTarget, emptyDraft, nameCheckNeeded, rejectTarget, renameNewTarget, type Ctx, type Draft, type VoiceData } from "./draft";
+import { applyNameHint } from "./homophones";
+
+const YES = /^(對|對的|對啊|是|是的|沒錯|正確|是這位|是他|是她|就是他|就是她|姓名正確|名字正確|好|好的|嗯|OK|ok)$/;
+const NO = /^(不是|不對|錯了|不是這位|不是他|不是她|都不是)$/;
 import { FIELDS, INTAKE_INTRO, intakeRespond, startIntake, type IntakeState } from "./intake";
 import { parseCommand, type Command } from "./intent";
 
@@ -37,6 +41,32 @@ export function respond(c: Conversation, text: string, data: VoiceData, ctx: Ctx
   }
   const cx: Ctx = { ...ctx, mode: c.mode };
   if (command === "cancel") return { ...c, phase: "cancelled", prompt: "已取消，沒有儲存任何資料。", command };
+  // 語音說出的客戶姓名一定要先確認（同音字容易聽錯），確認前不往下一步
+  if (nameCheckNeeded(c.draft)) {
+    const s = text.replace(/[，。！？、\s「」]/g, "");
+    const t = c.draft.target;
+    if (YES.test(s)) {
+      const draft = confirmTarget(c.draft, data, cx);
+      const who = t.kind === "existing" || t.kind === "new" ? t.name : "";
+      if (draft.question) return { ...c, draft, prompt: `好，客戶是「${who}」。${draft.question}`, phase: "asking", command };
+      return { ...c, draft, phase: "review", prompt: `好，客戶是「${who}」。請確認以下整理結果，確認後才會儲存。`, command };
+    }
+    if (NO.test(s)) {
+      if (t.kind === "existing") {
+        const draft = rejectTarget(c.draft, data, cx);
+        return { ...c, draft, prompt: "好，請說正確的客戶全名。", phase: "asking", command };
+      }
+      return { ...c, prompt: "請說正確的字，例如「是陳不是程」「耳東陳」，或在畫面上點選正確的字。", phase: "asking", command };
+    }
+    if (t.kind === "new") {
+      const fixed = applyNameHint(t.name, text);
+      if (fixed && fixed !== t.name) {
+        const draft = renameNewTarget(c.draft, fixed, data, cx);
+        return { ...c, draft, prompt: `改成「${fixed}」了，這樣對嗎？`, phase: "asking", command };
+      }
+    }
+    if (command === "confirm" || command === "stop") return { ...c, prompt: c.draft.question ?? "請先確認客戶姓名。", phase: "asking", command };
+  }
   if (command === "confirm" || command === "stop") {
     return { ...c, phase: "review", prompt: c.draft.actions.length ? "請確認以下整理結果，確認後才會儲存。" : "目前沒有要儲存的內容。", command };
   }

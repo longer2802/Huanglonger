@@ -339,6 +339,8 @@ export type CaseInput = Omit<ServiceCase, keyof import("./types").Meta | "code">
 
 export async function saveServiceCase(input: CaseInput, logNote?: string): Promise<ServiceCase> {
   const errs = validateServiceCase(input);
+  if (input.dueTime && !/^\d{2}:\d{2}$/.test(input.dueTime)) errs.push("時間格式為 HH:MM");
+  if (input.dueTime && !input.dueDate) errs.push("有填時間時，請一併選擇預計處理日期");
   if (errs.length) throw new Error(errs.join("；"));
   const existing = input.id ? await get("serviceCases", input.id) : undefined;
   const code = existing?.code || input.code || (await nextCode("caseSeq", "S"));
@@ -409,6 +411,7 @@ export async function saveAppointment(a: Omit<Appointment, keyof import("./types
 export async function saveCustomTask(t: Omit<CustomTask, keyof import("./types").Meta> & { id?: ID }) {
   if (!t.title.trim()) throw new Error("請輸入待辦內容");
   if (!t.dueDate) throw new Error("請選擇日期");
+  if (t.dueTime && !/^\d{2}:\d{2}$/.test(t.dueTime)) throw new Error("時間格式為 HH:MM");
   return save("tasks", t as CustomTask);
 }
 

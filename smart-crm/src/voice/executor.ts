@@ -17,7 +17,7 @@ import {
   blankCustomer,
 } from "../lib/store";
 import type { Collection, Customer, Grade, ID, Meta, ProfileChange, TagGroup, VoiceOp } from "../lib/types";
-import type { Draft, DraftAction } from "./draft";
+import { nameCheckNeeded, type Draft, type DraftAction } from "./draft";
 
 /** 會被語音操作影響、需要能復原的資料表 */
 const TRACKED: Collection[] = [
@@ -79,6 +79,7 @@ export async function executeDraft(draft: Draft): Promise<ExecResult> {
   if (!enabled.length) throw new Error("沒有要儲存的項目");
   const needCust = enabled.some((a) => a.type !== "createCustomer" && JSON.stringify(a.data).includes('"$new"')) || enabled.some((a) => a.data.customerId === "");
   if (draft.target.kind === "ambiguous") throw new Error("請先選擇是哪一位客戶");
+  if (nameCheckNeeded(draft)) throw new Error("請先確認客戶姓名（同音字容易聽錯）");
   if (needCust && draft.target.kind === "none") throw new Error("請先說明是哪一位客戶");
   if (draft.target.kind === "new" && !enabled.some((a) => a.type === "createCustomer") && enabled.some((a) => JSON.stringify(a.data).includes('"$new"')))
     throw new Error("這些項目需要先新增客戶，請勾選「新增客戶」");
@@ -229,6 +230,7 @@ export async function executeDraft(draft: Draft): Promise<ExecResult> {
             customerId: sub(d.customerId),
             category: "自訂待辦",
             dueDate: d.dueDate as string,
+            ...(d.dueTime ? { dueTime: d.dueTime as string } : {}),
             done: false,
             unscheduled: !!d.unscheduled,
             windowStart: (d.windowStart as string) || "",

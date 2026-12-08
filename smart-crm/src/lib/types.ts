@@ -208,6 +208,8 @@ export interface ServiceCase extends Meta {
   status: CaseStatus;
   openedAt: DateStr;
   dueDate?: DateStr | "";
+  /** 預計處理時間 HH:MM（選填；有日期和時間時會詢問是否排進行程） */
+  dueTime?: string;
   assignee?: string;
   progress?: string;
   resolution?: string;
@@ -292,6 +294,8 @@ export interface CustomTask extends Meta {
   customerId?: ID | "";
   category: "自訂待辦" | "節慶關懷" | "預約面談" | "感謝轉介";
   dueDate: DateStr;
+  /** 時間 HH:MM（選填；有日期和時間時會詢問是否排進行程） */
+  dueTime?: string;
   note?: string;
   done: boolean;
   doneAt?: Iso | "";

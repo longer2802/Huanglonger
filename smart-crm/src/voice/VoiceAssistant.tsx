@@ -7,7 +7,8 @@ import { Photo, errToast, toast } from "../components/ui";
 import { getSession, list, DEMO_WS } from "../lib/db";
 import { getSettings, saveSettings } from "../lib/store";
 import { DISCLAIMER } from "../lib/recommend";
-import { chooseTarget, setOverride, type DraftAction, type VoiceData } from "./draft";
+import { chooseTarget, confirmTarget, nameCheckNeeded, rejectTarget, renameNewTarget, setOverride, type Draft, type DraftAction, type VoiceData } from "./draft";
+import { customerHint, soundAlikeCustomers } from "./resolver";
 import { executeDraft, undoLastVoiceOp, type ExecResult } from "./executor";
 import { respond, startConversation, type Conversation } from "./conversation";
 import { intakeProgress, pickNameChar, typeName } from "./intake";
@@ -304,8 +305,16 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
   const pickTarget = (id: ID) => {
     if (!data) return;
     const d = chooseTarget(conv.draft, id, data, ctx);
-    setConv({ ...conv, draft: d, phase: "review" });
-    setStatus("confirm");
+    afterCheck(d);
+  };
+  /** 客戶確認卡片的按鈕：更新草稿，說出下一個問題（或請使用者確認） */
+  const afterCheck = (d: Draft, lead = "") => {
+    const asking = !!d.question;
+    const who = d.target.kind === "existing" || d.target.kind === "new" ? d.target.name : "";
+    const prompt = asking ? `${lead}${d.question}` : `${lead || (who ? `好，客戶是「${who}」。` : "")}請確認以下整理結果，確認後才會儲存。`;
+    setConv({ ...conv, draft: d, phase: asking ? "asking" : "review", prompt });
+    setStatus(asking ? "asking" : "confirm");
+    void say(prompt);
   };
 
   const applyEdit = (texts: string[]) => {
@@ -321,6 +330,7 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
   const showPanel = !result && (conv.intake ? !!conv.intake.name && !conv.intake.nameCheck : conv.phase === "review" || d.actions.length > 0 || !!d.answer || d.target.kind === "ambiguous");
   const progress = conv.intake && conv.phase === "asking" ? intakeProgress(conv.intake) : null;
   const enabledCount = d.actions.filter((a) => a.enabled).length;
+  const needCheck = !conv.intake && nameCheckNeeded(d);
   const productOf = (id: ID) => data?.products.find((p) => p.id === id);
 
   return createPortal(
@@ -392,12 +402,24 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
                 />
               )}
 
+              {needCheck && !result && (
+                <CustomerCheck
+                  draft={d}
+                  data={data}
+                  onYes={() => afterCheck(confirmTarget(d, data, ctx))}
+                  onNo={() => afterCheck(rejectTarget(d, data, ctx))}
+                  onRename={(n) => afterCheck(renameNewTarget(d, n, data, ctx), `改成「${n}」了。`)}
+                  onPick={pickTarget}
+                />
+              )}
+
               {showPanel && (
                 <ConfirmationPanel
                   conv={conv}
                   onToggle={toggle}
                   onChoose={choose}
                   onPickTarget={pickTarget}
+                  onNoneOfThem={() => afterCheck(rejectTarget(d, data, ctx), "好。")}
                   productOf={productOf}
                   editing={editing}
                   onEdit={conv.intake ? undefined : () => setEditing(true)}
@@ -460,7 +482,7 @@ function VoiceSheet({ init, onClose }: { init: VoiceOpen; onClose: () => void })
               {status === "listening" && <span className="wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>}
             </button>
             {showPanel && !result && (
-              <button className="btn btn-primary voice-confirm" onClick={confirm} disabled={status === "saving" || !enabledCount || d.target.kind === "ambiguous"}>
+              <button className="btn btn-primary voice-confirm" onClick={confirm} disabled={status === "saving" || !enabledCount || d.target.kind === "ambiguous" || needCheck} title={needCheck ? "請先確認客戶姓名" : undefined}>
                 {status === "saving" ? <Loader2 className="spin" size={18} /> : <Check size={18} />}
                 確認儲存{enabledCount ? `（${enabledCount}）` : ""}
               </button>
@@ -498,6 +520,7 @@ function ConfirmationPanel({
   onToggle,
   onChoose,
   onPickTarget,
+  onNoneOfThem,
   productOf,
   editing,
   onEdit,
@@ -510,6 +533,7 @@ function ConfirmationPanel({
   onToggle: (a: DraftAction) => void;
   onChoose: (a: DraftAction, id: ID) => void;
   onPickTarget: (id: ID) => void;
+  onNoneOfThem: () => void;
   productOf: (id: ID) => { name: string; photoIds: ID[] } | undefined;
   editing: boolean;
   onEdit?: () => void;
@@ -523,13 +547,19 @@ function ConfirmationPanel({
     <section className="voice-panel" aria-label="確認內容">
       {d.target.kind === "ambiguous" && (
         <div className="card">
-          <b>請問是哪一位？</b>
+          <b>{d.target.alike ? `名單裡沒有「${d.target.ref}」，是不是這位？` : "請問是哪一位？"}</b>
+          {d.target.alike && <p className="small muted">同音字容易聽錯，請點選正確的客戶。</p>}
           <div className="inline" style={{ marginTop: 8 }}>
             {d.target.candidates.map((c) => (
               <button key={c.id} className="btn btn-sm" onClick={() => onPickTarget(c.id)}>
                 {c.label}
               </button>
             ))}
+            {d.target.alike && (
+              <button className="btn btn-sm btn-ghost" onClick={onNoneOfThem}>
+                都不是
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -642,6 +672,70 @@ function ActionCard({ a, onToggle, onChoose }: { a: DraftAction; onToggle: () =>
         </div>
       ))}
     </div>
+  );
+}
+
+/** 語音說出的客戶要先確認（同音字容易聽錯）：舊客戶「是這位嗎？」、新客戶逐字確認用字 */
+function CustomerCheck({ draft, data, onYes, onNo, onRename, onPick }: { draft: Draft; data: VoiceData; onYes: () => void; onNo: () => void; onRename: (n: string) => void; onPick: (id: ID) => void }) {
+  const t = draft.target;
+  if (t.kind === "existing") {
+    const c = data.customers.find((x) => x.id === t.id);
+    const others = soundAlikeCustomers(t.name, data.customers).filter((x) => x.id !== t.id);
+    return (
+      <div className="card name-check customer-check" aria-label="確認客戶">
+        <b>是這位客戶嗎？</b>
+        <p className="small muted">同音字容易聽錯，儲存前請先確認是哪一位。</p>
+        <div className="customer-check-who">
+          <span className="name-char">{t.name}</span>
+          {c && customerHint(c) && <span className="small muted">{customerHint(c)}</span>}
+        </div>
+        {others.length > 0 && (
+          <div className="inline" style={{ marginTop: 8 }}>
+            <span className="small muted">還有發音相近的：</span>
+            {others.map((o) => (
+              <button key={o.id} type="button" className="chip" onClick={() => onPick(o.id)}>
+                {o.name}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="inline" style={{ marginTop: 10 }}>
+          <button type="button" className="btn btn-primary" onClick={onYes}>
+            <Check size={18} /> 是這位：{t.name}
+          </button>
+          <button type="button" className="btn" onClick={onNo}>
+            不是這位
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (t.kind !== "new") return null;
+  const existing = soundAlikeCustomers(t.name, data.customers);
+  return (
+    <>
+      <NameCheck
+        key={t.name}
+        name={t.name}
+        onPick={(i, ch) => {
+          const chars = [...t.name];
+          chars[i] = ch;
+          onRename(chars.join(""));
+        }}
+        onType={(n) => onRename(n.trim())}
+        onOk={onYes}
+      />
+      {existing.length > 0 && (
+        <div className="voice-warn small">
+          <AlertTriangle size={14} /> 名單裡有發音相近的舊客戶，是要記在他名下嗎？
+          {existing.map((o) => (
+            <button key={o.id} type="button" className="chip" onClick={() => onPick(o.id)}>
+              改選：{o.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 

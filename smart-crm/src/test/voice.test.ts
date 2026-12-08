@@ -6,11 +6,16 @@ import { setTodayForTest } from "../lib/dates";
 import { LOCAL_USER, MAIN_WS, get, list, resetDbForTest, setUserForTest, setWorkspace } from "../lib/db";
 import { blankCustomer, ensureDefaultTags, getSettings, saveAppointment, saveContactLog, saveCustomer, saveProduct, blankProduct, saveServiceCase } from "../lib/store";
 import { deriveTasks } from "../lib/tasks";
-import { addUtterance, chooseTarget, emptyDraft, setOverride, type Draft, type VoiceData } from "../voice/draft";
-import { executeDraft, undoLastVoiceOp } from "../voice/executor";
+import { addUtterance, chooseTarget, emptyDraft, nameCheckNeeded, setOverride, targetKey, type Draft, type VoiceData } from "../voice/draft";
+import { executeDraft as realExecute, undoLastVoiceOp } from "../voice/executor";
+
 import { respond, startConversation } from "../voice/conversation";
 import { dailyPlan } from "../voice/scheduler";
 import { parseProductText } from "../voice/product";
+
+// 2026-12 起：語音說出的客戶姓名要先確認才能儲存。這些既有案例模擬使用者已按「是這位／姓名正確」；
+// 「不確認就不能儲存」另外在 voice-namecheck.test.ts 測試。
+const executeDraft = (d: Draft) => realExecute(nameCheckNeeded(d) ? { ...d, nameOk: targetKey(d.target) } : d);
 
 const TODAY = "2026-12-05"; // 星期六
 
