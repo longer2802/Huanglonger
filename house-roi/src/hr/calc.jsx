@@ -67,7 +67,11 @@ function ExtraLoans({ items, onChange, m }) {
               {it.type !== "interest" && <NumField label="額外貸款寬限期" unit="年" value={it.graceYears} min={0} onChange={(v) => upd(i, "graceYears", v)} />}
               <Select label="還款方式" value={it.type || "annuity"} onChange={(v) => upd(i, "type", v)} options={LOAN_TYPES} />
             </div>
-            {pay !== undefined && it.amount > 0 && <p className="hr-small">第 1 期月付 <b>{money(pay)}</b>{it.type === "interest" ? `，第 ${it.years} 年底需一次還本 ${money(it.amount)}` : ""}</p>}
+            {pay !== undefined && it.amount > 0 && <p className="hr-small">第 1 期月付 <b>{money(pay)}</b>{it.type === "interest" ? `，第 ${it.years} 年底需一次還本剩餘本金` : ""}</p>}
+            <b className="hr-sub">此筆貸款的提前還款</b>
+            <ListEditor items={it.prepayments || []} onChange={(v) => upd(i, "prepayments", v)} addLabel="新增此筆提前還款" make={() => ({ year: 3, amount: Math.min(500000, +it.amount || 500000) })}
+              fields={[{ k: "year", t: "提前還款：第幾年底", u: "年" }, { k: "amount", t: "提前還款金額", u: "元" }]} />
+            {(it.prepayments || []).some((q) => q.amount > 0) && <p className="hr-small">提前還款於該年最後一期扣除，之後依剩餘期數重新攤還（期限不變、月付降低）；只繳息者之後利息降低、到期只還剩餘本金。</p>}
           </div>
         );
       })}

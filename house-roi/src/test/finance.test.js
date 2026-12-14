@@ -297,7 +297,34 @@ describe("額外貸款（以其他房屋抵押增貸）", () => {
     expect(a.m.coc).toBeNull();
     expect(JSON.stringify(a.m)).not.toMatch(/NaN|Infinity/);
   });
+  it("額外貸款提前還款：第 3 年底還 50 萬，之後月付降低、餘額與現金流一致", () => {
+    const base = analyze(extra());
+    const a = analyze(extra({ prepayments: [{ year: 3, amount: 500000 }] }));
+    const rows = a.extraScheds[0].sched.rows;
+    expect(rows[35].prepay).toBe(500000);
+    expect(rows[36].payment).toBeLessThan(rows[35].payment);
+    expect(rows.length).toBe(240); // 期限不變
+    const y3 = a.years[2], b3 = base.years[2];
+    expect(y3.extraPrepay).toBe(500000);
+    expect(y3.extraBalance).toBeCloseTo(b3.extraBalance - 500000, 2);
+    expect(y3.cfPre).toBeCloseTo(b3.cfPre - 500000, 2); // 提前還款當年現金流扣除
+    expect(a.years[3].cfPre).toBeGreaterThan(base.years[3].cfPre); // 之後月付較低
+    expect(a.m.profitH).toBeCloseTo(a.m.cumCF + a.m.saleNetH - a.m.equity0, 4);
+    expect(a.m.profitH).toBeGreaterThan(base.m.profitH); // 省下利息
+  });
+  it("額外貸款提前還款：全額清償、只繳息型降低利息", () => {
+    const a = analyze(extra({ prepayments: [{ year: 2, amount: 9e9 }] }));
+    expect(a.extraScheds[0].sched.rows.length).toBe(24);
+    expect(a.years[2].extraDebt).toBe(0);
+    const io = analyze({ ...extra({ type: "interest", years: 5, prepayments: [{ year: 2, amount: 1000000 }] }), holdYears: 10 });
+    const r = io.extraScheds[0].sched.rows;
+    expect(r[24].interest).toBeCloseTo(1000000 * 0.026 / 12, 6);
+    expect(r[59].principal).toBeCloseTo(1000000, 6);
+    expect(io.years[4].extraBalance).toBe(0);
+  });
   it("額外貸款輸入錯誤", () => {
+    expect(analyze(extra({ prepayments: [{ year: 25, amount: 100 }] })).errors[0]).toMatch(/提前還款年份/);
+    expect(analyze(extra({ prepayments: [{ year: 2, amount: -1 }] })).errors[0]).toMatch(/提前還款金額/);
     expect(analyze(extra({ years: 0 })).errors[0]).toMatch(/自住屋增貸.*年限/);
     expect(analyze(extra({ graceYears: 20 })).errors[0]).toMatch(/寬限期/);
     expect(analyze(extra({ amount: 0, years: 0 })).errors).toEqual([]);

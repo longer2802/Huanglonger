@@ -12,7 +12,7 @@ export function blankProperty() {
     floor: "", layout: "", parking: "", url: "", notes: "", photos: [], mode: "C", status: "評估中",
     askingPrice: 0, price: 0, downPayment: 0, loanRate: 2.2, loanYears: 30, graceYears: 0, repayType: "annuity",
     prepayments: [], rateChanges: [],
-    extraLoans: [], // 額外貸款：{ name, amount, rate, years, graceYears, type: annuity|principal|interest }
+    extraLoans: [], // 額外貸款：{ name, amount, rate, years, graceYears, type: annuity|principal|interest, prepayments: [{ year, amount }] }
     buyCosts: { agent: 0, deedTax: 0, stampTax: 0, registration: 0, scrivener: 0, loanSetup: 0, other: 0 },
     initCosts: { renovation: 0, furniture: 0, repair: 0 },
     reserve: 0,
@@ -60,6 +60,10 @@ export function validate(p) {
     if (!(num(x.amount) > 0)) return;
     if (!(num(x.years) > 0)) e.push(`${nm}：貸款年限必須大於 0`);
     if (num(x.rate) < 0) e.push(`${nm}：利率不可為負數`);
+    for (const q of x.prepayments || []) {
+      if (num(q.amount) < 0) e.push(`${nm}：提前還款金額不可為負數`);
+      if (num(q.amount) > 0 && (num(q.year) < 1 || num(q.year) > num(x.years))) e.push(`${nm}：提前還款年份須介於 1～${num(x.years)}`);
+    }
     if (x.type !== "interest" && (num(x.graceYears) < 0 || (num(x.graceYears) >= num(x.years) && num(x.years) > 0))) e.push(`${nm}：寬限期必須小於貸款年限`);
   });
   if (num(p.vacancyMonths) < 0 || num(p.vacancyMonths) > 12) e.push("空租月數須介於 0～12");
@@ -173,13 +177,13 @@ export function analyze(p0, opts = {}) {
   const extras = (p.extraLoans || []).filter((x) => num(x.amount) > 0);
   const extraTotal = extras.reduce((s, x) => s + num(x.amount), 0);
   const equity0 = down + txCosts + initCosts - extraTotal; // 額外貸款支應的自備款不算自有資金
-  const extraScheds = extras.map((x) => ({ src: x, name: x.name || "", amount: num(x.amount), rate: num(x.rate), years: num(x.years), type: x.type || "annuity", sched: mortgageSchedule({ principal: x.amount, annualRate: x.rate, years: x.years, graceYears: x.type === "interest" ? 0 : x.graceYears, type: x.type || "annuity" }) }));
+  const extraScheds = extras.map((x) => ({ src: x, name: x.name || "", amount: num(x.amount), rate: num(x.rate), years: num(x.years), type: x.type || "annuity", sched: mortgageSchedule({ principal: x.amount, annualRate: x.rate, years: x.years, graceYears: x.type === "interest" ? 0 : x.graceYears, type: x.type || "annuity", prepayments: x.prepayments || [] }) }));
   const sched = mortgageSchedule({ principal: loan, annualRate: p.loanRate, years: p.loanYears, graceYears: p.graceYears, type: p.repayType, prepayments: p.prepayments, rateChanges: p.rateChanges });
   const lyMain = yearlyLoan(sched, simYears);
   const lyExtra = extraScheds.map((x) => yearlyLoan(x.sched, simYears));
   const ly = lyMain.map((L, i) => {
-    const E = lyExtra.reduce((s, e) => ({ interest: s.interest + e[i].interest, principal: s.principal + e[i].principal, balance: s.balance + e[i].balance }), { interest: 0, principal: 0, balance: 0 });
-    return { ...L, interest: L.interest + E.interest, principal: L.principal + E.principal, balance: L.balance + E.balance, mainBalance: L.balance, extraBalance: E.balance, extraDebt: E.interest + E.principal };
+    const E = lyExtra.reduce((s, e) => ({ interest: s.interest + e[i].interest, principal: s.principal + e[i].principal, prepay: s.prepay + e[i].prepay, balance: s.balance + e[i].balance }), { interest: 0, principal: 0, prepay: 0, balance: 0 });
+    return { ...L, interest: L.interest + E.interest, principal: L.principal + E.principal, prepay: L.prepay + E.prepay, balance: L.balance + E.balance, extraPrepay: E.prepay, mainBalance: L.balance, extraBalance: E.balance, extraDebt: E.interest + E.principal };
   });
   const ri = rentInfo(p);
   const opex0 = sum(p.opex) + ri.roomCost, capex0 = num(p.capex), tax0 = num(p.rentalTax);
@@ -208,7 +212,7 @@ export function analyze(p0, opts = {}) {
     years.push({
       year: y, valueStart: y === 1 ? price : years[y - 2].value, value, gross, vacancyLoss, effective, opex, capex, noi,
       interest: L.interest, principal: L.principal, prepay: L.prepay, debt, cfPre, tax, cf, cum, balance: L.balance,
-      mainBalance: L.mainBalance, extraBalance: L.extraBalance, extraDebt: L.extraDebt, cumPrincipal: cumPrin, equity: value - L.balance, sellCost, saleNet, profit, roi: equity0 > 0 ? profit / equity0 : null,
+      mainBalance: L.mainBalance, extraBalance: L.extraBalance, extraDebt: L.extraDebt, extraPrepay: L.extraPrepay, cumPrincipal: cumPrin, equity: value - L.balance, sellCost, saleNet, profit, roi: equity0 > 0 ? profit / equity0 : null,
       irr: ir.ok ? ir.value : null, irrReason: ir.ok ? "" : ir.reason, dscr: debt > 0 ? noi / debt : null,
     });
   }

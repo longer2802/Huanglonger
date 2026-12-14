@@ -110,6 +110,8 @@ function ExtraLoanCard({ x }) {
   const [open, setOpen] = useState(false);
   const rows = x.sched.rows;
   const totI = rows.reduce((s, r) => s + r.interest, 0);
+  const totPre = rows.reduce((s, r) => s + r.prepay, 0);
+  const last = rows[rows.length - 1];
   const typeLabel = { annuity: "本息平均攤還", principal: "本金平均攤還", interest: "只繳息、到期還本" }[x.type] || x.type;
   return (
     <Card title={"額外貸款：" + (x.name || "未命名")}>
@@ -119,10 +121,12 @@ function ExtraLoanCard({ x }) {
         <Metric label="利率／年限" value={`${x.rate}%／${x.years} 年`} />
         <Metric label="還款方式" value={typeLabel} />
         <Metric label="總利息" value={money(totI)} />
-        {x.type === "interest" && <Metric label={`第 ${x.years} 年底一次還本`} value={money(x.amount)} cls="warn" />}
+        {totPre > 0 && <Metric label="提前還款合計" value={money(totPre)} />}
+        {totPre > 0 && <Metric label="清償時間" value={`第 ${last.year} 年（第 ${last.m} 期）`} />}
+        {x.type === "interest" && last && last.principal > 0 && <Metric label={`第 ${last.year} 年底一次還本`} value={money(last.principal)} cls="warn" />}
       </div>
       <button className="hr-link" onClick={() => setOpen(!open)}>{open ? "收起明細" : "逐月明細"}</button>
-      {open && <Table cols={[{ k: "m", t: "期" }, { k: "payment", t: "月付", f: money }, { k: "interest", t: "利息", f: money }, { k: "principal", t: "本金", f: money }, { k: "balance", t: "餘額", f: money }]} rows={rows} max={600} />}
+      {open && <Table cols={[{ k: "m", t: "期" }, { k: "payment", t: "月付", f: money }, { k: "interest", t: "利息", f: money }, { k: "principal", t: "本金", f: money }, { k: "prepay", t: "提前還款", f: (v) => (v ? money(v) : "") }, { k: "balance", t: "餘額", f: money }]} rows={rows} max={600} />}
     </Card>
   );
 }
