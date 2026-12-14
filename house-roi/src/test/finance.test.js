@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { analyze, demoProperty, blankProperty, mortgageSchedule, yearlyLoan, pmt, irr, npv, maxPrice, breakEven, stressTest, singleTests, healthScore, withPrice } from "../hr/finance.js";
+import { analyze, demoProperty, blankProperty, mortgageSchedule, yearlyLoan, pmt, irr, npv, maxPrice, breakEven, stressTest, singleTests, healthScore, withPrice, applyScenario } from "../hr/finance.js";
 
 const near = (a, b, tol) => expect(Math.abs(a - b)).toBeLessThanOrEqual(tol);
 
@@ -250,4 +250,56 @@ describe("壓力測試與健康度", () => {
     near(h2.score, Math.min(1, 0.04025 / 0.03) * 100, 1e-6);
   });
   it("新物件預設值無法分析時回報錯誤", () => expect(analyze(blankProperty()).errors.length).toBeGreaterThan(0));
+});
+
+describe("額外貸款（以其他房屋抵押增貸）", () => {
+  const extra = (o = {}) => ({ ...demoProperty(), extraLoans: [{ name: "自住屋增貸", amount: 2000000, rate: 2.6, years: 20, graceYears: 0, type: "annuity", ...o }] });
+  it("初期自有資金扣除額外貸款", () => {
+    const a = analyze(extra());
+    expect(a.errors).toEqual([]);
+    expect(a.m.extraTotal).toBe(2000000);
+    expect(a.m.equity0).toBe(700000); // 2,700,000 − 2,000,000
+  });
+  it("月付與現金流包含額外貸款", () => {
+    const base = analyze(demoProperty()).m;
+    const m = analyze(extra()).m;
+    const pay = pmt(2000000, 0.026 / 12, 240);
+    expect(m.extraMonthlyPayment).toBeCloseTo(pay, 6);
+    expect(m.totalMonthlyPayment).toBeCloseTo(base.monthlyPayment + pay, 6);
+    expect(m.annualDebt).toBeCloseTo(base.annualDebt + pay * 12, 4);
+    expect(m.cfPre1).toBeCloseTo(base.cfPre1 - pay * 12, 4);
+    expect(m.dscr).toBeLessThan(base.dscr);
+  });
+  it("出售時扣除額外貸款餘額，且累計淨利不重複計算", () => {
+    const a = analyze(extra());
+    const y = a.years[a.m.H - 1];
+    expect(y.extraBalance).toBeGreaterThan(0);
+    expect(y.balance).toBeCloseTo(y.mainBalance + y.extraBalance, 4);
+    expect(a.m.saleNetH).toBeCloseTo(y.value - y.sellCost - a.m.sellTax - y.balance, 4);
+    expect(a.m.profitH).toBeCloseTo(a.m.cumCF + a.m.saleNetH - a.m.equity0, 4);
+  });
+  it("只繳息、到期一次還本", () => {
+    const a = analyze({ ...extra({ type: "interest", years: 5 }), holdYears: 10 });
+    const y1 = a.years[0], y5 = a.years[4], y6 = a.years[5];
+    expect(a.m.extraMonthlyPayment).toBeCloseTo(2000000 * 0.026 / 12, 6);
+    expect(y1.extraBalance).toBe(2000000);
+    expect(y5.extraBalance).toBe(0);
+    expect(y5.extraDebt).toBeCloseTo(2000000 * 0.026 + 2000000, 2);
+    expect(y6.extraDebt).toBe(0);
+  });
+  it("升息情境同時調整額外貸款", () => {
+    const q = applyScenario(extra(), { rateDelta: 1 });
+    expect(q.extraLoans[0].rate).toBeCloseTo(3.6);
+  });
+  it("額外貸款超過自備款 → 報酬率不適用、不出現 NaN", () => {
+    const a = analyze(extra({ amount: 3000000 }));
+    expect(a.m.equity0).toBe(-300000);
+    expect(a.m.coc).toBeNull();
+    expect(JSON.stringify(a.m)).not.toMatch(/NaN|Infinity/);
+  });
+  it("額外貸款輸入錯誤", () => {
+    expect(analyze(extra({ years: 0 })).errors[0]).toMatch(/自住屋增貸.*年限/);
+    expect(analyze(extra({ graceYears: 20 })).errors[0]).toMatch(/寬限期/);
+    expect(analyze(extra({ amount: 0, years: 0 })).errors).toEqual([]);
+  });
 });

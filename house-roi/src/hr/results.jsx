@@ -36,7 +36,7 @@ export function Overview({ a, p, pro }) {
         <Metric label="每月租金" value={money(m.monthlyRent)} />
         <Metric label="每月平均空租損失" value={money(m.vacancyLoss / 12)} />
         <Metric label="每月平均持有成本" value={money((m.opex + m.capex) / 12)} />
-        <Metric label="每月房貸本息" value={money(m.annualDebt / 12)} />
+        <Metric label={m.extraTotal > 0 ? "每月房貸本息（含額外貸款）" : "每月房貸本息"} value={money(m.annualDebt / 12)} />
         <Metric label="自有資金現金報酬率" help="coc" value={pct(m.coc)} cls={signClass(m.coc)} sub={m.rentalTax > 0 ? "稅後 " + pct(m.cocPost) : null} />
       </div>
     </Card>
@@ -47,7 +47,7 @@ export function Overview({ a, p, pro }) {
         <Metric big label="本年度償還本金" value={money(m.principal1)} />
         <Metric label="本年度支付利息" value={money(m.interest1)} />
         <Metric label={`累計償還本金（${m.H} 年）`} value={money(m.cumPrincipalH)} />
-        <Metric label="第 1 年底剩餘貸款" value={money(years[0].balance)} />
+        <Metric label={m.extraTotal > 0 ? "第 1 年底剩餘貸款（含額外貸款）" : "第 1 年底剩餘貸款"} value={money(years[0].balance)} />
         <Metric label="第 1 年底房屋淨值" value={money(years[0].equity)} />
         <Metric label="自有資金權益報酬率" help="equityRoi" value={pct(m.equityRoi)} cls={signClass(m.equityRoi)} />
       </div>
@@ -90,7 +90,7 @@ export function Overview({ a, p, pro }) {
       {order}
       <Card title={`整體投資分析（持有 ${m.H} 年後出售）`} className="dash total">
         <div className="hr-metrics">
-          <Metric label="初期實際投入資金" value={money(m.equity0)} />
+          <Metric label="初期實際投入資金" value={money(m.equity0)} sub={m.extraTotal > 0 ? "已扣除額外貸款 " + money(m.extraTotal) : null} />
           <Metric label="累計淨現金流" value={money(m.cumCF)} cls={signClass(m.cumCF)} />
           <Metric big label="累計投資淨利" value={money(m.profitH)} cls={signClass(m.profitH)} />
           <Metric label="累計 ROI" help="roi" value={pct(m.roiH)} cls={signClass(m.roiH)} />
@@ -100,14 +100,36 @@ export function Overview({ a, p, pro }) {
           {pro && <Metric label="押金（需返還負債）" help="deposit" value={money(m.deposit)} />}
         </div>
         {m.dscr !== null && m.dscr < 1 && <Note kind="warn">DSCR 低於 1：房屋營運收益不足以支付房貸，每年需自行補足 {money(Math.max(0, -m.cfPre1))}。</Note>}
-        <p className="hr-small">出售淨回收資金已扣除剩餘貸款，已償還本金不會再重複計入。稅負為手動估計，未完整計稅。</p>
+        <p className="hr-small">出售淨回收資金已扣除剩餘貸款{m.extraTotal > 0 ? `（含額外貸款餘額 ${money(m.extraBalanceH)}）` : ""}，已償還本金不會再重複計入。稅負為手動估計，未完整計稅。</p>
       </Card>
     </div>
   );
 }
 
+function ExtraLoanCard({ x }) {
+  const [open, setOpen] = useState(false);
+  const rows = x.sched.rows;
+  const totI = rows.reduce((s, r) => s + r.interest, 0);
+  const typeLabel = { annuity: "本息平均攤還", principal: "本金平均攤還", interest: "只繳息、到期還本" }[x.type] || x.type;
+  return (
+    <Card title={"額外貸款：" + (x.name || "未命名")}>
+      <div className="hr-metrics">
+        <Metric big label="每月還款（第 1 期）" value={money(rows[0]?.payment || 0)} />
+        <Metric label="貸款金額" value={money(x.amount)} />
+        <Metric label="利率／年限" value={`${x.rate}%／${x.years} 年`} />
+        <Metric label="還款方式" value={typeLabel} />
+        <Metric label="總利息" value={money(totI)} />
+        {x.type === "interest" && <Metric label={`第 ${x.years} 年底一次還本`} value={money(x.amount)} cls="warn" />}
+      </div>
+      <button className="hr-link" onClick={() => setOpen(!open)}>{open ? "收起明細" : "逐月明細"}</button>
+      {open && <Table cols={[{ k: "m", t: "期" }, { k: "payment", t: "月付", f: money }, { k: "interest", t: "利息", f: money }, { k: "principal", t: "本金", f: money }, { k: "balance", t: "餘額", f: money }]} rows={rows} max={600} />}
+    </Card>
+  );
+}
+
 export function LoanView({ a }) {
   const { m, sched, years } = a;
+  const extraCards = (a.extraScheds || []).map((x, i) => <ExtraLoanCard key={i} x={x} />);
   const [monthly, setMonthly] = useState(false);
   const tot = sched.rows.reduce((s, r) => ({ i: s.i + r.interest, p: s.p + r.principal + r.prepay }), { i: 0, p: 0 });
   let ci = 0, cp = 0;
@@ -119,16 +141,26 @@ export function LoanView({ a }) {
     ci += r.i; cp += r.p + r.pre;
     ly.push({ year: y, ...r, ci, cp, bal: rs[rs.length - 1].balance });
   }
-  if (!m.loan) return <Card title="貸款"><Note>全額現金購屋，沒有房貸。</Note></Card>;
+  if (!m.loan) return <div><Card title="主房貸"><Note>全額現金購屋，沒有房貸。</Note></Card>{extraCards}</div>;
   const csv = () => download("house-roi-loan-schedule.csv", toCSV([["期數", "年度", "年利率%", "月付", "利息", "本金", "提前還款", "剩餘本金"], ...sched.rows.map((r) => [r.m, r.year, r.rate, Math.round(r.payment), Math.round(r.interest), Math.round(r.principal), Math.round(r.prepay), Math.round(r.balance)])]), "text/csv");
   return (
     <div>
-      <Card title="貸款摘要">
+      {m.extraTotal > 0 && (
+        <Card title="還款合計">
+          <div className="hr-metrics">
+            <Metric big label="每月還款合計（第 1 期）" value={money(m.totalMonthlyPayment)} />
+            <Metric label="主房貸月付" value={money(m.monthlyPayment)} />
+            <Metric label="額外貸款月付" value={money(m.extraMonthlyPayment)} />
+            <Metric label="第 1 年還款合計" value={money(m.annualDebt)} />
+          </div>
+        </Card>
+      )}
+      <Card title={m.extraTotal > 0 ? "主房貸摘要" : "貸款摘要"}>
         <div className="hr-metrics">
           <Metric big label="每月房貸（第 1 期）" value={money(m.monthlyPayment)} />
           {m.afterGracePayment !== null && <Metric label="寬限期後月付" value={money(m.afterGracePayment)} cls="warn" />}
           <Metric label="貸款金額" value={money(m.loan)} sub={"貸款成數 " + pct(m.ltv)} />
-          <Metric label="第 1 年房貸" value={money(m.annualDebt)} />
+          <Metric label="第 1 年房貸" value={money(a.years[0].debt - (a.years[0].extraDebt || 0))} />
           <Metric label="總利息" value={money(tot.i)} />
           <Metric label="貸款清償" value={payoffDate(m.payoffMonth)} />
         </div>
@@ -136,7 +168,7 @@ export function LoanView({ a }) {
       <Card title="每年本金與利息">
         <Chart type="stack" labels={ly.map((r) => r.year + "")} series={[{ name: "本金", color: C.green, data: ly.map((r) => r.p + r.pre) }, { name: "利息", color: C.gold, data: ly.map((r) => r.i) }]} />
       </Card>
-      <Card title="還款明細" right={<button className="hr-btn ghost sm" onClick={csv}><Download size={15} />CSV</button>}>
+      <Card title={m.extraTotal > 0 ? "主房貸還款明細" : "還款明細"} right={<button className="hr-btn ghost sm" onClick={csv}><Download size={15} />CSV</button>}>
         <Seg small options={[{ value: false, label: "逐年" }, { value: true, label: "逐月（完整）" }]} value={monthly} onChange={setMonthly} />
         {monthly ? (
           <Table cols={[{ k: "m", t: "期" }, { k: "payment", t: "月付", f: money }, { k: "interest", t: "利息", f: money }, { k: "principal", t: "本金", f: money }, { k: "prepay", t: "提前還款", f: (v) => (v ? money(v) : "") }, { k: "balance", t: "餘額", f: money }]} rows={sched.rows} max={600} />
@@ -145,6 +177,7 @@ export function LoanView({ a }) {
         )}
         {years && null}
       </Card>
+      {extraCards}
     </div>
   );
 }

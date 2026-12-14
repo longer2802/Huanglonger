@@ -48,6 +48,34 @@ function ListEditor({ items, onChange, fields, addLabel, make }) {
   );
 }
 
+const LOAN_TYPES = [{ value: "annuity", label: "本息平均攤還" }, { value: "principal", label: "本金平均攤還" }, { value: "interest", label: "只繳息、到期還本" }];
+
+function ExtraLoans({ items, onChange, m }) {
+  const upd = (i, k, v) => onChange(items.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  return (
+    <div className="hr-list">
+      {items.map((it, i) => {
+        const pay = m?.extraMonthlyPaymentEach?.[i];
+        return (
+          <div className="hr-extra" key={i}>
+            <div className="hr-extra-h"><b>{it.name || `額外貸款 ${i + 1}`}</b><button className="hr-icon danger" aria-label="刪除額外貸款" onClick={() => onChange(items.filter((_, j) => j !== i))}><Trash2 size={18} /></button></div>
+            <div className="hr-grid">
+              <TextField label="貸款名稱" value={it.name} onChange={(v) => upd(i, "name", v)} placeholder="例如 自住屋增貸" />
+              <NumField label="額外貸款金額" unit="元" value={it.amount} min={0} onChange={(v) => upd(i, "amount", v)} hint={it.amount > 0 ? "約 " + wan(it.amount) : ""} />
+              <NumField label="額外貸款年利率" unit="%" value={it.rate} min={0} onChange={(v) => upd(i, "rate", v)} />
+              <NumField label="額外貸款年限" unit="年" value={it.years} min={0} max={50} onChange={(v) => upd(i, "years", v)} />
+              {it.type !== "interest" && <NumField label="額外貸款寬限期" unit="年" value={it.graceYears} min={0} onChange={(v) => upd(i, "graceYears", v)} />}
+              <Select label="還款方式" value={it.type || "annuity"} onChange={(v) => upd(i, "type", v)} options={LOAN_TYPES} />
+            </div>
+            {pay !== undefined && it.amount > 0 && <p className="hr-small">第 1 期月付 <b>{money(pay)}</b>{it.type === "interest" ? `，第 ${it.years} 年底需一次還本 ${money(it.amount)}` : ""}</p>}
+          </div>
+        );
+      })}
+      <button className="hr-btn ghost" onClick={() => onChange([...items, { name: "", amount: 0, rate: 2.5, years: 20, graceYears: 0, type: "annuity" }])}><Plus size={16} />新增額外貸款</button>
+    </div>
+  );
+}
+
 export function Editor({ p, set, step, setStep, pro }) {
   const a = useMemo(() => analyze(p, { lite: true }), [p]);
   const m = a.m;
@@ -56,7 +84,7 @@ export function Editor({ p, set, step, setStep, pro }) {
   const ltv = p.price > 0 ? ((p.price - p.downPayment) / p.price) * 100 : 0;
   const live = m && (
     <div className="hr-live">
-      <span>月付 <b>{money(m.monthlyPayment)}</b></span>
+      <span>月付 <b>{money(m.totalMonthlyPayment)}</b></span>
       <span>月現金流 <b className={m.monthlyCF >= 0 ? "pos" : "neg"}>{money(m.monthlyCF)}</b></span>
       <span>淨投報 <b>{pct(m.netYield)}</b></span>
     </div>
@@ -124,7 +152,7 @@ export function Editor({ p, set, step, setStep, pro }) {
               <NumField label="預備金" help="reserve" unit="元" value={p.reserve} onChange={(v) => set({ reserve: v })} min={0} />
             </div>
           </Card>
-          {m && <Card><div className="hr-metrics"><Metric label="初期實際投入資金" value={money(m.equity0)} big /><Metric label="總資金需求（含預備金）" value={money(m.totalCashNeed)} /></div></Card>}
+          {m && <Card><div className="hr-metrics"><Metric label="初期實際投入資金" value={money(m.equity0)} big sub={m.extraTotal > 0 ? "已扣除額外貸款 " + money(m.extraTotal) : null} /><Metric label="總資金需求（含預備金）" value={money(m.totalCashNeed)} /></div></Card>}
         </>
       )}
       {step === "loan" && (
@@ -140,20 +168,25 @@ export function Editor({ p, set, step, setStep, pro }) {
             <Seg small options={[{ value: "annuity", label: "本息平均攤還" }, { value: "principal", label: "本金平均攤還" }]} value={p.repayType} onChange={(v) => set({ repayType: v })} />
             <p className="hr-small">貸款成數及寬限期僅為試算條件，不代表銀行一定核准。</p>
           </Card>
+          <Card title="額外貸款（他屋抵押增貸、信貸等）">
+            <p className="hr-small">例如用另一間房子抵押增貸、理財型房貸或信用貸款，拿來支付這間物件的頭期款或裝潢。額外貸款的金額會從「初期實際投入資金」扣除，每月還款計入現金流，出售時剩餘餘額會一併扣除。</p>
+            <ExtraLoans items={p.extraLoans || []} onChange={(v) => set({ extraLoans: v })} m={m} />
+            {m && m.extraTotal > 0 && m.equity0 <= 0 && <Note kind="warn">額外貸款已等於或超過自備款，幾乎沒有投入自有資金，現金報酬率等指標將顯示「不適用」，風險也較高。</Note>}
+          </Card>
           {pro && (
             <>
-              <Card title="提前還款">
+              <Card title="提前還款（主房貸）">
                 <ListEditor items={p.prepayments || []} onChange={(v) => set({ prepayments: v })} addLabel="新增提前還款" make={() => ({ year: 3, amount: 500000 })}
                   fields={[{ k: "year", t: "第幾年底", u: "年" }, { k: "amount", t: "金額", u: "元" }]} />
                 <p className="hr-small">提前還款於該年最後一期扣除，之後依剩餘期數重新攤還（期限不變、月付降低）。</p>
               </Card>
-              <Card title="未來利率變動">
+              <Card title="未來利率變動（主房貸）">
                 <ListEditor items={p.rateChanges || []} onChange={(v) => set({ rateChanges: v })} addLabel="新增利率變動" make={() => ({ year: 3, rate: (+p.loanRate || 2) + 0.5 })}
                   fields={[{ k: "year", t: "自第幾年起", u: "年" }, { k: "rate", t: "年利率", u: "%" }]} />
               </Card>
             </>
           )}
-          {m && <Card><div className="hr-metrics"><Metric label="每月房貸（第 1 期）" value={money(m.monthlyPayment)} big />{m.afterGracePayment !== null && <Metric label="寬限期後月付" value={money(m.afterGracePayment)} cls="warn" />}<Metric label="每年房貸" value={money(m.annualDebt)} /></div></Card>}
+          {m && <Card><div className="hr-metrics"><Metric label={m.extraTotal > 0 ? "每月還款合計（第 1 期）" : "每月房貸（第 1 期）"} value={money(m.totalMonthlyPayment)} big />{m.extraTotal > 0 && <Metric label="主房貸月付" value={money(m.monthlyPayment)} />}{m.extraTotal > 0 && <Metric label="額外貸款月付" value={money(m.extraMonthlyPayment)} />}{m.afterGracePayment !== null && <Metric label="主房貸寬限期後月付" value={money(m.afterGracePayment)} cls="warn" />}<Metric label="每年還款合計" value={money(m.annualDebt)} />{m.extraTotal > 0 && <Metric label="初期實際投入資金" value={money(m.equity0)} sub={"已扣除額外貸款 " + money(m.extraTotal)} />}</div></Card>}
         </>
       )}
       {step === "rent" && (

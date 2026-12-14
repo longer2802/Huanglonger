@@ -12,6 +12,7 @@ export function blankProperty() {
     floor: "", layout: "", parking: "", url: "", notes: "", photos: [], mode: "C", status: "評估中",
     askingPrice: 0, price: 0, downPayment: 0, loanRate: 2.2, loanYears: 30, graceYears: 0, repayType: "annuity",
     prepayments: [], rateChanges: [],
+    extraLoans: [], // 額外貸款：{ name, amount, rate, years, graceYears, type: annuity|principal|interest }
     buyCosts: { agent: 0, deedTax: 0, stampTax: 0, registration: 0, scrivener: 0, loanSetup: 0, other: 0 },
     initCosts: { renovation: 0, furniture: 0, repair: 0 },
     reserve: 0,
@@ -53,13 +54,21 @@ export function validate(p) {
     if (num(p.loanRate) < 0) e.push("貸款利率不可為負數");
     if (num(p.graceYears) < 0 || (num(p.graceYears) >= num(p.loanYears) && num(p.loanYears) > 0)) e.push("寬限期必須小於貸款年限");
   }
+  (p.extraLoans || []).forEach((x, i) => {
+    const nm = x.name || `額外貸款 ${i + 1}`;
+    if (num(x.amount) < 0) e.push(`${nm}：金額不可為負數`);
+    if (!(num(x.amount) > 0)) return;
+    if (!(num(x.years) > 0)) e.push(`${nm}：貸款年限必須大於 0`);
+    if (num(x.rate) < 0) e.push(`${nm}：利率不可為負數`);
+    if (x.type !== "interest" && (num(x.graceYears) < 0 || (num(x.graceYears) >= num(x.years) && num(x.years) > 0))) e.push(`${nm}：寬限期必須小於貸款年限`);
+  });
   if (num(p.vacancyMonths) < 0 || num(p.vacancyMonths) > 12) e.push("空租月數須介於 0～12");
   if (num(p.rent) < 0) e.push("租金不可為負數");
   if (num(p.sellCostPct) < 0 || num(p.sellCostPct) >= 100) e.push("出售成本比例須介於 0～100%");
   return e;
 }
 
-// 逐月攤還表。寬限期只繳息；之後依剩餘本金與剩餘期數重新攤還。提前還款於該年度最後一期期末扣除，之後重新攤還（期限不變）。
+// 逐月攤還表。type: annuity 本息平均／principal 本金平均／interest 只繳息、到期一次還本。寬限期只繳息；之後依剩餘本金與剩餘期數重新攤還。提前還款於該年度最後一期期末扣除，之後重新攤還（期限不變）。
 export function mortgageSchedule({ principal, annualRate, years, graceYears = 0, type = "annuity", prepayments = [], rateChanges = [] }) {
   const n = Math.round(num(years) * 12), g = Math.round(num(graceYears) * 12);
   const rows = [];
@@ -75,7 +84,8 @@ export function mortgageSchedule({ principal, annualRate, years, graceYears = 0,
     for (const x of rc) if (year >= x.year) rate = num(x.rate);
     const r = rate / 100 / 12, interest = bal * r, k = n - m + 1;
     let principalPart = 0, payment;
-    if (m <= g) payment = interest;
+    if (type === "interest") { principalPart = m === n ? bal : 0; payment = principalPart + interest; }
+    else if (m <= g) payment = interest;
     else {
       if (type === "principal") principalPart = bal / k;
       else principalPart = pmt(bal, r, k) - interest;
@@ -160,9 +170,17 @@ export function analyze(p0, opts = {}) {
   const H = Math.min(40, Math.max(1, Math.round(num(p.holdYears, 10))));
   const simYears = Math.max(H, Math.min(40, num(opts.simYears, H)));
   const txCosts = sum(p.buyCosts), initCosts = sum(p.initCosts);
-  const equity0 = down + txCosts + initCosts;
+  const extras = (p.extraLoans || []).filter((x) => num(x.amount) > 0);
+  const extraTotal = extras.reduce((s, x) => s + num(x.amount), 0);
+  const equity0 = down + txCosts + initCosts - extraTotal; // 額外貸款支應的自備款不算自有資金
+  const extraScheds = extras.map((x) => ({ src: x, name: x.name || "", amount: num(x.amount), rate: num(x.rate), years: num(x.years), type: x.type || "annuity", sched: mortgageSchedule({ principal: x.amount, annualRate: x.rate, years: x.years, graceYears: x.type === "interest" ? 0 : x.graceYears, type: x.type || "annuity" }) }));
   const sched = mortgageSchedule({ principal: loan, annualRate: p.loanRate, years: p.loanYears, graceYears: p.graceYears, type: p.repayType, prepayments: p.prepayments, rateChanges: p.rateChanges });
-  const ly = yearlyLoan(sched, simYears);
+  const lyMain = yearlyLoan(sched, simYears);
+  const lyExtra = extraScheds.map((x) => yearlyLoan(x.sched, simYears));
+  const ly = lyMain.map((L, i) => {
+    const E = lyExtra.reduce((s, e) => ({ interest: s.interest + e[i].interest, principal: s.principal + e[i].principal, balance: s.balance + e[i].balance }), { interest: 0, principal: 0, balance: 0 });
+    return { ...L, interest: L.interest + E.interest, principal: L.principal + E.principal, balance: L.balance + E.balance, mainBalance: L.balance, extraBalance: E.balance, extraDebt: E.interest + E.principal };
+  });
   const ri = rentInfo(p);
   const opex0 = sum(p.opex) + ri.roomCost, capex0 = num(p.capex), tax0 = num(p.rentalTax);
   const rg = num(p.rentGrowth) / 100, eg = num(p.expenseGrowth) / 100, g = num(p.appreciation) / 100;
@@ -190,7 +208,7 @@ export function analyze(p0, opts = {}) {
     years.push({
       year: y, valueStart: y === 1 ? price : years[y - 2].value, value, gross, vacancyLoss, effective, opex, capex, noi,
       interest: L.interest, principal: L.principal, prepay: L.prepay, debt, cfPre, tax, cf, cum, balance: L.balance,
-      cumPrincipal: cumPrin, equity: value - L.balance, sellCost, saleNet, profit, roi: equity0 > 0 ? profit / equity0 : null,
+      mainBalance: L.mainBalance, extraBalance: L.extraBalance, extraDebt: L.extraDebt, cumPrincipal: cumPrin, equity: value - L.balance, sellCost, saleNet, profit, roi: equity0 > 0 ? profit / equity0 : null,
       irr: ir.ok ? ir.value : null, irrReason: ir.ok ? "" : ir.reason, dscr: debt > 0 ? noi / debt : null,
     });
   }
@@ -198,6 +216,7 @@ export function analyze(p0, opts = {}) {
   const firstPay = sched.rows.length ? sched.rows[0].payment : 0;
   const graceM = Math.round(num(p.graceYears) * 12);
   const afterGracePay = graceM > 0 && sched.rows[graceM] ? sched.rows[graceM].payment : null;
+  const extraFirstPay = extraScheds.reduce((s, x) => s + (x.sched.rows[0]?.payment || 0), 0);
   const flowsH = [-equity0, ...years.slice(0, H).map((r, i) => r.cf + (i === H - 1 ? r.saleNet : 0))];
   const irrH = opts.lite ? { ok: false, reason: "未計算" } : irr(flowsH);
   const d = num(p.discountRate) / 100;
@@ -206,7 +225,7 @@ export function analyze(p0, opts = {}) {
     monthlyRent: ri.monthly, grossRent: ri.gross, effectiveRent: ri.effective, vacancyLoss: ri.gross - ri.effective,
     opex: opex0, capex: capex0, rentalTax: tax0, noi: ri.effective - opex0,
     grossYield: ri.gross / price, netYield: (ri.effective - opex0) / price, fullCostNetYield: (ri.effective - opex0) / (price + txCosts + initCosts),
-    monthlyPayment: firstPay, afterGracePayment: afterGracePay, annualDebt: y1.debt, principal1: y1.principal, interest1: y1.interest,
+    monthlyPayment: firstPay, extraTotal, extraMonthlyPayment: extraFirstPay, extraMonthlyPaymentEach: (p.extraLoans || []).map((x) => { const e = extraScheds.find((z) => z.src === x); return e ? e.sched.rows[0]?.payment || 0 : 0; }), totalMonthlyPayment: firstPay + extraFirstPay, extraBalanceH: yH.extraBalance, afterGracePayment: afterGracePay, annualDebt: y1.debt, principal1: y1.principal, interest1: y1.interest,
     cfPre1: y1.cfPre, cf1: y1.cf, monthlyCF: y1.cfPre / 12, monthlyCFPost: y1.cf / 12,
     coc: equity0 > 0 ? y1.cfPre / equity0 : null, cocPost: equity0 > 0 ? y1.cf / equity0 : null,
     equityRoi: equity0 > 0 ? (y1.cfPre + y1.principal) / equity0 : null,
@@ -218,7 +237,7 @@ export function analyze(p0, opts = {}) {
     irr: irrH.ok ? irrH.value : null, irrReason: irrH.ok ? "" : irrH.reason,
     npv: npv(d, flowsH), discountRate: d, payoffMonth: sched.payoffMonth, loanMonths: sched.n,
   };
-  return { errors: [], p, m, years, sched, flows: flowsH };
+  return { errors: [], p, m, years, sched, extraScheds, flows: flowsH };
 }
 
 // 以新價格重建物件：貸款成數固定、交易成本依原比例（可選）縮放
@@ -324,6 +343,7 @@ export function applyScenario(p, s) {
   const rd = num(s.rateDelta);
   q.loanRate = Math.max(0, num(p.loanRate) + rd);
   q.rateChanges = (p.rateChanges || []).map((x) => ({ ...x, rate: Math.max(0, num(x.rate) + rd) }));
+  q.extraLoans = (p.extraLoans || []).map((x) => ({ ...x, rate: Math.max(0, num(x.rate) + rd) }));
   const cf = num(s.costFactor, 1);
   q.opex = scaleObj(p.opex, cf); q.capex = num(p.capex) * cf;
   return q;

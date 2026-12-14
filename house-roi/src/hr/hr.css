@@ -143,3 +143,5 @@ input,select,textarea{font:inherit;color:var(--ink)}
 .hr-page .hr-card{border:0;padding:6px 0;margin:0}
 .hr-page .hr-table-wrap{max-height:none}
 @media print{.hr-top,.hr-nav,.noprint,.hr-h1,.hr-calc-h,.hr-link,.hr-help,.hr-chart-tip{display:none!important}.hr-app{padding:0}.hr-main{max-width:none;padding:0}.hr-page{break-after:page;border:0}.hr-page:last-child{break-after:auto}body{background:#fff}.hr-table-wrap{overflow:visible}}
+.hr-extra{border:1px solid var(--line);border-radius:12px;padding:4px 10px 6px;margin:0 0 10px}
+.hr-extra-h{display:flex;align-items:center;justify-content:space-between;margin-top:4px}

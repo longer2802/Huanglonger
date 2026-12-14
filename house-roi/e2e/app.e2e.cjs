@@ -129,6 +129,29 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   ok((await text()).includes("寬限期必須小於貸款年限"), "寬限期 ≥ 年限顯示錯誤");
   await page.getByLabel("貸款年限").fill("30");
 
+  // 額外貸款：以他屋抵押增貸 100 萬支付自備款
+  await page.getByRole("button", { name: "新增額外貸款" }).click();
+  await page.getByLabel("貸款名稱").fill("自住屋增貸");
+  await page.getByLabel("額外貸款金額").fill("1000000");
+  await page.getByLabel("額外貸款年利率").fill("2.6");
+  await page.getByLabel("額外貸款年限").fill("20");
+  const tx = await text();
+  ok(tx.includes("第 1 期月付 $5,348"), "額外貸款月付 5,348");
+  ok(tx.includes("額外貸款月付\n$5,348") && tx.includes("$21,348"), "每月還款合計 16,000 + 5,348 = 21,348");
+  ok(tx.includes("$1,600,000") && tx.includes("已扣除額外貸款 $1,000,000"), "初期實際投入資金扣除額外貸款 → 1,600,000");
+  await page.getByLabel("還款方式").selectOption("interest");
+  ok((await text()).includes("第 20 年底需一次還本 $1,000,000"), "只繳息、到期還本提示");
+  await page.getByLabel("還款方式").selectOption("annuity");
+  await page.goto(BASE + "/#/calc/loan");
+  await page.waitForSelector("text=額外貸款：自住屋增貸");
+  ok((await text()).includes("每月還款合計（第 1 期）"), "貸款頁顯示還款合計與額外貸款");
+  await noBad("額外貸款");
+  await page.goto(BASE + "/#/calc/overview");
+  await page.waitForSelector("text=六大投資報酬率");
+  ok((await text()).includes("含額外貸款餘額"), "出售淨回收扣除額外貸款餘額");
+  await noBad("額外貸款總覽");
+  await shot("04b-extra-loan");
+
   // 我的：比較、版本
   await page.goto(BASE + "/#/mine");
   await page.waitForSelector("text=投資組合");
