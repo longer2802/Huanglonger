@@ -2,10 +2,11 @@
 // 身分不明確時回傳候選清單讓使用者選；名字相似也絕不自動合併。
 import type { Customer, ID, Tag } from "../lib/types";
 import type { NameRef } from "./intent";
+import { soundsAlike } from "./homophones";
 
 export type Resolution =
   | { status: "found"; customer: Customer; by: string }
-  | { status: "ambiguous"; candidates: Customer[]; ref: string }
+  | { status: "ambiguous"; candidates: Customer[]; ref: string; alike?: boolean }
   | { status: "none"; ref?: string };
 
 const FEMALE = /小姐|太太|女士|姐|阿姨|媽媽|大姐/;
@@ -19,6 +20,25 @@ export function candidateLabel(c: Customer, tagMap?: Map<ID, Tag>): string {
   else if (c.city) bits.push(`住在${c.city}的`);
   else if (tagMap && c.needTagIds[0] && tagMap.get(c.needTagIds[0])) bits.push(`談${tagMap.get(c.needTagIds[0])!.name}的`);
   return `${bits[0] ?? ""}${c.name}`;
+}
+
+/** 兩個姓名是否只差同音字（例如「程小明」和「陳小明」）；完全相同不算 */
+export function namesAlike(a: string, b: string): boolean {
+  const x = [...a];
+  const y = [...b];
+  if (a === b || x.length < 2 || x.length !== y.length) return false;
+  return x.every((c, i) => c === y[i] || soundsAlike(c, y[i]));
+}
+
+/** 名單中讀音相近的客戶（語音可能把「陳」聽成「程」）；不含完全同名 */
+export function soundAlikeCustomers(name: string, customers: Customer[]): Customer[] {
+  return customers.filter((c) => !c.deletedAt && namesAlike(name, c.name));
+}
+
+/** 確認客戶時顯示的辨識資訊：編號、手機末三碼、城市、職業 */
+export function customerHint(c: Customer): string {
+  const digits = (c.phone ?? "").replace(/\D/g, "");
+  return [c.code, digits.length >= 3 ? `手機末三碼 ${digits.slice(-3)}` : "", c.city, c.occupation].filter(Boolean).join("・");
 }
 
 export function resolveCustomer(
@@ -39,6 +59,11 @@ export function resolveCustomer(
   }
   // 2. 名字（不含姓，至少兩個字），例如「志明」
   const given = live.filter((c) => c.name.length >= 3 && text.includes(c.name.slice(1)));
+  // 說了完整姓名但姓不同（說「程小明」，名單只有「陳小明」）：可能是同音字聽錯，也可能是不同人 → 一定要問
+  const spoken = names.find((n) => n.given && n.surname);
+  if (spoken && given.length && given.every((c) => !c.name.startsWith(spoken.surname!))) {
+    return { status: "ambiguous", candidates: given, ref: spoken.raw, alike: true };
+  }
   if (given.length === 1) return { status: "found", customer: given[0], by: "名字" };
   if (given.length > 1) return { status: "ambiguous", candidates: given, ref: given[0].name.slice(1) };
   // 3. 姓＋稱謂：王先生、王董、陳小姐
@@ -76,7 +101,12 @@ export function resolveCustomer(
     return { status: "none", ref: titled.raw };
   }
   const full = names.find((n) => n.given);
-  if (full) return { status: "none", ref: full.raw };
+  if (full) {
+    // 名單裡沒有完全相同的名字：找讀音相近的客戶（同音字），交給使用者確認，絕不自動當成同一人
+    const alike = names.filter((n) => n.given).flatMap((n) => soundAlikeCustomers(n.raw, live));
+    if (alike.length) return { status: "ambiguous", candidates: [...new Set(alike)], ref: full.raw, alike: true };
+    return { status: "none", ref: full.raw };
+  }
   // 4. 沒有提到名字（「他」）：用目前畫面或上一句的客戶
   const ctxC = live.find((c) => c.id === ctx.currentId) ?? live.find((c) => c.id === ctx.lastId);
   if (ctxC) return { status: "found", customer: ctxC, by: ctx.currentId === ctxC.id ? "目前頁面的客戶" : "上一句提到的客戶" };

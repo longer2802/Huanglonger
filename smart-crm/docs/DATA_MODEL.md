@@ -31,9 +31,9 @@
 | salesOpportunities | 銷售機會：name、customerId、productId、stage 1–8、amount、currency、margin、probability、expectedCloseDate、last/nextFollowUpDate、status（進行中／已成交／未成交／暫緩／已取消）、closedAt、lostReason、competitor、overrideExclusion |
 | salesStageHistory | 階段與狀態歷程：opportunityId、from、to、statusFrom、statusTo、at |
 | transactions | 成交交易：opportunityId（每個機會最多一筆有效交易）、customerId、productId、amount、currency、date。**所有營收報表只加總這張表** |
-| serviceCases | 服務案件：code（S00001）、customerId、title、description、category、productId、stage 1–6、priority P1–P4、status、openedAt、dueDate、assignee、resolution、completedAt、feedback、satisfaction 1–5、followUpDate、gifts[]、attachmentIds |
+| serviceCases | 服務案件：code（S00001）、customerId、title、description、category、productId、stage 1–6、priority P1–P4、status、openedAt、dueDate、dueTime（HH:MM，選填，需搭配 dueDate）、assignee、resolution、completedAt、feedback、satisfaction 1–5、followUpDate、gifts[]、attachmentIds |
 | serviceLogs | 服務處理紀錄：caseId、at、note、stage、status |
-| tasks | 自訂待辦：title、customerId、category、dueDate、done、doneAt |
+| tasks | 自訂待辦：title、customerId、category、dueDate、dueTime（HH:MM，選填）、done、doneAt |
 | taskStates | 推導任務的覆寫：key、postponedTo、manualRank、done、doneAt、title、source、customerId |
 | appointments | 預約：title、customerId、date、time、durationMin、location、note |
 | referrals | 轉介：referrerId、referredCustomerId、referredName、referredPhone、status、consent、note。consent=false 時狀態只能是「尚未取得聯繫同意」或「暫不聯繫」 |

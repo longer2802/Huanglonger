@@ -10,7 +10,7 @@ import { DEFAULT_SALES_STAGES, GRADE_LABEL } from "../lib/types";
 import { classifyContactStage, classifyService, lifeStageOf, matchTags, suggestGrade, type TagMatch } from "./classify";
 import { dateLabel, nowTimeTaipei, type ParsedWhen } from "./datetime";
 import { INTENT_LABEL, parseUtterance, type Entities, type Intent, type ParseResult, type ScheduleItem } from "./intent";
-import { candidateLabel, pickCandidate, resolveCustomer } from "./resolver";
+import { candidateLabel, customerHint, pickCandidate, resolveCustomer } from "./resolver";
 
 export interface VoiceData {
   customers: Customer[];
@@ -66,7 +66,7 @@ export interface DraftAction {
 export type Target =
   | { kind: "existing"; id: ID; name: string; by: string }
   | { kind: "new"; name: string }
-  | { kind: "ambiguous"; ref: string; candidates: Choice[] }
+  | { kind: "ambiguous"; ref: string; candidates: Choice[]; alike?: boolean }
   | { kind: "none" };
 
 export interface Facts {
@@ -101,6 +101,41 @@ export interface Draft {
   unknown: boolean;
   /** 引導式建檔逐題確認過的欄位（優先於自由口述推導出的值） */
   intake?: { name?: string; profile: Record<string, unknown> };
+  /** 使用者已確認過的客戶（targetKey）。語音說出的客戶姓名都要先確認，才能儲存 */
+  nameOk?: string;
+  /** 使用者說「不是這位」的客戶，不再用「目前頁面／上一句」自動帶回 */
+  rejected?: ID;
+}
+
+/** 用來比對「確認的是不是同一個對象」 */
+export function targetKey(t: Target): string {
+  return t.kind === "existing" ? `ex:${t.id}` : t.kind === "new" ? `new:${t.name}` : "";
+}
+/** 不是從說出的姓名找到的（目前頁面、上一句、使用者自己點選），不必再問 */
+const NO_CHECK_BY = new Set(["目前頁面的客戶", "上一句提到的客戶", "你的選擇"]);
+function checkNeeded(d: Draft, target: Target, hasActions: boolean): boolean {
+  if (!hasActions || d.intake) return false;
+  if (target.kind === "new") return d.nameOk !== targetKey(target);
+  if (target.kind === "existing" && !NO_CHECK_BY.has(target.by)) return d.nameOk !== targetKey(target);
+  return false;
+}
+/** 這份草稿是否還在等使用者確認客戶姓名（同音字容易聽錯，確認前不能儲存） */
+export function nameCheckNeeded(d: Draft): boolean {
+  return checkNeeded(d, d.target, d.actions.length > 0);
+}
+/** 使用者確認「是這位」／「姓名正確」 */
+export function confirmTarget(draft: Draft, data: VoiceData, ctx: Ctx = {}): Draft {
+  return rebuild({ ...draft, nameOk: targetKey(draft.target) }, data, ctx);
+}
+/** 使用者說「不是這位」：清掉對象，請他再說一次 */
+export function rejectTarget(draft: Draft, data: VoiceData, ctx: Ctx = {}): Draft {
+  return rebuild({ ...draft, target: { kind: "none" }, nameOk: undefined, rejected: draft.target.kind === "existing" ? draft.target.id : draft.rejected }, data, ctx);
+}
+/** 新客戶的姓名改字（點選同音字、輸入或說「是陳不是程」） */
+export function renameNewTarget(draft: Draft, name: string, data: VoiceData, ctx: Ctx = {}): Draft {
+  const n = name.trim();
+  if (!n || draft.target.kind !== "new") return draft;
+  return rebuild({ ...draft, target: { kind: "new", name: n } }, data, ctx);
 }
 
 export interface Ctx {
@@ -131,7 +166,10 @@ export function addUtterance(draft: Draft, raw: string, data: VoiceData, ctx: Ct
   if (d.target.kind === "ambiguous") {
     const cands = d.target.candidates.map((c) => data.customers.find((x) => x.id === c.id)).filter(Boolean) as Customer[];
     const pick = pickCandidate(p.text, cands);
-    if (pick) d.target = { kind: "existing", id: pick.id, name: pick.name, by: "你的選擇" };
+    if (pick) {
+      d.target = { kind: "existing", id: pick.id, name: pick.name, by: "你的選擇" };
+      d.nameOk = `ex:${pick.id}`;
+    }
   }
   if (d.target.kind === "none" || (d.target.kind === "existing" && p.newCustomerName)) {
     d.target = resolveTarget(p, data, ctx, d);
@@ -149,11 +187,12 @@ function resolveTarget(p: ParseResult, data: VoiceData, ctx: Ctx, d: Draft): Tar
     }
     if (ctx.forceCreate) return { kind: "none" };
   }
-  const r = resolveCustomer(p.text, p.names, data.customers, { currentId: ctx.currentCustomerId, lastId: ctx.lastCustomerId, tags: data.tags });
+  const skip = d.rejected;
+  const r = resolveCustomer(p.text, p.names, data.customers, { currentId: ctx.currentCustomerId === skip ? undefined : ctx.currentCustomerId, lastId: ctx.lastCustomerId === skip ? undefined : ctx.lastCustomerId, tags: data.tags });
   if (r.status === "found") return { kind: "existing", id: r.customer.id, name: r.customer.name, by: r.by };
   if (r.status === "ambiguous") {
     const tm = new Map(data.tags.map((t) => [t.id, t]));
-    return { kind: "ambiguous", ref: r.ref, candidates: r.candidates.map((c) => ({ id: c.id, label: candidateLabel(c, tm) })) };
+    return { kind: "ambiguous", ref: r.ref, alike: r.alike, candidates: r.candidates.map((c) => ({ id: c.id, label: candidateLabel(c, tm) })) };
   }
   void d;
   return { kind: "none" };
@@ -163,7 +202,7 @@ function resolveTarget(p: ParseResult, data: VoiceData, ctx: Ctx, d: Draft): Tar
 export function chooseTarget(draft: Draft, id: ID, data: VoiceData, ctx: Ctx = {}): Draft {
   const c = data.customers.find((x) => x.id === id);
   if (!c) return draft;
-  return rebuild({ ...draft, target: { kind: "existing", id, name: c.name, by: "你的選擇" } }, data, ctx);
+  return rebuild({ ...draft, target: { kind: "existing", id, name: c.name, by: "你的選擇" }, nameOk: `ex:${id}` }, data, ctx);
 }
 
 /** 引導式建檔：寫入逐題確認過的姓名與欄位，並重新推導草稿 */
@@ -533,8 +572,24 @@ function rebuild(d: Draft, data: VoiceData, ctx: Ctx): Draft {
         title: `新增待辦：${title}`,
         lines: [`期限：${when}`, `客戶：${custName}`],
         warnings: [...(w?.warnings ?? []), ...(unscheduled && w?.kind === "window" ? ["只有大概期間，不會自動指定日期"] : [])],
-        data: { title, customerId: custId, dueDate, windowStart, unscheduled, kind: s.taskKind ?? "follow", category: "自訂待辦", repeatMonthlyDay: w?.monthlyDay ?? null },
+        data: { title, customerId: custId, dueDate, ...(w?.kind === "exact" && w.date && w.time ? { dueTime: w.time } : {}), windowStart, unscheduled, kind: s.taskKind ?? "follow", category: "自訂待辦", repeatMonthlyDay: w?.monthlyDay ?? null },
       });
+      // 有明確日期＋時間的待辦：提供「同時排進行程」（預設勾選，可取消）
+      if (w?.kind === "exact" && w.date && w.time && !w.monthlyDay) {
+        const dup = actions.some((a) => a.type === "createAppointment" && (a.data as { date?: string; time?: string }).date === w.date && (a.data as { time?: string }).time === w.time);
+        if (!dup) {
+          const overlap = data.appointments.filter((a) => !a.deletedAt && !a.cancelled && a.date === w.date && a.time && Math.abs(toMin(a.time) - toMin(w.time!)) < 60);
+          actions.push({
+            key: `${key}:appt`,
+            type: "createAppointment",
+            enabled: true,
+            title: `同時排進行程：${title}`,
+            lines: [`時間：${w.label}（預設 60 分鐘）`, `客戶：${custName}`],
+            warnings: overlap.map((a) => `和「${a.title}」${a.time} 時間重疊`),
+            data: { title, customerId: custId, date: w.date, time: w.time, timeTbd: false },
+          });
+        }
+      }
     }
   }
 
@@ -642,8 +697,19 @@ function rebuild(d: Draft, data: VoiceData, ctx: Ctx): Draft {
 
   // ---- 需要問的問題 ----
   let question: string | undefined;
-  if (needsCustomer && target.kind === "ambiguous") question = `請問是${target.candidates.map((c) => c.label).join("，還是")}？`;
-  else if (needsCustomer && target.kind === "none" && actions.length) question = "請問是哪一位客戶？";
+  if (needsCustomer && target.kind === "ambiguous") {
+    question = target.alike
+      ? `名單裡沒有「${target.ref}」，你是不是說${target.candidates.map((c) => `「${c.label}」`).join("，還是")}？同音字容易聽錯，請點選或說出正確的人。`
+      : `請問是${target.candidates.map((c) => c.label).join("，還是")}？`;
+  } else if (needsCustomer && target.kind === "none" && actions.length) question = d.rejected ? "好，請說正確的客戶全名。" : "請問是哪一位客戶？";
+  else if (checkNeeded(d, target, actions.length > 0)) {
+    if (target.kind === "existing") {
+      const hint = cust ? customerHint(cust) : "";
+      question = `要處理的客戶是「${target.name}」${hint ? `（${hint}）` : ""}嗎？同音字容易聽錯，請說「對」或點「是這位」。`;
+    } else if (target.kind === "new") {
+      question = `新客戶的姓名是「${target.name}」嗎？同音字容易聽錯，請說「對」，或說「是陳不是程」「耳東陳」修正。`;
+    }
+  }
   const unknown = !actions.length && !d.answer && f.intents.length === 0;
   if (unknown) question = "我還聽不太懂，可以換個方式說嗎？例如「今天跟王先生見面，聊退休規劃」。";
   void ctx;

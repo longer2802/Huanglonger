@@ -1,5 +1,5 @@
 // 各種新增／編輯對話框（聯繫紀錄、銷售機會、服務案件、預約、人脈、轉介、待辦）
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AlertTriangle, Paperclip, X } from "lucide-react";
 import { CustomerSelect, Field, Modal, errToast, numOrNull, toast } from "../components/ui";
 import { ATTACH_TYPES, MAX_FILE_BYTES, audit, putFile } from "../lib/db";
@@ -48,6 +48,7 @@ function localNow() {
 
 function useBase() {
   return useLive(async () => ({
+    appointments: await list("appointments"),
     customers: await list("customers"),
     products: await list("products"),
     opps: await list("salesOpportunities"),
@@ -69,6 +70,25 @@ function Foot({ onClose, busy, label = "儲存" }: { onClose: () => void; busy: 
   );
 }
 
+/** 和既有行程（未取消）相差不到 60 分鐘的，提醒時間重疊 */
+export function overlapping(appts: Appointment[], date: string, time: string, skipId?: ID) {
+  if (!date || !time) return [];
+  const m = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  return appts.filter((a) => !a.deletedAt && !a.cancelled && a.id !== skipId && a.date === date && a.time && Math.abs(m(a.time) - m(time)) < 60);
+}
+
+/** 新增服務或待辦時，有日期也有時間 → 存檔後跳出這個視窗，確認後直接排進行程 */
+export interface ScheduleOffer {
+  title: string;
+  customerId?: ID | "";
+  date: string;
+  time: string;
+  intro: string;
+}
+
+/** 存檔成功但不要關閉（接著顯示「排進行程」視窗） */
+const SKIP_CLOSE = Symbol("skip-close");
+
 function useSubmit(fn: () => Promise<void>, onClose: () => void) {
   const [busy, setBusy] = useState(false);
   const run = async (e: React.FormEvent) => {
@@ -78,6 +98,7 @@ function useSubmit(fn: () => Promise<void>, onClose: () => void) {
       await fn();
       onClose();
     } catch (err) {
+      if (err === SKIP_CLOSE) return;
       errToast(err);
     } finally {
       setBusy(false);
@@ -394,12 +415,26 @@ export function ServiceCaseDialog({ customerId, existing, onClose, onSaved }: { 
   const [f, setF] = useState<CaseInput>(
     existing ?? { customerId: customerId ?? "", title: "", stage: 1, priority: "P3", status: "待處理", openedAt: today(), dueDate: "", gifts: [], attachmentIds: [] },
   );
+  const [offer, setOffer] = useState<ScheduleOffer | null>(null);
+  const savedId = useRef<ID>("");
   const { busy, run } = useSubmit(async () => {
     const s = await saveServiceCase(f);
     toast(existing ? "已儲存" : `已建立服務案件 ${s.code}`);
+    savedId.current = s.id;
+    const changedTime = !existing || existing.dueDate !== s.dueDate || (existing.dueTime ?? "") !== (s.dueTime ?? "");
+    if (s.dueDate && s.dueTime && changedTime) {
+      const name = base?.customers.find((c) => c.id === s.customerId)?.name;
+      setOffer({ title: `服務：${s.title}${name ? `（${name}）` : ""}`, customerId: s.customerId, date: s.dueDate, time: s.dueTime, intro: `服務案件 ${s.code} 已儲存。有日期和時間，要直接排進行程嗎？` });
+      throw SKIP_CLOSE;
+    }
     onSaved?.(s.id);
   }, onClose);
+  const doneOffer = () => {
+    onSaved?.(savedId.current);
+    onClose();
+  };
   if (!base) return null;
+  if (offer) return <AppointmentDialog offer={offer} onClose={doneOffer} />;
   const set = <K extends keyof CaseInput>(k: K, v: CaseInput[K]) => setF({ ...f, [k]: v });
   return (
     <Modal title={existing ? "編輯服務案件" : "新增服務案件"} onClose={onClose} footer={<Foot onClose={onClose} busy={busy} />}>
@@ -458,8 +493,11 @@ export function ServiceCaseDialog({ customerId, existing, onClose, onSaved }: { 
           <Field label="建立日期">
             <input type="date" value={f.openedAt} onChange={(e) => set("openedAt", e.target.value)} />
           </Field>
-          <Field label="預計完成日">
+          <Field label="預計處理日期">
             <input type="date" value={f.dueDate ?? ""} onChange={(e) => set("dueDate", e.target.value)} />
+          </Field>
+          <Field label="時間（選填，有填會問要不要排進行程）">
+            <input type="time" value={f.dueTime ?? ""} onChange={(e) => set("dueTime", e.target.value)} />
           </Field>
           <Field label="後續追蹤日">
             <input type="date" value={f.followUpDate ?? ""} onChange={(e) => set("followUpDate", e.target.value)} />
@@ -475,18 +513,43 @@ export function ServiceCaseDialog({ customerId, existing, onClose, onSaved }: { 
 
 // ---------------- 預約 ----------------
 
-export function AppointmentDialog({ customerId, date, existing, onClose }: { customerId?: ID; date?: string; existing?: Appointment; onClose: () => void }) {
+export function AppointmentDialog({ customerId, date, existing, offer, onClose }: { customerId?: ID; date?: string; existing?: Appointment; offer?: ScheduleOffer; onClose: () => void }) {
   const base = useBase();
-  const [f, setF] = useState(existing ?? { title: "", customerId: customerId ?? "", date: date ?? today(), time: "", durationMin: 60, location: "", note: "" });
+  const [f, setF] = useState(
+    existing ??
+      (offer
+        ? { title: offer.title, customerId: offer.customerId ?? "", date: offer.date, time: offer.time, durationMin: 60, location: "", note: "" }
+        : { title: "", customerId: customerId ?? "", date: date ?? today(), time: "", durationMin: 60, location: "", note: "" }),
+  );
   const { busy, run } = useSubmit(async () => {
     await saveAppointment(f);
-    toast("已儲存預約");
+    toast(offer ? `已排進行程：${f.date} ${f.time}` : "已儲存預約");
   }, onClose);
   if (!base) return null;
   const set = (k: string, v: unknown) => setF({ ...f, [k]: v });
+  const clash = overlapping(base.appointments, f.date, f.time ?? "", existing?.id);
   return (
-    <Modal title={existing ? "編輯預約" : "新增預約"} onClose={onClose} footer={<Foot onClose={onClose} busy={busy} />}>
+    <Modal
+      title={offer ? "要排進行程嗎？" : existing ? "編輯預約" : "新增預約"}
+      onClose={onClose}
+      footer={offer ? (
+        <>
+          <button className="btn" type="button" onClick={onClose}>
+            先不用
+          </button>
+          <button className="btn btn-primary" type="submit" form="dlg-form" disabled={busy}>
+            {busy ? "儲存中…" : "排進行程"}
+          </button>
+        </>
+      ) : <Foot onClose={onClose} busy={busy} />}
+    >
       <form id="dlg-form" className="form" onSubmit={run}>
+        {offer && <p className="small schedule-offer">{offer.intro}</p>}
+        {clash.length > 0 && (
+          <div className="small voice-warn" role="alert">
+            <AlertTriangle size={14} /> 和既有行程時間重疊：{clash.map((a) => `${a.time} ${a.title}`).join("、")}
+          </div>
+        )}
         <Field label="主題" required>
           <input value={f.title} onChange={(e) => set("title", e.target.value)} />
         </Field>
@@ -517,12 +580,20 @@ export function AppointmentDialog({ customerId, date, existing, onClose }: { cus
 
 export function TaskDialog({ customerId, existing, onClose }: { customerId?: ID; existing?: CustomTask; onClose: () => void }) {
   const base = useBase();
-  const [f, setF] = useState(existing ?? { title: "", customerId: customerId ?? "", category: "自訂待辦" as CustomTask["category"], dueDate: today(), note: "", done: false });
+  const [f, setF] = useState(existing ?? { title: "", customerId: customerId ?? "", category: "自訂待辦" as CustomTask["category"], dueDate: today(), dueTime: "", note: "", done: false });
+  const [offer, setOffer] = useState<ScheduleOffer | null>(null);
   const { busy, run } = useSubmit(async () => {
     await saveCustomTask(f);
     toast("已儲存待辦");
+    const changedTime = !existing || existing.dueDate !== f.dueDate || (existing.dueTime ?? "") !== (f.dueTime ?? "");
+    if (f.dueDate && f.dueTime && changedTime) {
+      const name = base?.customers.find((c) => c.id === f.customerId)?.name;
+      setOffer({ title: `${f.title}${name && !f.title.includes(name) ? `（${name}）` : ""}`, customerId: f.customerId, date: f.dueDate, time: f.dueTime, intro: "待辦已儲存。有日期和時間，要直接排進行程嗎？" });
+      throw SKIP_CLOSE;
+    }
   }, onClose);
   if (!base) return null;
+  if (offer) return <AppointmentDialog offer={offer} onClose={onClose} />;
   const set = (k: string, v: unknown) => setF({ ...f, [k]: v });
   return (
     <Modal title={existing ? "編輯待辦" : "新增待辦"} onClose={onClose} footer={<Foot onClose={onClose} busy={busy} />}>
@@ -540,6 +611,9 @@ export function TaskDialog({ customerId, existing, onClose }: { customerId?: ID;
           </Field>
           <Field label="日期" required>
             <input type="date" value={f.dueDate} onChange={(e) => set("dueDate", e.target.value)} />
+          </Field>
+          <Field label="時間（選填，有填會問要不要排進行程）">
+            <input type="time" value={f.dueTime ?? ""} onChange={(e) => set("dueTime", e.target.value)} />
           </Field>
         </div>
         <CustomerSelect customers={base.customers} value={f.customerId ?? ""} onChange={(v) => set("customerId", v)} label="客戶（選填）" />

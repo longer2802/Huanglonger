@@ -85,7 +85,7 @@ const fakeSpeech = (mode) => {
   await sheet().getByRole("button", { name: "停止聆聽" }).click();
   ok(await seen(sheet().getByText("年齡：45")), "案例1：整理出年齡 45");
   ok(await seen(sheet().getByText("需求：退休規劃")), "案例1：整理出需求 退休規劃");
-  ok(await seen(sheet().getByText(/等待確認/)), "狀態：等待確認（尚未寫入）");
+  ok(await seen(sheet().getByText(/等待補充|等待確認/)), "狀態：等待確認姓名（尚未寫入）");
   await speakText("他每個月預算兩萬元，下週三要見面。");
   ok(await seen(sheet().getByText(/每月 20,000 元/)), "案例2：延續上下文，預算每月 20,000");
   ok(await seen(sheet().getByText(/時間待確認/)), "案例2：下週三沒有時間 → 時間待確認");
@@ -95,6 +95,10 @@ const fakeSpeech = (mode) => {
   ok(await noHScroll(p), "語音面板無水平捲動");
   await p.screenshot({ path: `${SHOTS}/voice-confirm.png` });
   const btn = sheet().getByRole("button", { name: /確認儲存/ });
+  ok(await seen(sheet().getByText("請確認姓名用字")), "新客戶：先顯示姓名用字確認（同音字）");
+  ok(await btn.isDisabled(), "姓名確認前不能按確認儲存");
+  await sheet().getByRole("button", { name: "姓名正確：王志明" }).click();
+  ok(await seen(sheet().getByText(/好，客戶是「王志明」/)), "確認姓名後才進入下一步");
   await Promise.all([btn.click({ timeout: 3000 }).catch(() => {}), btn.click({ force: true, timeout: 3000 }).catch(() => {})]);
   ok(await seen(sheet().getByText("已儲存", { exact: true })), "確認後儲存成功");
   await p.screenshot({ path: `${SHOTS}/voice-done.png` });
@@ -238,6 +242,7 @@ const fakeSpeech = (mode) => {
   await q.getByRole("dialog").getByRole("textbox", { name: "文字輸入" }).fill("新增林小華，朋友介紹，想存教育基金");
   await q.getByRole("dialog").getByRole("button", { name: "送出文字" }).click();
   ok(await seen(q.getByRole("dialog").getByText("需求：教育基金")), "案例11：改用文字輸入仍可整理");
+  await q.getByRole("dialog").getByRole("button", { name: "姓名正確：林小華" }).click();
   await q.getByRole("dialog").getByRole("button", { name: /確認儲存/ }).click();
   ok(await seen(q.getByRole("dialog").getByText("已儲存", { exact: true })), "案例11：文字輸入可儲存");
 
