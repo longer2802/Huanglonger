@@ -1,24 +1,21 @@
 import { useMemo, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, Upload, Copy, Trash2, GitCompare, History, Plus, Printer, Image, Link2, Download, Moon, Sun } from "lucide-react";
 import { analyze, compareRows, demoProperty, healthScore, CALC_VERSION } from "./finance.js";
-import { COUNTIES, TYPES, SOURCES, importMoiCSV, MIN_SAMPLES, fetchLatestCounty, seasonLabel, COUNTY_CODE } from "./market.js";
+import { COUNTIES, SOURCES, MIN_SAMPLES, fetchLatestCounty, seasonLabel, COUNTY_CODE, parseMoiRecords, statsFromRecords } from "./market.js";
 import { SNAPSHOT, SNAPSHOT_PERIOD } from "./marketData.js";
 import { MarketMap, MapLegend } from "./map.jsx";
-import { useStore, createProperty, updateProperty, deleteProperty, duplicateProperty, toggleCompare, saveVersion, restoreVersion, saveMarket, deleteMarket, setSettings, exportBackup, importBackup, wipeAll, setCurrent, STATUSES } from "./store.js";
-import { Card, Metric, Note, Seg, Select, NumField, TextField, Table, Chart, download, toCSV } from "./ui.jsx";
+import { useStore, createProperty, updateProperty, deleteProperty, duplicateProperty, toggleCompare, saveVersion, restoreVersion, setSettings, exportBackup, importBackup, wipeAll, setCurrent, STATUSES } from "./store.js";
+import { Card, Metric, Note, Select, NumField, Table, Chart, download, toCSV } from "./ui.jsx";
 import { money, pct, wan, signClass, num0 } from "./fmt.js";
 import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView } from "./results.jsx";
-
-function rentNote(m) {
-  if (!m) return null;
-  if (m.samples > 0 && m.samples < MIN_SAMPLES) return <b className="warn">資料不足，僅供參考</b>;
-  return null;
-}
 
 const LIVE_KEY = "hr-live-moi";
 const readLive = () => { try { return JSON.parse(localStorage.getItem(LIVE_KEY) || "{}"); } catch { return {}; } };
 
+const slim = (stats) => stats.filter((x) => x.type === "住宅" || x.type === "全部").map(({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd }) => ({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd }));
+
 function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
+  const fileRef = useRef(null);
   const [live, setLive] = useState(readLive);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
@@ -28,16 +25,31 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
     : SNAPSHOT.filter((x) => x.county === county)
   ).slice().sort((a, b) => b.unitP50 - a.unitP50), [L, county]);
   const sel = rows.find((r) => r.district === district) || (rows.length === 1 && rows[0].district === county ? rows[0] : null);
-  const srcText = L ? `內政部實價登錄 ${seasonLabel(L.season)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上更新，交易日期近 12 個月）` : `內建快照：內政部實價登錄 ${SNAPSHOT_PERIOD}`;
+  const srcText = L?.file ? `匯入檔案 ${L.file}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")}，交易日期近 12 個月）` : L ? `內政部實價登錄 ${seasonLabel(L.season)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上更新，交易日期近 12 個月）` : `內建快照：內政部實價登錄 ${SNAPSHOT_PERIOD}`;
   const refresh = async () => {
     setBusy(true); setMsg(null);
     const r = await fetchLatestCounty(county);
     setBusy(false);
     if (!r.ok) { setMsg({ kind: "warn", t: r.reason + "。目前仍顯示內建快照。" }); return; }
-    const next = { ...readLive(), [county]: { season: r.season, fetchedAt: r.fetchedAt, stats: r.stats.filter((x) => x.type === "住宅" || x.type === "全部").map(({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd }) => ({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd })) } };
+    save({ season: r.season, fetchedAt: r.fetchedAt, stats: slim(r.stats) });
+    setMsg({ kind: "good", t: `已取得 ${county} ${seasonLabel(r.season)} 官方資料：讀取 ${r.log.total} 筆，保留 ${r.log.kept} 筆（排除特殊交易 ${r.log.special}、純土地 ${r.log.landOnly}）。` });
+  };
+  const save = (entry) => {
+    const next = { ...readLive(), [county]: entry };
     try { localStorage.setItem(LIVE_KEY, JSON.stringify(next)); } catch { /* 無痕模式 */ }
     setLive(next);
-    setMsg({ kind: "good", t: `已取得 ${county} ${seasonLabel(r.season)} 官方資料：讀取 ${r.log.total} 筆，保留 ${r.log.kept} 筆（排除特殊交易 ${r.log.special}、純土地 ${r.log.landOnly}）。` });
+  };
+  const onFile = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    const r = parseMoiRecords(await f.text());
+    if (!r.ok) { setMsg({ kind: "warn", t: r.reason }); return; }
+    if (r.isRent) { setMsg({ kind: "warn", t: "這是租賃資料；房價地圖需要買賣資料（檔名 _a 結尾）。" }); return; }
+    const stats = slim(statsFromRecords(r.recs, { county, recentMonths: 12 }));
+    if (!stats.some((x) => x.type === "住宅")) { setMsg({ kind: "warn", t: "檔案中沒有住宅成交資料。" }); return; }
+    save({ file: f.name, fetchedAt: new Date().toISOString(), stats });
+    setMsg({ kind: "good", t: `匯入完成（${county}）：讀取 ${r.log.total} 筆，保留 ${r.log.kept} 筆（重複 ${r.log.dup}、特殊交易 ${r.log.special}、純土地 ${r.log.landOnly}、無效 ${r.log.invalid}）。` });
   };
   const apply = (m) => {
     if (!cur) { alert("請先在首頁建立或選擇一個物件"); return; }
@@ -56,8 +68,10 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
         <p className="hr-small">資料：{srcText}。住宅＝電梯大樓、華廈、公寓、透天厝、套房；已扣除車位價格與面積，並排除特殊交易與純土地交易。樣本少於 {MIN_SAMPLES} 筆的區以斜體標示，僅供參考。點地圖上的區可查看細節。</p>
         <div className="hr-row wrap">
           <button className="hr-btn" disabled={busy} onClick={refresh}><RefreshCw size={16} className={busy ? "spin" : ""} />{busy ? "下載官方資料中…" : `更新 ${county} 最新官方資料`}</button>
+          <button className="hr-btn ghost sm" onClick={() => fileRef.current?.click()}><Upload size={15} />匯入 CSV</button>
           {L && <button className="hr-btn ghost sm" onClick={() => { const n = { ...readLive() }; delete n[county]; try { localStorage.setItem(LIVE_KEY, JSON.stringify(n)); } catch { /* 無痕模式 */ } setLive(n); setMsg(null); }}>改回內建快照</button>}
         </div>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
         {msg && <Note kind={msg.kind}>{msg.t}</Note>}
       </Card>
       {sel && (
@@ -92,107 +106,10 @@ export function Market({ nav }) {
   const cur = s.properties.find((p) => p.id === s.currentId);
   const [county, setCounty] = useState(cur?.county || "臺北市");
   const [district, setDistrict] = useState(cur?.district || "");
-  const [type, setType] = useState("全部");
-  const [imp, setImp] = useState(null);
-  const [form, setForm] = useState({ kind: "sales", sourceType: "user", priceType: "median" });
-  const fileRef = useRef(null);
-  const list = s.markets.filter((m) => (!county || m.county === county || !m.county) && (!district || m.district === district) && (type === "全部" || m.type === type || m.type === "全部"));
-  const apply = (m) => {
-    if (!cur) { alert("請先建立或選擇一個物件"); return; }
-    if (m.kind === "rent") {
-      const base = m.rentP50 || m.totalP50;
-      updateProperty(cur.id, { rent: Math.round(base || cur.rent), rentLow: Math.round(m.rentP25 || cur.rentLow || 0), rentHigh: Math.round(m.rentP75 || cur.rentHigh || 0) });
-    } else updateProperty(cur.id, { market: { unitP25: m.unitP25 || null, unitP50: m.unitP50, unitP75: m.unitP75 || null, samples: m.samples, sourceType: m.sourceType, period: `${m.periodStart || ""}～${m.periodEnd || ""} ${m.source || ""}` } });
-    alert("已套用到「" + (cur.name || "目前物件") + "」，可在試算中再手動修改。");
-  };
-  const onFile = async (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = "";
-    if (!f) return;
-    const r = importMoiCSV(await f.text(), county);
-    setImp(r);
-    if (r.ok) for (const st of r.stats) saveMarket({ ...st, id: `${st.kind}|${st.county}|${st.district}|${st.type}|${st.periodStart}|${st.periodEnd}`, file: f.name });
-  };
-  const saveManual = () => {
-    const f = form;
-    if (!district) { alert("請先選擇行政區"); return; }
-    const n = (v) => (v === undefined || v === "" ? null : +v);
-    const rec = f.kind === "sales"
-      ? { kind: "sales", unitP25: f.priceType === "quartile" ? n(f.a) : null, unitP50: n(f.b), unitP75: f.priceType === "quartile" ? n(f.c) : null }
-      : { kind: "rent", rentP25: f.priceType === "quartile" ? n(f.a) : null, rentP50: n(f.b), rentP75: f.priceType === "quartile" ? n(f.c) : null, rentMin: f.priceType === "minmax" ? n(f.a) : null, rentMax: f.priceType === "minmax" ? n(f.c) : null };
-    if (!(rec.unitP50 > 0 || rec.rentP50 > 0)) { alert("請輸入中位數"); return; }
-    saveMarket({ ...rec, county, district, type, samples: n(f.samples) || 0, periodStart: f.period || "", periodEnd: "", source: f.source || "使用者輸入", sourceType: f.sourceType, priceType: f.priceType, insufficient: !(n(f.samples) >= MIN_SAMPLES) });
-    setForm({ ...form, a: "", b: "", c: "" });
-  };
-  const ff = (k) => (v) => setForm({ ...form, [k]: v });
   return (
     <div>
       <DistrictMap county={county} setCounty={(v) => { setCounty(v); setDistrict(""); }} district={district} setDistrict={setDistrict} cur={cur} />
-      <Card title="我的行情紀錄（匯入／手動）">
-        <div className="hr-grid">
-          <Select label="房屋類型" value={type} onChange={setType} options={["全部", ...TYPES]} />
-        </div>
-        <p className="hr-small">以下篩選 {county}{district || "全部行政區"} 的紀錄。不使用虛構資料；每筆皆標示來源、期間與樣本數。</p>
-      </Card>
-      <Card title={`行情紀錄（${list.length}）`}>
-        {list.length === 0 && <p className="hr-small">尚無自行匯入的紀錄。上方地圖已內建官方統計；也可匯入 CSV 或手動登錄合法取得的參考數字。</p>}
-        {list.map((m) => (
-          <div key={m.id} className="hr-mkt">
-            <div className="hr-mkt-h"><b>{m.kind === "rent" ? "租金" : "買賣"}｜{m.county}{m.district}｜{m.type}</b><span className={"hr-tag " + m.sourceType}>{{ official: "官方統計", licensed: "授權平台", user: "使用者輸入" }[m.sourceType] || m.sourceType}</span></div>
-            {m.kind === "sales" ? (
-              <div className="hr-mkt-v">
-                {m.totalP50 ? <span>總價中位數 <b>{wan(m.totalP50)}</b></span> : null}
-                <span>每坪中位數 <b>{wan(m.unitP50)}</b></span>
-                {m.unitP25 ? <span>P25 {wan(m.unitP25)}</span> : null}
-                {m.unitP75 ? <span>P75 {wan(m.unitP75)}</span> : null}
-              </div>
-            ) : (
-              <div className="hr-mkt-v">
-                <span>月租中位數 <b>{money(m.rentP50 || m.totalP50)}</b></span>
-                {(m.rentP25 || m.totalP25) ? <span>P25 {money(m.rentP25 || m.totalP25)}</span> : null}
-                {(m.rentP75 || m.totalP75) ? <span>P75 {money(m.rentP75 || m.totalP75)}</span> : null}
-                {m.rentMin ? <span>最低 {money(m.rentMin)}（非四分位數）</span> : null}
-                {m.rentMax ? <span>最高 {money(m.rentMax)}（非四分位數）</span> : null}
-              </div>
-            )}
-            <div className="hr-small">樣本 {num0(m.samples)} 筆｜期間 {m.periodStart || "未填"}{m.periodEnd ? "～" + m.periodEnd : ""}｜來源 {m.source}{m.file ? `（${m.file}）` : ""} {rentNote(m)}</div>
-            <div className="hr-row">
-              <button className="hr-btn ghost sm" onClick={() => apply(m)}>套用到目前物件</button>
-              <button className="hr-icon danger" aria-label="刪除行情" onClick={() => deleteMarket(m.id)}><Trash2 size={16} /></button>
-            </div>
-          </div>
-        ))}
-      </Card>
-      <Card title="匯入官方實價登錄 CSV">
-        <p className="hr-small">到內政部「不動產成交案件實際資訊資料供應系統」下載 CSV（買賣檔名如 a_lvr_land_a.csv，租賃為 _c），選擇對應縣市後匯入。系統會在瀏覽器內：轉換民國年、統一坪數（平方公尺 ÷ 3.305785）、扣除車位價格與面積、排除重複與特殊交易、排除純土地交易，再依行政區與房型統計 P25／中位數／P75。</p>
-        <button className="hr-btn" onClick={() => fileRef.current?.click()}><Upload size={16} />選擇 CSV 檔（{county}）</button>
-        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
-        {imp && (imp.ok ? <Note kind="good">匯入完成：讀取 {imp.log.total} 筆，保留 {imp.log.kept} 筆（重複 {imp.log.dup}、特殊交易 {imp.log.special}、純土地 {imp.log.landOnly}、無效 {imp.log.invalid}），產生 {imp.stats.length} 組統計。</Note> : <Note kind="warn">{imp.reason}</Note>)}
-      </Card>
-      <Card title="手動登錄行情（合法取得的參考數字）">
-        <Seg small options={[{ value: "sales", label: "買賣單價" }, { value: "rent", label: "月租金" }]} value={form.kind} onChange={ff("kind")} />
-        <Seg small options={[{ value: "median", label: "只有中位數" }, { value: "quartile", label: "有 P25/P75" }, ...(form.kind === "rent" ? [{ value: "minmax", label: "最低/最高" }] : [])]} value={form.priceType} onChange={ff("priceType")} />
-        <div className="hr-grid">
-          {form.priceType !== "median" && <NumField label={form.priceType === "quartile" ? "P25" : "最低"} unit={form.kind === "sales" ? "元/坪" : "元/月"} value={form.a} onChange={ff("a")} />}
-          <NumField label="中位數" unit={form.kind === "sales" ? "元/坪" : "元/月"} value={form.b} onChange={ff("b")} />
-          {form.priceType !== "median" && <NumField label={form.priceType === "quartile" ? "P75" : "最高"} unit={form.kind === "sales" ? "元/坪" : "元/月"} value={form.c} onChange={ff("c")} />}
-          <NumField label="樣本數" unit="筆" value={form.samples} onChange={ff("samples")} />
-          <TextField label="資料期間" value={form.period} onChange={ff("period")} placeholder="例如 2024/01～2024/12" />
-          <TextField label="來源說明" value={form.source} onChange={ff("source")} placeholder="例如 內政部租金統計" />
-          <Select label="資料類型" value={form.sourceType} onChange={ff("sourceType")} options={[{ value: "user", label: "使用者輸入" }, { value: "official", label: "官方統計" }, { value: "licensed", label: "授權平台" }]} />
-        </div>
-        <button className="hr-btn" onClick={saveManual}>儲存到行情紀錄</button>
-        <p className="hr-small">若來源只提供最高、最低或中位數，請勿當成四分位數填寫。591 為刊登租金，不等於實際成交租金。</p>
-      </Card>
-      <Card title="資料來源與串接狀態">
-        {SOURCES.map((x) => (
-          <div key={x.id} className="hr-src">
-            <div><b>{x.name}</b><span className={"hr-tag " + x.status}>{{ manual: "可手動匯入", not_connected: "尚未串接", connected: "已串接" }[x.status]}</span></div>
-            <p className="hr-small">{x.note}</p>
-            <a href={x.url} target="_blank" rel="noopener noreferrer" className="hr-link">{x.url}<ExternalLink size={13} /></a>
-          </div>
-        ))}
-      </Card>
+      <p className="hr-small center">資料來源與授權說明請見「設定」。</p>
       {cur && <button className="hr-btn ghost wide" onClick={() => nav("calc/input/exit")}>回到目前物件的試算</button>}
     </div>
   );
@@ -360,6 +277,16 @@ export function Settings() {
           <button className="hr-btn ghost sm" onClick={() => setSettings({ theme: s.settings.theme === "dark" ? "light" : "dark" })}>{s.settings.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}{s.settings.theme === "dark" ? "淺色模式" : "深色模式"}</button>
           <button className="hr-btn ghost sm" onClick={() => setSettings({ pro: !s.settings.pro })}>{s.settings.pro ? "切換為初學者模式" : "切換為專業模式"}</button>
         </div>
+      </Card>
+      <Card title="資料來源與串接狀態">
+        {SOURCES.map((x) => (
+          <div key={x.id} className="hr-src">
+            <div><b>{x.name}</b><span className={"hr-tag " + x.status}>{{ manual: "可手動匯入", not_connected: "尚未串接", connected: "已串接" }[x.status]}</span></div>
+            <p className="hr-small">{x.note}</p>
+            <a href={x.url} target="_blank" rel="noopener noreferrer" className="hr-link">{x.url}<ExternalLink size={13} /></a>
+          </div>
+        ))}
+        <p className="hr-small">地圖：© OpenStreetMap 貢獻者（底圖）、Leaflet、行政區界線 taiwan-atlas（源自內政部國土測繪中心）。</p>
       </Card>
       <Card title="方案與會員">
         <p className="hr-small">第一版全部功能免費開放，尚未建立會員、付款或雲端同步。免費體驗版／投資客進階版／專業房仲版的權限架構將於後續階段加入，不會自行開通任何收費服務。</p>

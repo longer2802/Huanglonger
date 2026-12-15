@@ -104,7 +104,7 @@ export default function App() {
   else if (top === "settings" || top === "mine") body = <Settings />;
   else if (top === "report") body = cur ? <Report p={cur} weights={s.settings.weights} /> : <Calc route="calc/report" nav={nav} />;
   else body = <Dashboard nav={nav} />;
-  const title = { home: "我的投資儀表板", market: "區域行情地圖", loan: "房貸試算", calc: "物件投資評估", compare: "多物件比較", settings: "設定", mine: "設定", report: "專業投資報告", share: "唯讀報告" }[top] || (top ? null : "我的投資儀表板");
+  const title = { home: "房產資料總覽", market: "區域行情地圖", loan: "房貸試算", calc: "物件投資評估", compare: "多物件比較", settings: "設定", mine: "設定", report: "專業投資報告", share: "唯讀報告" }[top] || (top ? null : "房產資料總覽");
   return (
     <div className="hr-app">
       <header className="hr-top">

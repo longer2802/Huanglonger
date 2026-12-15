@@ -133,7 +133,11 @@ export function MarketMap({ county, rows, selected, onPick }) {
       },
     }).addTo(map);
     st.current.layer = layer;
-    if (feats.length) map.fitBounds(layer.getBounds(), { padding: [4, 4] });
+    // 選了行政區就自動放大到該區，否則顯示整個縣市
+    const target = [];
+    if (selected) layer.eachLayer((l) => { if (normName(l.feature.properties.TOWNNAME) === selected) target.push(l); });
+    if (target.length) map.fitBounds(L.featureGroup(target).getBounds(), { padding: [16, 16], maxZoom: 14 });
+    else if (feats.length) map.fitBounds(layer.getBounds(), { padding: [4, 4] });
   }, [ready, county, rows, selected]);
 
   return (
