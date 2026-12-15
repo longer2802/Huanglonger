@@ -18,12 +18,24 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   const text = () => page.locator("body").innerText();
   const noBad = async (where) => { const t = await text(); ok(!/NaN|Infinity|undefined/.test(t), `${where}：沒有 NaN / Infinity / undefined`); };
   const noHScroll = async (where) => { const w = await page.evaluate(() => document.documentElement.scrollWidth); ok(w <= 391, `${where}：手機寬度無水平捲動 (${w})`); };
+  // 沙箱無法連到 CDN／OSM 圖磚時，以 E2E_ASSETS 目錄內的同版本檔案代答（leaflet.js、leaflet.css、towns-10t.json）
+  if (process.env.E2E_ASSETS) {
+    const A = process.env.E2E_ASSETS;
+    await ctx.route(/(cdn\.jsdelivr\.net|unpkg\.com)\/(npm\/)?(leaflet@1\.9\.4\/dist\/leaflet\.(js|css)|taiwan-atlas@2021\.9\.20\/towns-10t\.json)/, (r) => {
+      const f = r.request().url().split("/").pop();
+      r.fulfill({ status: 200, contentType: f.endsWith(".js") ? "application/javascript" : f.endsWith(".css") ? "text/css" : "application/json", headers: { "access-control-allow-origin": "*" }, body: fs.readFileSync(path.join(A, f)) });
+    });
+    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+    await ctx.route(/tile\.openstreetmap\.org/, (r) => r.fulfill({ status: 200, contentType: "image/png", body: PNG }));
+  }
   const shot = (n) => page.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: true });
 
   await page.goto(BASE + "/");
   await page.waitForSelector("text=房產投資雷達");
-  ok(await page.locator(".hr-entry").count() === 10, "首頁十大功能入口");
-  ok((await page.locator(".hr-nav button").allInnerTexts()).join("") === "首頁行情試算比較我的", "底部導覽五個入口");
+  await page.waitForSelector("text=投資組合");
+  ok(await page.locator(".hr-entry, .hr-hero").count() === 0, "首頁改為儀表板（移除入口方塊與橫幅）");
+  ok((await text()).includes("我的投資儀表板"), "首頁標題為儀表板");
+  ok((await page.locator(".hr-nav button").allInnerTexts()).join("").replace(/\s/g, "") === "首頁行情房貸試算比較設定", "底部導覽：首頁／行情／房貸試算／比較／設定");
   const icon = await page.evaluate(() => document.querySelector('link[rel~="icon"]')?.href || "");
   ok(icon.startsWith("data:image/svg+xml"), "favicon 為 House ROI Logo");
   await noHScroll("首頁");
@@ -95,7 +107,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
 
   // 新增物件流程
   await page.goto(BASE + "/#/home");
-  await page.getByRole("button", { name: "新增投資物件" }).click();
+  await page.getByRole("button", { name: "新增物件" }).click();
   await page.waitForSelector("text=物件基本資料");
   await page.getByLabel("物件名稱").fill("e2e 測試物件");
   await page.getByLabel("縣市").selectOption("新北市");
@@ -161,8 +173,8 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   await noBad("額外貸款總覽");
   await shot("04b-extra-loan");
 
-  // 我的：比較、版本
-  await page.goto(BASE + "/#/mine");
+  // 首頁儀表板：比較、版本
+  await page.goto(BASE + "/#/home");
   await page.waitForSelector("text=投資組合");
   const cmpBtns = page.getByRole("button", { name: "加入比較", exact: true });
   await cmpBtns.first().click(); await cmpBtns.first().click();
@@ -171,7 +183,30 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   ok((await text()).includes("e2e 版本"), "儲存歷史試算版本");
   await page.getByLabel("實際月租金").fill("27000");
   ok((await text()).includes("−$1,000"), "預估 vs 實際差異");
-  await noBad("我的");
+  await noBad("儀表板");
+  ok(!(await text()).includes("資料備份與隱私"), "儀表板不含設定項目");
+
+  // 房貸試算
+  await page.goto(BASE + "/#/loan");
+  await page.waitForSelector("text=試算結果");
+  const r0 = 0.022 / 12, P0 = 12000000, pay0 = Math.round(P0 * r0 / (1 - Math.pow(1 + r0, -360)));
+  ok((await text()).includes("$" + pay0.toLocaleString("en-US")), "預設 1500 萬×8 成、2.2%、30 年 → 月付 " + pay0);
+  await page.getByLabel("寬限期（只繳利息）").fill("2");
+  const lt = await text();
+  ok(lt.includes("寬限期 2 年內每月") && lt.includes("$22,000") && lt.includes("寬限期後每月"), "寬限期月付（只繳利息 22,000）");
+  await page.getByRole("tab", { name: "本金平均攤還" }).click();
+  ok((await text()).includes("月付最高"), "本金平均攤還");
+  await page.getByRole("tab", { name: "直接輸入貸款金額" }).click();
+  await page.getByLabel("貸款金額").fill("500");
+  ok((await text()).includes("$5,000,000"), "直接輸入貸款金額（萬）");
+  ok(await page.locator(".hr-table tbody tr").count() === 30, "逐年明細 30 列");
+  await noBad("房貸試算"); await noHScroll("房貸試算"); await shot("04c-loan");
+
+  // 設定
+  await page.goto(BASE + "/#/settings");
+  await page.waitForSelector("text=資料備份與隱私");
+  const stt = await text();
+  ok(stt.includes("匯出備份") && stt.includes("顯示設定") && stt.includes("方案與會員") && !stt.includes("投資組合"), "設定頁：備份、顯示、方案");
   await page.goto(BASE + "/#/compare");
   await page.waitForSelector(".hr-table.cmp");
   ok(await page.locator(".hr-table.cmp thead th").count() === 3, "比較 2 間物件");
@@ -180,7 +215,26 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
 
   // 行情
   await page.goto(BASE + "/#/market");
-  await page.getByLabel("行政區").selectOption("板橋區");
+  await page.getByLabel("縣市").selectOption("臺北市");
+  await page.waitForSelector(".hr-maplabel", { timeout: 30000 }).catch(() => {});
+  const nLab = await page.locator(".hr-maplabel").count();
+  ok(nLab === 12, "OpenStreetMap 地圖顯示臺北市 12 區中位數標籤（" + nLab + "）");
+  ok((await page.locator(".leaflet-control-attribution").innerText()).includes("OpenStreetMap"), "地圖標示 OpenStreetMap 來源");
+  ok((await page.locator(".hr-maplabel").allInnerTexts()).some((x) => x.includes("大安") && /\d+\.\d/.test(x)), "大安區顯示每坪中位數");
+  ok((await text()).includes("內建快照：內政部實價登錄"), "標示內建快照來源與期間");
+  await page.locator(".leaflet-interactive").first().click({ force: true });
+  await page.waitForSelector("text=住宅行情");
+  ok((await text()).includes("每坪單價中位數"), "點地圖行政區顯示細節");
+  await noHScroll("行情地圖"); await shot("06a-market-map");
+  if (!process.env.SKIP_MOI) {
+    await page.getByRole("button", { name: /更新 臺北市 最新官方資料/ }).click();
+    await page.waitForSelector("text=/已取得 臺北市|無法連線|找不到/", { timeout: 90000 });
+    const lv = await text();
+    ok(/已取得 臺北市 民國 \d+ 年第 \d 季 官方資料/.test(lv) && lv.includes("線上更新"), "線上下載內政部最新一季實價登錄並更新地圖");
+    await page.waitForTimeout(500); const nl2 = await page.locator(".hr-maplabel").count(); ok(nl2 === 12, "更新後地圖仍為 12 區（" + nl2 + "）");
+    await page.getByRole("button", { name: "改回內建快照" }).click();
+  }
+  await page.getByLabel("行政區").selectOption("");
   const csv = ["鄉鎮市區,交易標的,土地位置建物門牌,交易年月日,建物型態,建物移轉總面積平方公尺,總價元,單價元平方公尺,車位總價元,車位移轉總面積平方公尺,備註,編號", "The villages and towns urban district,a,b,c,d,e,f,g,h,i,j,k"];
   for (let i = 0; i < 12; i++) csv.push(`板橋區,房地(土地+建物),板橋區某路1~50號,11303${10 + i},住宅大樓(11層含以上有電梯),99.17355,${15000000 + i * 200000},,0,0,,X${i}`);
   const f = path.join(SHOTS, "test_lvr_a.csv");
@@ -220,7 +274,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   // 深色模式與重新整理保留資料
   await page.getByRole("button", { name: "切換深色模式" }).click();
   ok(await page.evaluate(() => document.documentElement.dataset.theme) === "dark", "深色模式");
-  await page.goto(BASE + "/#/mine"); await page.waitForSelector("text=投資組合");
+  await page.goto(BASE + "/#/home"); await page.waitForSelector("text=投資組合");
   await page.reload(); await page.waitForSelector("text=投資組合");
   ok((await text()).includes("e2e 測試物件"), "重新整理後資料仍保留");
   ok(await page.evaluate(() => document.documentElement.dataset.theme) === "dark", "深色模式設定保留");

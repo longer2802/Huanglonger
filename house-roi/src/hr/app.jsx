@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
-import { Home as HomeI, Radar, Calculator, Columns3, User, Moon, Sun, GraduationCap, Briefcase, Plus } from "lucide-react";
+import { LayoutDashboard, Radar, Landmark, Columns3, Settings as SettingsI, Moon, Sun, GraduationCap, Briefcase, Plus } from "lucide-react";
 import { useStore, updateProperty, createProperty, setCurrent, setSettings } from "./store.js";
 import { analyze, demoProperty } from "./finance.js";
 import { Editor, STEPS, MODES } from "./calc.jsx";
 import { SECTIONS, Overview, LoanView, MaxPriceView, BreakEvenView, SimView, StressView, HealthView } from "./results.jsx";
-import { Home, Market, Compare, Mine, Report, decodeShare } from "./pages.jsx";
+import { Dashboard, Settings, Market, Compare, Report, decodeShare } from "./pages.jsx";
+import { LoanCalc } from "./mortgage.jsx";
+import "./hr2.css";
 import { Seg, Note, Select } from "./ui.jsx";
 import { MARK } from "./icons.js";
 
 const TABS = [
-  { k: "home", t: "首頁", I: HomeI },
+  { k: "home", t: "首頁", I: LayoutDashboard },
   { k: "market", t: "行情", I: Radar },
-  { k: "calc", t: "試算", I: Calculator },
+  { k: "loan", t: "房貸試算", I: Landmark },
   { k: "compare", t: "比較", I: Columns3 },
-  { k: "mine", t: "我的", I: User },
+  { k: "settings", t: "設定", I: SettingsI },
 ];
 
 function useHash() {
@@ -98,10 +100,11 @@ export default function App() {
   } else if (top === "market") body = <Market nav={nav} />;
   else if (top === "calc") body = <Calc route={route} nav={nav} />;
   else if (top === "compare") body = <Compare nav={nav} />;
-  else if (top === "mine") body = <Mine nav={nav} />;
+  else if (top === "loan") body = <LoanCalc />;
+  else if (top === "settings" || top === "mine") body = <Settings />;
   else if (top === "report") body = cur ? <Report p={cur} weights={s.settings.weights} /> : <Calc route="calc/report" nav={nav} />;
-  else body = <Home nav={nav} />;
-  const title = { market: "區域行情雷達", calc: "投資試算", compare: "多物件比較", mine: "我的", report: "專業投資報告", share: "唯讀報告" }[top];
+  else body = <Dashboard nav={nav} />;
+  const title = { home: "我的投資儀表板", market: "區域行情地圖", loan: "房貸試算", calc: "物件投資評估", compare: "多物件比較", settings: "設定", mine: "設定", report: "專業投資報告", share: "唯讀報告" }[top] || (top ? null : "我的投資儀表板");
   return (
     <div className="hr-app">
       <header className="hr-top">
@@ -120,7 +123,7 @@ export default function App() {
       </main>
       <nav className="hr-nav">
         {TABS.map(({ k, t, I }) => (
-          <button key={k} className={top === k || (k === "calc" && top === "report") ? "on" : ""} onClick={() => nav(k === "calc" && cur ? "calc/overview" : k)}><I size={21} /><span>{t}</span></button>
+          <button key={k} className={top === k || (k === "home" && ["", "calc", "report"].includes(top)) || (k === "settings" && top === "mine") ? "on" : ""} onClick={() => nav(k)}><I size={21} /><span>{t}</span></button>
         ))}
       </nav>
     </div>

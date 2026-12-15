@@ -3,7 +3,7 @@
 ```
 瀏覽器（純前端 SPA，無伺服器端邏輯）
 ├─ 介面層  src/hr/app.jsx（hash 路由、頁首、底部導覽）
-│          calc.jsx（分步輸入）results.jsx（各分析頁）pages.jsx（首頁、行情、比較、我的、報告）
+│          calc.jsx（分步輸入）results.jsx（各分析頁）pages.jsx（儀表板、設定、行情、比較、報告）map.jsx（地圖）mortgage.jsx（房貸試算）
 │          ui.jsx（卡片、欄位、說明、SVG 圖表、表格、下載）
 ├─ 計算層  finance.js（純函式，可單元測試；CALC_VERSION 標記公式版本）
 ├─ 資料層  store.js（localStorage key "house-roi:v1"，useSyncExternalStore 訂閱）

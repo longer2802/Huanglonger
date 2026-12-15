@@ -28,7 +28,7 @@ export const normName = (s) => String(s || "").trim().replace(/台/g, "臺");
 
 // 資料來源登錄表（抽象介面）。status: connected / manual / not_connected
 export const SOURCES = [
-  { id: "moi_sales", name: "內政部不動產成交案件實際資訊（買賣）", url: "https://plvr.land.moi.gov.tw/DownloadOpenData", kind: "official", status: "manual", note: "官方以 CSV/XML/XLS 壓縮檔提供下載（非即時 REST API）。本版可匯入下載後的 CSV，於瀏覽器內統計。" },
+  { id: "moi_sales", name: "內政部不動產成交案件實際資訊（買賣）", url: "https://plvr.land.moi.gov.tw/DownloadOpenData", kind: "official", status: "connected", note: "官方沒有即時查詢 API，但每季（及每 10 日）發布開放資料檔，且允許瀏覽器直接下載。本版可一鍵抓取所選縣市最新一季的買賣資料並在瀏覽器內統計；也可匯入自行下載的 CSV。" },
   { id: "moi_rent", name: "內政部租賃實價登錄", url: "https://plvr.land.moi.gov.tw/DownloadOpenData", kind: "official", status: "manual", note: "同上下載頁之租賃資料（檔名通常以 _c 結尾），可匯入 CSV。" },
   { id: "data_gov", name: "政府資料開放平臺", url: "https://data.gov.tw/", kind: "official", status: "not_connected", note: "尚未串接；可查詢住宅及租金相關資料集。" },
   { id: "pip", name: "內政部不動產資訊平台", url: "https://pip.moi.gov.tw/", kind: "official", status: "not_connected", note: "尚未串接；提供房價、租金指數等統計。" },
@@ -55,7 +55,7 @@ export function quantile(sorted, q) {
 export function parseCSV(text) {
   const rows = [];
   let row = [], cell = "", q = false;
-  const t = text.replace(/^﻿/, "");
+  const t = text.replace(/^\uFEFF/, "");
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
     if (q) {
@@ -91,8 +91,10 @@ export function typeOf(buildType) {
   return "其他";
 }
 
-// 匯入官方實價登錄 CSV（第一列中文欄名、第二列英文欄名）。回傳統計及清洗紀錄。
-export function importMoiCSV(text, county = "") {
+export const RESIDENTIAL = ["電梯大樓", "華廈", "公寓", "透天厝", "獨立套房"];
+
+// 解析官方實價登錄 CSV（第一列中文欄名、第二列英文欄名）→ 清洗後的交易紀錄
+export function parseMoiRecords(text) {
   const rows = parseCSV(text);
   if (rows.length < 2) return { ok: false, reason: "檔案沒有資料" };
   const h = rows[0].map((x) => x.trim());
@@ -132,14 +134,29 @@ export function importMoiCSV(text, county = "") {
       if (netA > 0 && netP > 0) unitPing = netP / (netA / 3.305785);
     }
     if (unitPing === null && I.unit >= 0 && +row[I.unit] > 0) unitPing = +row[I.unit] * 3.305785;
-    recs.push({ district: normName(row[I.dist]), date, total, unitPing, type: typeOf(I.btype >= 0 ? row[I.btype] : ""), ping: area > 0 ? (area - parkA) / 3.305785 : null });
+    recs.push({ id: key, district: normName(row[I.dist]), date, total, unitPing, type: typeOf(I.btype >= 0 ? row[I.btype] : ""), ping: area > 0 ? (area - parkA) / 3.305785 : null });
     log.kept++;
+  }
+  return { ok: true, isRent, log, recs };
+}
+
+// 依「行政區 × 房型」統計 P25／中位數／P75；另有「全部」與「住宅」（大樓、華廈、公寓、透天、套房）合計。
+// recentMonths：只採用最近 N 個月內的交易日期（排除延遲登記的舊交易）。
+export function statsFromRecords(recs0, { county = "", isRent = false, source, recentMonths = 0 } = {}) {
+  let recs = recs0;
+  if (recentMonths > 0 && recs.length) {
+    const max = recs.reduce((m, x) => (x.date > m ? x.date : m), "");
+    const d = new Date(max); d.setMonth(d.getMonth() - recentMonths);
+    const min = d.toISOString().slice(0, 10);
+    recs = recs.filter((x) => x.date >= min);
   }
   const groups = {};
   for (const x of recs) {
-    for (const k of [`${x.district}|${x.type}`, `${x.district}|全部`]) (groups[k] = groups[k] || []).push(x);
+    const keys = [`${x.district}|${x.type}`, `${x.district}|全部`];
+    if (RESIDENTIAL.includes(x.type)) keys.push(`${x.district}|住宅`);
+    for (const k of keys) (groups[k] = groups[k] || []).push(x);
   }
-  const stats = Object.entries(groups).map(([k, list]) => {
+  return Object.entries(groups).map(([k, list]) => {
     const [district, type] = k.split("|");
     const totals = list.map((x) => x.total).sort((a, b) => a - b);
     const units = list.map((x) => x.unitPing).filter((v) => v > 0).sort((a, b) => a - b);
@@ -149,8 +166,47 @@ export function importMoiCSV(text, county = "") {
       totalP25: quantile(totals, 0.25), totalP50: quantile(totals, 0.5), totalP75: quantile(totals, 0.75),
       unitP25: quantile(units, 0.25), unitP50: quantile(units, 0.5), unitP75: quantile(units, 0.75),
       periodStart: dates[0], periodEnd: dates[dates.length - 1], insufficient: list.length < MIN_SAMPLES,
-      source: isRent ? "內政部租賃實價登錄（使用者匯入）" : "內政部買賣實價登錄（使用者匯入）", sourceType: "official",
+      source: source || (isRent ? "內政部租賃實價登錄（使用者匯入）" : "內政部買賣實價登錄（使用者匯入）"), sourceType: "official",
     };
   }).sort((a, b) => a.district.localeCompare(b.district, "zh-Hant") || a.type.localeCompare(b.type, "zh-Hant"));
-  return { ok: true, isRent, log, stats, records: recs.length };
+}
+
+// 匯入使用者下載的官方 CSV
+export function importMoiCSV(text, county = "") {
+  const r = parseMoiRecords(text);
+  if (!r.ok) return r;
+  return { ok: true, isRent: r.isRent, log: r.log, stats: statsFromRecords(r.recs, { county, isRent: r.isRent }), records: r.recs.length };
+}
+
+// ---------- 內政部開放資料：瀏覽器直接下載（官方伺服器允許跨網域讀取，免金鑰、免費） ----------
+export const MOI_BASE = "https://plvr.land.moi.gov.tw";
+export const COUNTY_CODE = { 臺北市: "a", 臺中市: "b", 基隆市: "c", 臺南市: "d", 高雄市: "e", 新北市: "f", 宜蘭縣: "g", 桃園市: "h", 嘉義市: "i", 新竹縣: "j", 苗栗縣: "k", 南投縣: "m", 彰化縣: "n", 新竹市: "o", 雲林縣: "p", 嘉義縣: "q", 屏東縣: "t", 花蓮縣: "u", 臺東縣: "v", 金門縣: "w", 澎湖縣: "x", 連江縣: "z" };
+
+// 由今天往回列出可能已發布的季別（民國年 + S1～S4），新到舊
+export function seasonCandidates(today = new Date(), n = 4) {
+  let y = today.getFullYear() - 1911, q = Math.floor(today.getMonth() / 3) + 1;
+  const out = [];
+  for (let i = 0; i < n; i++) { out.push(`${y}S${q}`); q--; if (q === 0) { q = 4; y--; } }
+  return out;
+}
+export const seasonLabel = (s) => { const m = /^(\d+)S(\d)$/.exec(s || ""); return m ? `民國 ${m[1]} 年第 ${m[2]} 季` : s; };
+export const moiSeasonUrl = (county, season, kind = "a") => `${MOI_BASE}/DownloadSeason?season=${season}&fileName=${COUNTY_CODE[county]}_lvr_land_${kind}.csv`;
+
+// 下載某縣市「最新已發布季別」的買賣資料並統計。fetchImpl 可注入以便測試。
+export async function fetchLatestCounty(county, { fetchImpl = (u) => globalThis.fetch(u), today = new Date(), tries = 4 } = {}) {
+  if (!COUNTY_CODE[county]) return { ok: false, reason: "不支援的縣市" };
+  for (const season of seasonCandidates(today, tries)) {
+    let text;
+    try {
+      const res = await fetchImpl(moiSeasonUrl(county, season));
+      if (!res.ok) continue;
+      text = await res.text();
+    } catch (e) { return { ok: false, reason: "無法連線到內政部實價登錄網站：" + (e?.message || e) }; }
+    if (!text.replace(/^\uFEFF/, "").startsWith("鄉鎮市區")) continue; // 尚未發布的季別會回傳 HTML 訊息頁
+    const r = parseMoiRecords(text);
+    if (!r.ok) return r;
+    const stats = statsFromRecords(r.recs, { county, source: `內政部買賣實價登錄 ${seasonLabel(season)}（線上取得）`, recentMonths: 12 });
+    return { ok: true, season, log: r.log, stats, fetchedAt: new Date().toISOString() };
+  }
+  return { ok: false, reason: "找不到已發布的季別資料，請稍後再試或改用 CSV 匯入" };
 }

@@ -1,0 +1,104 @@
+import { describe, it, expect } from "vitest";
+import { parseMoiRecords, statsFromRecords, seasonCandidates, seasonLabel, fetchLatestCounty, moiSeasonUrl, COUNTY_CODE } from "../hr/market.js";
+import { topoFeatures, breaks, colorFor, PALETTE } from "../hr/map.jsx";
+import { calcLoan } from "../hr/mortgage.jsx";
+import { SNAPSHOT } from "../hr/marketData.js";
+import { pmt } from "../hr/finance.js";
+
+// 匿名測試資料（虛構行政區交易，非真實個資）
+const H1 = "鄉鎮市區,交易標的,土地位置建物門牌,土地移轉總面積平方公尺,都市土地使用分區,非都市土地使用分區,非都市土地使用編定,交易年月日,交易筆棟數,移轉層次,總樓層數,建物型態,主要用途,主要建材,建築完成年月,建物移轉總面積平方公尺,建物現況格局-房,建物現況格局-廳,建物現況格局-衛,建物現況格局-隔間,有無管理組織,總價元,單價元平方公尺,車位類別,車位移轉總面積平方公尺,車位總價元,備註,編號";
+const H2 = "The villages and towns urban district,transaction sign,land sector position building sector house number plate,x,x,x,x,transaction year month and day,x,x,x,building state,x,x,x,building shifting total area,x,x,x,x,x,total price NTD,the unit price (NTD / square meter),x,x,x,the note,serial number";
+const row = (d, date, type, area, total, note = "", id) => `${d},房地(土地+建物),測試路${id}號,10,住,,,${date},土地1建物1車位0,三層,十層,${type},住家用,鋼筋混凝土造,1000101,${area},2,1,1,有,有,${total},0,,0,0,${note},T${id}`;
+function csv(n = 12) {
+  const rows = [H1, H2];
+  for (let i = 0; i < n; i++) rows.push(row("甲區", "1150701", "住宅大樓(11層含以上有電梯)", 33.05785, 10000000 + i * 100000, "", i));
+  rows.push(row("甲區", "1150701", "店面(店鋪)", 33.05785, 50000000, "", 900));
+  rows.push(row("甲區", "1150701", "公寓(5樓含以下無電梯)", 33.05785, 9000000, "親友間交易", 901));
+  return rows.join("\n");
+}
+
+describe("v0.3.0 行情：住宅合計與線上取得", () => {
+  it("住宅合計排除店面，特殊交易排除", () => {
+    const r = parseMoiRecords(csv());
+    expect(r.ok).toBe(true);
+    expect(r.log.special).toBe(1);
+    const st = statsFromRecords(r.recs, { county: "臺北市" });
+    const res = st.find((x) => x.type === "住宅"), all = st.find((x) => x.type === "全部");
+    expect(res.samples).toBe(12);
+    expect(all.samples).toBe(13);
+    expect(res.unitP50).toBeCloseTo(10550000 / 10, -2); // 10 坪
+  });
+  it("季別候選由新到舊、跨年", () => {
+    expect(seasonCandidates(new Date(2026, 11, 15), 4)).toEqual(["115S4", "115S3", "115S2", "115S1"]);
+    expect(seasonCandidates(new Date(2027, 0, 5), 2)).toEqual(["116S1", "115S4"]);
+    expect(seasonLabel("115S3")).toBe("民國 115 年第 3 季");
+    expect(moiSeasonUrl("新北市", "115S3")).toContain("fileName=f_lvr_land_a.csv");
+    expect(Object.keys(COUNTY_CODE).length).toBe(22);
+  });
+  it("跳過尚未發布（回傳 HTML）的季別，使用最新可用季", async () => {
+    const calls = [];
+    const fetchImpl = async (u) => { calls.push(u); return { ok: true, text: async () => (u.includes("115S4") ? "<html>系統訊息</html>" : "﻿" + csv()) }; };
+    const r = await fetchLatestCounty("臺北市", { fetchImpl, today: new Date(2026, 11, 15) });
+    expect(r.ok).toBe(true);
+    expect(r.season).toBe("115S3");
+    expect(calls.length).toBe(2);
+    expect(r.stats.some((x) => x.type === "住宅" && x.samples === 12)).toBe(true);
+  });
+  it("連線失敗回傳明確原因、不支援的縣市", async () => {
+    const r = await fetchLatestCounty("臺北市", { fetchImpl: async () => { throw new Error("offline"); } });
+    expect(r.ok).toBe(false);
+    expect(r.reason).toContain("無法連線");
+    expect((await fetchLatestCounty("火星市")).ok).toBe(false);
+  });
+  it("內建快照涵蓋 22 縣市且數值合理", () => {
+    expect(new Set(SNAPSHOT.map((x) => x.county)).size).toBe(22);
+    for (const x of SNAPSHOT) { expect(x.unitP25).toBeLessThanOrEqual(x.unitP50); expect(x.unitP50).toBeLessThanOrEqual(x.unitP75); expect(x.samples).toBeGreaterThan(0); }
+  });
+});
+
+describe("v0.3.0 地圖工具", () => {
+  it("TopoJSON 解碼（量化座標、反向弧）", () => {
+    const topo = { type: "Topology", transform: { scale: [1, 1], translate: [100, 20] }, arcs: [[[0, 0], [1, 0], [0, 1]], [[1, 1], [-1, 0], [0, -1]]],
+      objects: { t: { type: "GeometryCollection", geometries: [{ type: "Polygon", arcs: [[0, 1]], properties: { TOWNNAME: "甲區" } }, { type: "MultiPolygon", arcs: [[[~1, ~0]]], properties: {} }] } } };
+    const f = topoFeatures(topo, "t");
+    expect(f[0].geometry.coordinates[0]).toEqual([[100, 20], [101, 20], [101, 21], [100, 21], [100, 20]]);
+    expect(f[0].properties.TOWNNAME).toBe("甲區");
+    expect(f[1].geometry.type).toBe("MultiPolygon");
+    expect(f[1].geometry.coordinates[0][0][0]).toEqual([100, 20]);
+  });
+  it("分級色彩", () => {
+    const br = breaks([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(br).toEqual([3, 5, 7, 9]);
+    expect(colorFor(1, br)).toBe(PALETTE[0]);
+    expect(colorFor(10, br)).toBe(PALETTE[4]);
+    expect(colorFor(null, br)).toBe("#cbd5e1");
+    expect(breaks([])).toEqual([]);
+  });
+});
+
+describe("v0.3.0 房貸試算", () => {
+  it("房價×成數、本息平均攤還", () => {
+    const r = calcLoan({ mode: "price", price: 10000000, ltv: 80, rate: 2, years: 30, grace: 0, type: "annuity" });
+    expect(r.principal).toBe(8000000);
+    expect(r.down).toBe(2000000);
+    expect(r.after).toBeCloseTo(pmt(8000000, 0.02 / 12, 360), 6);
+    expect(r.totalPaid).toBeCloseTo(r.after * 360, 0);
+    expect(r.totalInterest).toBeCloseTo(r.totalPaid - 8000000, 0);
+    expect(r.yearly.length).toBe(30);
+    expect(r.yearly[29].balance).toBe(0);
+  });
+  it("寬限期：期間只繳利息、之後月付增加", () => {
+    const r = calcLoan({ mode: "loan", loan: 6000000, rate: 2.4, years: 20, grace: 2, type: "annuity" });
+    expect(r.first).toBeCloseTo(6000000 * 0.024 / 12, 6);
+    expect(r.after).toBeCloseTo(pmt(6000000, 0.024 / 12, 216), 6);
+    expect(r.down).toBeNull();
+  });
+  it("本金平均攤還：首期最高、逐月遞減", () => {
+    const r = calcLoan({ mode: "loan", loan: 3600000, rate: 3, years: 30, grace: 0, type: "principal" });
+    expect(r.maxPay).toBeCloseTo(10000 + 9000, 6);
+    expect(r.after).toBe(r.maxPay);
+  });
+  it("無效輸入", () => {
+    expect(calcLoan({ mode: "loan", loan: 0, rate: 2, years: 30 }).ok).toBe(false);
+  });
+});

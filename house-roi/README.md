@@ -2,7 +2,7 @@
 
 > 用數據找到房產的投資價值。（品牌：AI 數位森林）
 
-台灣房地產投資試算工具（第一階段 MVP）。輸入一間物件的價格、貸款、租金、成本與出售假設，即時得到：六大投資報酬率、三大收益儀表板（現金流／本金累積／房屋增值）、逐月房貸明細（可加入他屋抵押增貸等額外貸款）、合理買價反推、損益兩平、1～40 年資產模擬、壓力測試、投資健康度、多物件比較與 10 頁投資報告。
+台灣房地產投資試算工具。首頁為投資儀表板；「行情」有 OpenStreetMap 行政區房價中位數地圖（內政部實價登錄，可線上更新最新一季）；「房貸試算」為簡易月付計算。輸入一間物件的價格、貸款、租金、成本與出售假設，即時得到：六大投資報酬率、三大收益儀表板（現金流／本金累積／房屋增值）、逐月房貸明細（可加入他屋抵押增貸等額外貸款）、合理買價反推、損益兩平、1～40 年資產模擬、壓力測試、投資健康度、多物件比較與 10 頁投資報告。
 
 - 正式網址：https://house-roi-6853a0cc.base44.app
 - Base44 App ID：`6b1fcc0cf186dd4f6853a0cc`
@@ -16,7 +16,7 @@ npm run dev        # http://localhost:5173
 npm test           # vitest：財務引擎與行情匯入單元測試
 npm run build      # 產出 dist/
 npx vite preview --port 4180 &
-NODE_PATH=/opt/node22/lib/node_modules node e2e/app.e2e.cjs            # 本機 E2E
+E2E_ASSETS=<含 leaflet.js、leaflet.css、towns-10t.json 的資料夾> NODE_PATH=/opt/node22/lib/node_modules node e2e/app.e2e.cjs   # 本機 E2E（無法連 CDN 時代答）
 BASE=https://house-roi-6853a0cc.base44.app NODE_PATH=... node e2e/app.e2e.cjs   # 正式站 E2E
 ```
 
@@ -25,9 +25,12 @@ BASE=https://house-roi-6853a0cc.base44.app NODE_PATH=... node e2e/app.e2e.cjs   
 | 路徑 | 說明 |
 |---|---|
 | `src/hr/finance.js` | 財務引擎（純函式、確定性、無 AI） |
-| `src/hr/market.js` | 縣市行政區、資料來源登錄表、實價登錄 CSV 匯入與統計 |
+| `src/hr/market.js` | 縣市行政區、資料來源登錄表、實價登錄 CSV 匯入與統計、線上下載最新一季 |
+| `src/hr/marketData.js` | 內建行情快照（`scripts/build-snapshot.mjs` 產生） |
+| `src/hr/map.jsx` | OpenStreetMap／Leaflet 行政區中位數地圖 |
+| `src/hr/mortgage.jsx` | 房貸試算 |
 | `src/hr/store.js` | localStorage 資料層、版本、備份匯出入 |
-| `src/hr/*.jsx` | 介面（首頁、試算、結果、行情、比較、我的、報告） |
+| `src/hr/*.jsx` | 介面（儀表板、物件評估、結果、行情、比較、設定、報告） |
 | `src/test/` | 單元測試 |
 | `e2e/app.e2e.cjs` | Playwright 端對端測試 |
 | `docs/` | 規格、架構、公式、資料來源、任務、測試、變更紀錄、交接 |
