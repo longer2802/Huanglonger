@@ -28,7 +28,7 @@ export const normName = (s) => String(s || "").trim().replace(/台/g, "臺");
 
 // 資料來源登錄表（抽象介面）。status: connected / manual / not_connected
 export const SOURCES = [
-  { id: "moi_sales", name: "內政部不動產成交案件實際資訊（買賣）", url: "https://plvr.land.moi.gov.tw/DownloadOpenData", kind: "official", status: "connected", note: "官方沒有即時查詢 API，但每季（及每 10 日）發布開放資料檔，且允許瀏覽器直接下載。本版可一鍵抓取所選縣市最新一季的買賣資料並在瀏覽器內統計；也可匯入自行下載的 CSV。" },
+  { id: "moi_sales", name: "內政部不動產成交案件實際資訊（買賣）", url: "https://plvr.land.moi.gov.tw/DownloadOpenData", kind: "official", status: "connected", note: "官方沒有即時查詢 API，但每季（及每 10 日）發布開放資料檔，且允許瀏覽器直接下載。本版可一鍵抓取所選縣市最近 4 季的買賣資料，合併去重後在瀏覽器內統計交易日期近 12 個月；也可匯入自行下載的 CSV。" },
   { id: "moi_rent", name: "內政部租賃實價登錄", url: "https://plvr.land.moi.gov.tw/DownloadOpenData", kind: "official", status: "manual", note: "同上下載頁之租賃資料（檔名通常以 _c 結尾），可匯入 CSV。" },
   { id: "data_gov", name: "政府資料開放平臺", url: "https://data.gov.tw/", kind: "official", status: "not_connected", note: "尚未串接；可查詢住宅及租金相關資料集。" },
   { id: "pip", name: "內政部不動產資訊平台", url: "https://pip.moi.gov.tw/", kind: "official", status: "not_connected", note: "尚未串接；提供房價、租金指數等統計。" },
@@ -161,11 +161,15 @@ export function statsFromRecords(recs0, { county = "", isRent = false, source, r
     const totals = list.map((x) => x.total).sort((a, b) => a - b);
     const units = list.map((x) => x.unitPing).filter((v) => v > 0).sort((a, b) => a - b);
     const dates = list.map((x) => x.date).sort();
+    // 同一天、同總價、同坪數的多筆成交（常見於建商一次賣出多戶），可能拉動中位數
+    const same = {};
+    for (const x of list) { const key = `${x.date}|${x.total}|${Math.round((x.ping || 0) * 10)}`; same[key] = (same[key] || 0) + 1; }
+    const batch = Object.values(same).filter((n) => n > 1);
     return {
       kind: isRent ? "rent" : "sales", county: normName(county), district, type, samples: list.length,
       totalP25: quantile(totals, 0.25), totalP50: quantile(totals, 0.5), totalP75: quantile(totals, 0.75),
       unitP25: quantile(units, 0.25), unitP50: quantile(units, 0.5), unitP75: quantile(units, 0.75),
-      periodStart: dates[0], periodEnd: dates[dates.length - 1], insufficient: list.length < MIN_SAMPLES,
+      periodStart: dates[0], periodEnd: dates[dates.length - 1], batchRecs: batch.reduce((a, n) => a + n, 0), batchGroups: batch.length, insufficient: list.length < MIN_SAMPLES,
       source: source || (isRent ? "內政部租賃實價登錄（使用者匯入）" : "內政部買賣實價登錄（使用者匯入）"), sourceType: "official",
     };
   }).sort((a, b) => a.district.localeCompare(b.district, "zh-Hant") || a.type.localeCompare(b.type, "zh-Hant"));
@@ -192,21 +196,46 @@ export function seasonCandidates(today = new Date(), n = 4) {
 export const seasonLabel = (s) => { const m = /^(\d+)S(\d)$/.exec(s || ""); return m ? `民國 ${m[1]} 年第 ${m[2]} 季` : s; };
 export const moiSeasonUrl = (county, season, kind = "a") => `${MOI_BASE}/DownloadSeason?season=${season}&fileName=${COUNTY_CODE[county]}_lvr_land_${kind}.csv`;
 
-// 下載某縣市「最新已發布季別」的買賣資料並統計。fetchImpl 可注入以便測試。
-export async function fetchLatestCounty(county, { fetchImpl = (u) => globalThis.fetch(u), today = new Date(), tries = 4 } = {}) {
+export const prevSeason = (s) => { const m = /^(\d+)S(\d)$/.exec(s); const y = +m[1], q = +m[2]; return q === 1 ? `${y - 1}S4` : `${y}S${q - 1}`; };
+const isMoiCsv = (text) => text.replace(/^\uFEFF/, "").startsWith("鄉鎮市區"); // 尚未發布的季別會回傳 HTML 訊息頁
+
+// 下載某縣市「最近 N 季（預設 4 季）已發布」的買賣資料，合併去重後統計交易日期近 12 個月。fetchImpl 可注入以便測試。
+export async function fetchLatestCounty(county, { fetchImpl = (u) => globalThis.fetch(u), today = new Date(), tries = 4, seasons: want = 4, onProgress } = {}) {
   if (!COUNTY_CODE[county]) return { ok: false, reason: "不支援的縣市" };
-  for (const season of seasonCandidates(today, tries)) {
-    let text;
-    try {
-      const res = await fetchImpl(moiSeasonUrl(county, season));
-      if (!res.ok) continue;
-      text = await res.text();
-    } catch (e) { return { ok: false, reason: "無法連線到內政部實價登錄網站：" + (e?.message || e) }; }
-    if (!text.replace(/^\uFEFF/, "").startsWith("鄉鎮市區")) continue; // 尚未發布的季別會回傳 HTML 訊息頁
-    const r = parseMoiRecords(text);
+  const get = async (season) => {
+    const res = await fetchImpl(moiSeasonUrl(county, season));
+    if (!res.ok) return null;
+    const text = await res.text();
+    return isMoiCsv(text) ? text : null;
+  };
+  let latest = null, texts = [];
+  try {
+    for (const season of seasonCandidates(today, tries)) {
+      onProgress?.(`尋找最新季別：${seasonLabel(season)}`);
+      const t = await get(season);
+      if (t) { latest = season; texts.push([season, t]); break; }
+    }
+    if (!latest) return { ok: false, reason: "找不到已發布的季別資料，請稍後再試或改用 CSV 匯入" };
+    let s = latest;
+    for (let i = 1; i < want; i++) {
+      s = prevSeason(s);
+      onProgress?.(`下載 ${seasonLabel(s)}（${i + 1}／${want}）`);
+      const t = await get(s);
+      if (t) texts.push([s, t]);
+    }
+  } catch (e) { return { ok: false, reason: "無法連線到內政部實價登錄網站：" + (e?.message || e) }; }
+  const log = { total: 0, special: 0, landOnly: 0, dup: 0, invalid: 0, kept: 0, crossDup: 0 };
+  const byId = new Map();
+  for (const [, t] of texts) {
+    const r = parseMoiRecords(t);
     if (!r.ok) return r;
-    const stats = statsFromRecords(r.recs, { county, source: `內政部買賣實價登錄 ${seasonLabel(season)}（線上取得）`, recentMonths: 12 });
-    return { ok: true, season, log: r.log, stats, fetchedAt: new Date().toISOString() };
+    for (const k of ["total", "special", "landOnly", "dup", "invalid"]) log[k] += r.log[k];
+    for (const x of r.recs) { if (byId.has(x.id)) log.crossDup++; byId.set(x.id, x); }
   }
-  return { ok: false, reason: "找不到已發布的季別資料，請稍後再試或改用 CSV 匯入" };
+  const recs = [...byId.values()];
+  log.kept = recs.length;
+  const seasons = texts.map((x) => x[0]).sort();
+  const label = seasons.length > 1 ? `${seasonLabel(seasons[0])}～${seasonLabel(seasons[seasons.length - 1])}（${seasons.length} 季）` : seasonLabel(seasons[0]);
+  const stats = statsFromRecords(recs, { county, source: `內政部買賣實價登錄 ${label}（線上取得）`, recentMonths: 12 });
+  return { ok: true, season: latest, seasons, log, stats, fetchedAt: new Date().toISOString() };
 }

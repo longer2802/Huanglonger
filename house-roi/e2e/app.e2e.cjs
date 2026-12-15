@@ -223,15 +223,16 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   ok((await page.locator(".leaflet-control-attribution").innerText()).includes("OpenStreetMap"), "地圖標示 OpenStreetMap 來源");
   ok((await page.locator(".hr-maplabel").allInnerTexts()).some((x) => x.includes("大安") && /\d+\.\d/.test(x)), "大安區顯示每坪中位數");
   ok((await text()).includes("內建快照：內政部實價登錄"), "標示內建快照來源與期間");
+  await page.waitForTimeout(500);
   await page.locator(".leaflet-interactive").first().click({ force: true });
   await page.waitForSelector("text=住宅行情");
   ok((await text()).includes("每坪單價中位數"), "點地圖行政區顯示細節");
   await noHScroll("行情地圖"); await shot("06a-market-map");
   if (!process.env.SKIP_MOI) {
-    await page.getByRole("button", { name: /更新 臺北市 最新官方資料/ }).click();
-    await page.waitForSelector("text=/已取得 臺北市|無法連線|找不到/", { timeout: 90000 });
+    await page.getByRole("button", { name: /更新 臺北市 最近 4 季官方資料/ }).click();
+    await page.waitForSelector("text=/已取得 臺北市|無法連線|找不到/", { timeout: 180000 });
     const lv = await text();
-    ok(/已取得 臺北市 民國 \d+ 年第 \d 季 官方資料/.test(lv) && lv.includes("線上更新"), "線上下載內政部最新一季實價登錄並更新地圖");
+    ok(/已取得 臺北市 最近 4 季官方資料/.test(lv) && /共 4 季（.*線上更新/.test(lv), "線上下載內政部最近 4 季實價登錄、合併後更新地圖");
     await page.waitForTimeout(500); const nl2 = await page.locator(".hr-maplabel").count(); ok(nl2 === 12, "更新後地圖仍為 12 區（" + nl2 + "）");
     await page.getByRole("button", { name: "改回內建快照" }).click();
   }
@@ -252,6 +253,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   const bx = await selBox();
   ok(bx && Math.max(bx.w, bx.h) > 0.6, "選擇板橋區後地圖自動放大到該區（" + (bx ? Math.round(Math.max(bx.w, bx.h) * 100) + "%" : "無") + "）");
   ok((await text()).includes("新北市板橋區｜住宅行情"), "顯示所選行政區行情");
+  ok((await text()).includes("同一天、同總價、同坪數"), "提示同日同價的多筆成交");
   await shot("06b-market-zoom");
   const csv = ["鄉鎮市區,交易標的,土地位置建物門牌,交易年月日,建物型態,建物移轉總面積平方公尺,總價元,單價元平方公尺,車位總價元,車位移轉總面積平方公尺,備註,編號", "The villages and towns urban district,a,b,c,d,e,f,g,h,i,j,k"];
   for (let i = 0; i < 12; i++) csv.push(`板橋區,房地(土地+建物),板橋區某路1~50號,11303${10 + i},住宅大樓(11層含以上有電梯),99.17355,${15000000 + i * 200000},,0,0,,X${i}`);

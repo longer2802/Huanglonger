@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseMoiRecords, statsFromRecords, seasonCandidates, seasonLabel, fetchLatestCounty, moiSeasonUrl, COUNTY_CODE } from "../hr/market.js";
+import { parseMoiRecords, statsFromRecords, seasonCandidates, seasonLabel, fetchLatestCounty, moiSeasonUrl, COUNTY_CODE, prevSeason } from "../hr/market.js";
 import { topoFeatures, breaks, colorFor, PALETTE } from "../hr/map.jsx";
 import { calcLoan } from "../hr/mortgage.jsx";
 import { SNAPSHOT } from "../hr/marketData.js";
@@ -35,14 +35,47 @@ describe("v0.3.0 行情：住宅合計與線上取得", () => {
     expect(moiSeasonUrl("新北市", "115S3")).toContain("fileName=f_lvr_land_a.csv");
     expect(Object.keys(COUNTY_CODE).length).toBe(22);
   });
-  it("跳過尚未發布（回傳 HTML）的季別，使用最新可用季", async () => {
+  it("跳過尚未發布（回傳 HTML）的季別，從最新可用季往回合併 4 季", async () => {
     const calls = [];
-    const fetchImpl = async (u) => { calls.push(u); return { ok: true, text: async () => (u.includes("115S4") ? "<html>系統訊息</html>" : "﻿" + csv()) }; };
+    const fetchImpl = async (u) => { calls.push(u); return { ok: true, text: async () => (u.includes("115S4") ? "<html>系統訊息</html>" : "\uFEFF" + csv()) }; };
     const r = await fetchLatestCounty("臺北市", { fetchImpl, today: new Date(2026, 11, 15) });
     expect(r.ok).toBe(true);
     expect(r.season).toBe("115S3");
-    expect(calls.length).toBe(2);
+    expect(r.seasons).toEqual(["114S4", "115S1", "115S2", "115S3"]);
+    expect(calls.length).toBe(5);
+    // 四季檔案內容相同（同編號）→ 跨季去重後仍為 12 筆住宅
+    expect(r.log.crossDup).toBe(13 * 3);
     expect(r.stats.some((x) => x.type === "住宅" && x.samples === 12)).toBe(true);
+  });
+  it("四季合併：不同季的成交累加，缺少的季別略過", async () => {
+    const seasonCsv = (s) => {
+      const rows = [H1, H2];
+      const base = { "115S3": ["1150801", 0], "115S2": ["1150501", 100], "115S1": ["1150201", 200] }[s];
+      if (!base) return "<html>尚未提供</html>";
+      for (let i = 0; i < 5; i++) rows.push(row("乙區", base[0], "透天厝", 33.05785, 9000000 + i * 1000000, "", base[1] + i));
+      return rows.join("\n");
+    };
+    const progress = [];
+    const fetchImpl = async (u) => ({ ok: true, text: async () => seasonCsv(/season=(\w+)/.exec(u)[1]) });
+    const r = await fetchLatestCounty("臺北市", { fetchImpl, today: new Date(2026, 8, 20), onProgress: (t) => progress.push(t) });
+    expect(r.ok).toBe(true);
+    expect(r.seasons).toEqual(["115S1", "115S2", "115S3"]);
+    const z = r.stats.find((x) => x.district === "乙區" && x.type === "住宅");
+    expect(z.samples).toBe(15);
+    expect(z.unitP50).toBeCloseTo(11000000 / 10, -2);
+    expect(progress.length).toBeGreaterThan(3);
+  });
+  it("標記同一天、同總價、同坪數的多筆成交", () => {
+    const rows = [H1, H2];
+    for (let i = 0; i < 4; i++) rows.push(row("丙區", "1150917", "透天厝", 163.06, 12600000, "", 500 + i));
+    for (let i = 0; i < 3; i++) rows.push(row("丙區", "1150301", "透天厝", 100 + i * 20, 8000000 + i * 500000, "", 600 + i));
+    const st = statsFromRecords(parseMoiRecords(rows.join("\n")).recs, { county: "臺北市" });
+    const z = st.find((x) => x.type === "住宅");
+    expect(z.samples).toBe(7);
+    expect(z.batchRecs).toBe(4);
+    expect(z.batchGroups).toBe(1);
+    expect(prevSeason("115S1")).toBe("114S4");
+    expect(prevSeason("115S3")).toBe("115S2");
   });
   it("連線失敗回傳明確原因、不支援的縣市", async () => {
     const r = await fetchLatestCounty("臺北市", { fetchImpl: async () => { throw new Error("offline"); } });

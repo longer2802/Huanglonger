@@ -14,19 +14,18 @@ for (const [county, code] of Object.entries(COUNTY_CODE)) {
   }
   // dedupe by serial across seasons
   const m = new Map(); for (const x of recs) m.set(x.id, x); recs = [...m.values()];
-  recs = recs.filter(x => x.date >= "2025-06-01");
-  const st = statsFromRecords(recs, { county }).filter(x => x.type === "住宅" && x.unitP50 > 0);
-  for (const x of st) lines.push([county, x.district, Math.round(x.unitP25/100), Math.round(x.unitP50/100), Math.round(x.unitP75/100), x.samples, Math.round(x.totalP50/10000)].join(","));
+  const st = statsFromRecords(recs, { county, recentMonths: 12 }).filter(x => x.type === "住宅" && x.unitP50 > 0);
+  for (const x of st) lines.push([county, x.district, Math.round(x.unitP25/100), Math.round(x.unitP50/100), Math.round(x.unitP75/100), x.samples, Math.round(x.totalP50/10000), x.batchRecs, x.batchGroups].join(","));
 }
 const out = `// 內建行情快照：內政部不動產買賣實價登錄開放資料（民國 114 年第 4 季～115 年第 3 季，登記日期 114/9/11～115/9/10）
-// 住宅類（電梯大樓、華廈、公寓、透天厝、獨立套房），排除特殊交易、純土地與車位價格；交易日期限 2025-06-01 之後。
-// 欄位：縣市,行政區,單價P25,單價中位數,單價P75（每坪，單位百元）,樣本數,總價中位數（萬元）
-export const SNAPSHOT_PERIOD = "2025-06～2026-09（實價登錄 114S4～115S3）";
+// 住宅類（電梯大樓、華廈、公寓、透天厝、獨立套房），排除特殊交易、純土地與車位價格；統計交易日期近 12 個月（與 App 內「更新最近 4 季官方資料」相同算法）。
+// 欄位：縣市,行政區,單價P25,單價中位數,單價P75（每坪，單位百元）,樣本數,總價中位數（萬元）,同日同價筆數,組數
+export const SNAPSHOT_PERIOD = "114S4～115S3 共 4 季合併，交易日期近 12 個月（約 2025-09～2026-09）";
 export const SNAPSHOT_SEASON = "115S3";
 const RAW = \`${lines.join("\n")}\`;
 export const SNAPSHOT = RAW.split("\\n").map((l) => {
-  const [county, district, p25, p50, p75, n, tp] = l.split(",");
-  return { county, district, unitP25: p25 * 100, unitP50: p50 * 100, unitP75: p75 * 100, samples: +n, totalP50: tp * 10000 };
+  const [county, district, p25, p50, p75, n, tp, br, bg] = l.split(",");
+  return { county, district, unitP25: p25 * 100, unitP50: p50 * 100, unitP75: p75 * 100, samples: +n, totalP50: tp * 10000, batchRecs: +br || 0, batchGroups: +bg || 0 };
 });
 `;
 fs.writeFileSync(new URL("../src/hr/marketData.js", import.meta.url), out);

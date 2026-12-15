@@ -12,12 +12,12 @@ import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView } from ".
 const LIVE_KEY = "hr-live-moi";
 const readLive = () => { try { return JSON.parse(localStorage.getItem(LIVE_KEY) || "{}"); } catch { return {}; } };
 
-const slim = (stats) => stats.filter((x) => x.type === "住宅" || x.type === "全部").map(({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd }) => ({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd }));
+const slim = (stats) => stats.filter((x) => x.type === "住宅" || x.type === "全部").map(({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd, batchRecs, batchGroups }) => ({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd, batchRecs, batchGroups }));
 
 function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
   const fileRef = useRef(null);
   const [live, setLive] = useState(readLive);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState(null);
   const L = live[county];
   const rows = useMemo(() => (L
@@ -25,14 +25,14 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
     : SNAPSHOT.filter((x) => x.county === county)
   ).slice().sort((a, b) => b.unitP50 - a.unitP50), [L, county]);
   const sel = rows.find((r) => r.district === district) || (rows.length === 1 && rows[0].district === county ? rows[0] : null);
-  const srcText = L?.file ? `匯入檔案 ${L.file}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")}，交易日期近 12 個月）` : L ? `內政部實價登錄 ${seasonLabel(L.season)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上更新，交易日期近 12 個月）` : `內建快照：內政部實價登錄 ${SNAPSHOT_PERIOD}`;
+  const srcText = L?.file ? `匯入檔案 ${L.file}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")}，交易日期近 12 個月）` : L ? `內政部實價登錄 ${L.seasons?.length > 1 ? `${seasonLabel(L.seasons[0])}～${seasonLabel(L.seasons[L.seasons.length - 1])} 共 ${L.seasons.length} 季` : seasonLabel(L.season)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上更新，交易日期近 12 個月）` : `內建快照：內政部實價登錄 ${SNAPSHOT_PERIOD}`;
   const refresh = async () => {
-    setBusy(true); setMsg(null);
-    const r = await fetchLatestCounty(county);
-    setBusy(false);
+    setBusy("下載官方資料中…"); setMsg(null);
+    const r = await fetchLatestCounty(county, { onProgress: (t) => setBusy(t + "…") });
+    setBusy("");
     if (!r.ok) { setMsg({ kind: "warn", t: r.reason + "。目前仍顯示內建快照。" }); return; }
-    save({ season: r.season, fetchedAt: r.fetchedAt, stats: slim(r.stats) });
-    setMsg({ kind: "good", t: `已取得 ${county} ${seasonLabel(r.season)} 官方資料：讀取 ${r.log.total} 筆，保留 ${r.log.kept} 筆（排除特殊交易 ${r.log.special}、純土地 ${r.log.landOnly}）。` });
+    save({ season: r.season, seasons: r.seasons, fetchedAt: r.fetchedAt, stats: slim(r.stats) });
+    setMsg({ kind: "good", t: `已取得 ${county} 最近 ${r.seasons.length} 季官方資料（${r.seasons.map(seasonLabel).join("、")}）：讀取 ${r.log.total} 筆，合併去重後保留 ${r.log.kept} 筆（排除特殊交易 ${r.log.special}、純土地 ${r.log.landOnly}、跨季重複 ${r.log.crossDup}），統計交易日期近 12 個月。` });
   };
   const save = (entry) => {
     const next = { ...readLive(), [county]: entry };
@@ -67,7 +67,7 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
         <MapLegend rows={rows} />
         <p className="hr-small">資料：{srcText}。住宅＝電梯大樓、華廈、公寓、透天厝、套房；已扣除車位價格與面積，並排除特殊交易與純土地交易。樣本少於 {MIN_SAMPLES} 筆的區以斜體標示，僅供參考。點地圖上的區可查看細節。</p>
         <div className="hr-row wrap">
-          <button className="hr-btn" disabled={busy} onClick={refresh}><RefreshCw size={16} className={busy ? "spin" : ""} />{busy ? "下載官方資料中…" : `更新 ${county} 最新官方資料`}</button>
+          <button className="hr-btn" disabled={!!busy} onClick={refresh}><RefreshCw size={16} className={busy ? "spin" : ""} />{busy || `更新 ${county} 最近 4 季官方資料`}</button>
           <button className="hr-btn ghost sm" onClick={() => fileRef.current?.click()}><Upload size={15} />匯入 CSV</button>
           {L && <button className="hr-btn ghost sm" onClick={() => { const n = { ...readLive() }; delete n[county]; try { localStorage.setItem(LIVE_KEY, JSON.stringify(n)); } catch { /* 無痕模式 */ } setLive(n); setMsg(null); }}>改回內建快照</button>}
         </div>
@@ -83,6 +83,7 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
             <Metric label="樣本數" value={num0(sel.samples) + " 筆"} />
           </div>
           {sel.samples < MIN_SAMPLES && <Note kind="warn">樣本數不足 {MIN_SAMPLES} 筆，僅供參考。</Note>}
+          {sel.batchRecs > 0 && <Note kind="warn">其中 {sel.batchRecs} 筆是「同一天、同總價、同坪數」的成交（{sel.batchGroups} 組，常見於建商一次賣出多戶），可能拉高或拉低中位數。</Note>}
           <button className="hr-btn ghost sm" onClick={() => apply(sel)}>套用到目前物件</button>
         </Card>
       )}
