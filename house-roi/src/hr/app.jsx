@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { LayoutDashboard, Radar, Landmark, Columns3, Settings as SettingsI, Moon, Sun, GraduationCap, Briefcase, Plus } from "lucide-react";
+import { LayoutDashboard, Radar, Landmark, Calculator, Columns3, Settings as SettingsI, Moon, Sun, GraduationCap, Briefcase, Plus } from "lucide-react";
 import { useStore, updateProperty, createProperty, setCurrent, setSettings } from "./store.js";
 import { analyze, demoProperty } from "./finance.js";
 import { Editor, STEPS, MODES } from "./calc.jsx";
@@ -10,13 +10,35 @@ import "./hr2.css";
 import { Seg, Note, Select } from "./ui.jsx";
 import { MARK } from "./icons.js";
 
-const TABS = [
+// 初學者：中間分頁為「房貸試算」；投資者：中間分頁為「投資試算」（完整投資評估流程）
+const tabsFor = (investor) => [
   { k: "home", t: "首頁", I: LayoutDashboard },
   { k: "market", t: "行情", I: Radar },
-  { k: "loan", t: "房貸試算", I: Landmark },
+  investor ? { k: "calc", t: "投資試算", I: Calculator } : { k: "loan", t: "房貸試算", I: Landmark },
   { k: "compare", t: "比較", I: Columns3 },
   { k: "settings", t: "設定", I: SettingsI },
 ];
+
+// 投資試算流程：輸入 → 貸款 → 現金流 → 反推買價 → 長期模擬 → 壓力測試 → 投資評估報告
+export const FLOW = [
+  { k: "calc/input/basic", m: "input", t: "輸入區域物件" },
+  { k: "calc/loan", m: "loan", t: "銀行貸款試算" },
+  { k: "calc/overview", m: "overview", t: "現金流分析" },
+  { k: "calc/maxprice", m: "maxprice", t: "合理買價反推" },
+  { k: "calc/sim", m: "sim", t: "長期資產模擬" },
+  { k: "calc/stress", m: "stress", t: "風險壓力測試" },
+  { k: "report", m: "report", t: "產生投資評估" },
+];
+const EXTRA = [{ k: "calc/breakeven", m: "breakeven", t: "損益兩平" }, { k: "calc/health", m: "health", t: "投資健康度" }];
+
+function FlowBar({ view, nav }) {
+  return (
+    <div className="hr-flow noprint" role="navigation" aria-label="投資試算步驟">
+      {FLOW.map((x, i) => <button key={x.k} className={view === x.m ? "on" : ""} onClick={() => nav(x.k)}><i>{i + 1}</i>{x.t}</button>)}
+      {EXTRA.map((x) => <button key={x.k} className={"sub" + (view === x.m ? " on" : "")} onClick={() => nav(x.k)}>{x.t}</button>)}
+    </div>
+  );
+}
 
 function useHash() {
   const read = () => (typeof location === "undefined" ? "home" : location.hash.replace(/^#\/?/, "") || "home");
@@ -56,8 +78,8 @@ function Calc({ route, nav }) {
     <div>
       <div className="hr-calc-h">
         <Select label="" value={p.id} onChange={(v) => setCurrent(v)} options={s.properties.map((x) => ({ value: x.id, label: (x.name || "未命名物件") + (x.demo ? "（示範）" : "") }))} />
-        <Seg small options={[{ value: true, label: "輸入條件" }, { value: false, label: "分析結果" }]} value={isInput} onChange={(v) => nav(v ? "calc/input/basic" : "calc/overview")} />
       </div>
+      <FlowBar view={isInput ? "input" : view} nav={nav} />
       {isInput ? (
         <Editor p={p} set={set} pro={pro} step={STEPS.some((x) => x.value === step) ? step : "basic"} setStep={(st) => nav(st === "results" ? "calc/overview" : "calc/input/" + st)} />
       ) : a.errors.length ? (
@@ -65,10 +87,6 @@ function Calc({ route, nav }) {
       ) : (
         <div>
           <div className="hr-mode"><span>投資模式</span><Seg small options={MODES} value={p.mode} onChange={(v) => set({ mode: v })} /></div>
-          <div className="hr-sections">
-            {SECTIONS.map((x) => <button key={x.value} className={view === x.value ? "on" : ""} onClick={() => nav("calc/" + x.value)}>{x.label}</button>)}
-            <button onClick={() => nav("report")}>報告</button>
-          </div>
           {view === "overview" && <Overview a={a} p={p} pro={pro} />}
           {view === "loan" && <LoanView a={a} />}
           {view === "maxprice" && <MaxPriceView p={p} set={set} />}
@@ -93,6 +111,7 @@ export default function App() {
     if (mt) mt.setAttribute("content", dark ? "#0F1F1B" : "#173C35");
   }, [dark]);
   const cur = s.properties.find((x) => x.id === s.currentId);
+  const investor = !!s.settings.pro;
   let body;
   if (top === "share") {
     const d = decodeShare(route.slice(6));
@@ -102,9 +121,9 @@ export default function App() {
   else if (top === "compare") body = <Compare nav={nav} />;
   else if (top === "loan") body = <LoanCalc />;
   else if (top === "settings" || top === "mine") body = <Settings />;
-  else if (top === "report") body = cur ? <Report p={cur} weights={s.settings.weights} /> : <Calc route="calc/report" nav={nav} />;
+  else if (top === "report") body = cur ? <><FlowBar view="report" nav={nav} /><Report p={cur} weights={s.settings.weights} /></> : <Calc route="calc/report" nav={nav} />;
   else body = <Dashboard nav={nav} />;
-  const title = { home: "房產資料總覽", market: "區域行情地圖", loan: "房貸試算", calc: "物件投資評估", compare: "多物件比較", settings: "設定", mine: "設定", report: "專業投資報告", share: "唯讀報告" }[top] || (top ? null : "房產資料總覽");
+  const title = { home: "房產資料總覽", market: "區域行情地圖", loan: "房貸試算", calc: "投資試算", compare: "多物件比較", settings: "設定", mine: "設定", report: "投資評估報告", share: "唯讀報告" }[top] || (top ? null : "房產資料總覽");
   return (
     <div className="hr-app">
       <header className="hr-top">
@@ -113,7 +132,10 @@ export default function App() {
           <span><b>房產投資雷達</b><small>House ROI</small></span>
         </button>
         <div className="hr-top-r">
-          <button className="hr-pill" onClick={() => setSettings({ pro: !s.settings.pro })} aria-label="切換初學者／專業模式">{s.settings.pro ? <><Briefcase size={14} />專業</> : <><GraduationCap size={14} />初學者</>}</button>
+          <div className="hr-who" role="group" aria-label="切換初學者／投資者">
+            <button className={investor ? "" : "on"} aria-pressed={!investor} onClick={() => { setSettings({ pro: false }); if (top === "calc" || top === "report") nav("loan"); }}><GraduationCap size={14} />初學者</button>
+            <button className={investor ? "on" : ""} aria-pressed={investor} onClick={() => { setSettings({ pro: true }); if (top === "loan") nav("calc"); }}><Briefcase size={14} />投資者</button>
+          </div>
           <button className="hr-icon light" onClick={() => setSettings({ theme: dark ? "light" : "dark" })} aria-label={dark ? "切換淺色模式" : "切換深色模式"}>{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
         </div>
       </header>
@@ -122,8 +144,8 @@ export default function App() {
         {body}
       </main>
       <nav className="hr-nav">
-        {TABS.map(({ k, t, I }) => (
-          <button key={k} className={top === k || (k === "home" && ["", "calc", "report"].includes(top)) || (k === "settings" && top === "mine") ? "on" : ""} onClick={() => nav(k)}><I size={21} /><span>{t}</span></button>
+        {tabsFor(investor).map(({ k, t, I }) => (
+          <button key={k} className={top === k || (k === "calc" && top === "report") || (k === "home" && (top === "" || (!investor && ["calc", "report"].includes(top)))) || (k === "settings" && top === "mine") ? "on" : ""} onClick={() => nav(k)}><I size={21} /><span>{t}</span></button>
         ))}
       </nav>
     </div>

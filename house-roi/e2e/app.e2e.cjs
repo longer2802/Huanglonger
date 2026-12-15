@@ -62,14 +62,14 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   await page.getByRole("button", { name: "初學者：這些投報率差在哪？" }).click();
   ok((await text()).includes("不代表每年能領到 4% 的現金"), "初學者教學說明");
 
-  await page.getByRole("button", { name: "貸款", exact: true }).click();
+  await page.locator(".hr-flow button", { hasText: "銀行貸款試算" }).click();
   await page.waitForSelector("text=還款明細");
   ok((await text()).includes("第 360 期"), "貸款清償日期（第 360 期）");
   await page.getByRole("tab", { name: "逐月（完整）" }).click();
   ok(await page.locator(".hr-table tbody tr").count() === 360, "完整逐月明細 360 期");
   await noBad("貸款");
 
-  await page.getByRole("button", { name: "反推買價" }).click();
+  await page.locator(".hr-flow button", { hasText: "合理買價反推" }).click();
   await page.waitForSelector("text=符合目標的最高買入價格");
   ok((await text()).includes("$10,733,333"), "目標淨投報 3% → 最高買價 10,733,333");
   await page.getByRole("tab", { name: "目標現金報酬" }).click();
@@ -84,7 +84,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   ok(be.includes("6 個月預備金"), "3/6/12 個月預備金");
   await noBad("損益兩平");
 
-  await page.getByRole("button", { name: "長期模擬" }).click();
+  await page.locator(".hr-flow button", { hasText: "長期資產模擬" }).click();
   await page.waitForSelector("text=7. 初期資金與最終回收資金");
   ok(await page.locator(".hr-chart").count() === 7, "長期模擬 7 張圖表");
   await page.getByRole("tab", { name: "30年" }).click();
@@ -93,14 +93,14 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   await noBad("長期模擬"); await noHScroll("長期模擬");
   await shot("03-sim");
 
-  await page.getByRole("button", { name: "壓力測試" }).click();
+  await page.locator(".hr-flow button", { hasText: "風險壓力測試" }).click();
   await page.waitForSelector("text=單項壓力測試");
   const st = await text();
   ok(st.includes("保守") && st.includes("樂觀") && st.includes("DSCR"), "三情境與 DSCR");
   ok(st.includes("房價一次下跌 20%") && st.includes("突發修繕 30 萬"), "單項壓力測試");
   await noBad("壓力測試");
 
-  await page.getByRole("button", { name: "健康度" }).click();
+  await page.locator(".hr-flow button", { hasText: "投資健康度" }).click();
   await page.waitForSelector("text=調整權重");
   ok((await text()).includes("評估未完成"), "缺市場資料 → 評估未完成");
   await noBad("健康度");
@@ -202,6 +202,26 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   ok(await page.locator(".hr-table tbody tr").count() === 30, "逐年明細 30 列");
   await noBad("房貸試算"); await noHScroll("房貸試算"); await shot("04c-loan");
 
+  // 右上角：初學者／投資者切換
+  ok(await page.locator(".hr-who button.on").innerText() === "初學者", "預設為初學者");
+  await page.locator(".hr-who button", { hasText: "投資者" }).click();
+  await page.waitForTimeout(300);
+  ok((await page.locator(".hr-nav button").allInnerTexts()).join("").replace(/\s/g, "") === "首頁行情投資試算比較設定", "投資者：中間分頁改為「投資試算」");
+  ok(page.url().includes("#/calc"), "在房貸試算頁切換投資者 → 進入投資試算");
+  const flow = (await page.locator(".hr-flow button").allInnerTexts()).map((x) => x.replace(/\s/g, "")).join("|");
+  ok(flow.startsWith("1輸入區域物件|2銀行貸款試算|3現金流分析|4合理買價反推|5長期資產模擬|6風險壓力測試|7產生投資評估"), "投資試算 7 個步驟（" + flow + "）");
+  await page.locator(".hr-flow button", { hasText: "輸入區域物件" }).click();
+  await page.waitForSelector("text=物件名稱");
+  ok(page.url().includes("#/calc/input"), "步驟 1 輸入區域物件");
+  await page.locator(".hr-flow button", { hasText: "產生投資評估" }).click();
+  await page.waitForSelector("text=資料來源、計算公式及免責聲明");
+  ok(await page.locator(".hr-nav button.on").innerText() === "投資試算" && await page.locator(".hr-flow button.on").innerText().then((x) => x.includes("產生投資評估")), "步驟 7 產生投資評估報告");
+  await noHScroll("投資試算");
+  await shot("04d-invest");
+  await page.locator(".hr-who button", { hasText: "初學者" }).click();
+  await page.waitForTimeout(300);
+  ok((await page.locator(".hr-nav button").allInnerTexts()).join("").replace(/\s/g, "") === "首頁行情房貸試算比較設定" && page.url().includes("#/loan"), "切回初學者：中間分頁恢復「房貸試算」");
+
   // 設定
   await page.goto(BASE + "/#/settings");
   await page.waitForSelector("text=資料備份與隱私");
@@ -235,6 +255,23 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
     ok(/已取得 臺北市 最近 4 季官方資料/.test(lv) && /共 4 季（.*線上更新/.test(lv), "線上下載內政部最近 4 季實價登錄、合併後更新地圖");
     await page.waitForTimeout(500); const nl2 = await page.locator(".hr-maplabel").count(); ok(nl2 === 12, "更新後地圖仍為 12 區（" + nl2 + "）");
     await page.getByRole("button", { name: "改回內建快照" }).click();
+    // 自訂實價登錄期間
+    await page.getByRole("tab", { name: "自訂年月" }).click();
+    await page.getByLabel("開始年份").selectOption("2026");
+    await page.getByLabel("開始月份").selectOption("01");
+    await page.getByLabel("結束年份").selectOption("2025");
+    ok((await text()).includes("開始月份不能晚於結束月份"), "自訂期間：開始晚於結束時提示錯誤");
+    await page.getByLabel("開始年份").selectOption("2024");
+    await page.getByLabel("結束年份").selectOption("2024");
+    await page.getByLabel("結束月份").selectOption("12");
+    await page.getByRole("button", { name: /抓取 臺北市 2024\/01～2024\/12 資料/ }).click();
+    await page.waitForSelector("text=/已取得 臺北市 交易期間|無法連線|尚未發布/", { timeout: 240000 });
+    const rv = await text();
+    ok(rv.includes("已取得 臺北市 交易期間 2024/01～2024/12") && rv.includes("交易期間 2024/01～2024/12（"), "自訂期間 2024/01～2024/12：自動下載 5 季並更新地圖");
+    await page.waitForTimeout(500); const nl3 = await page.locator(".hr-maplabel").count(); ok(nl3 === 12, "自訂期間地圖 12 區（" + nl3 + "）");
+    await shot("06c-market-range");
+    await page.getByRole("button", { name: "改回內建快照" }).click();
+    await page.getByRole("tab", { name: "最近 4 季" }).click();
   }
   const mt0 = await text();
   ok(!mt0.includes("手動登錄行情") && !mt0.includes("行情紀錄") && !mt0.includes("資料來源與串接狀態"), "行情頁不再顯示手動登錄、行情紀錄與資料來源");

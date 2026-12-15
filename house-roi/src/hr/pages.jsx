@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, Upload, Copy, Trash2, GitCompare, History, Plus, Printer, Image, Link2, Download, Moon, Sun } from "lucide-react";
 import { analyze, compareRows, demoProperty, healthScore, CALC_VERSION } from "./finance.js";
 import { COUNTIES, SOURCES, MIN_SAMPLES, fetchLatestCounty, seasonLabel, COUNTY_CODE, parseMoiRecords, statsFromRecords } from "./market.js";
+import { fetchCountyRange, validateRange, RANGE_MAX_MONTHS } from "./marketRange.js";
 import { SNAPSHOT, SNAPSHOT_PERIOD } from "./marketData.js";
 import { MarketMap, MapLegend } from "./map.jsx";
 import { useStore, createProperty, updateProperty, deleteProperty, duplicateProperty, toggleCompare, saveVersion, restoreVersion, setSettings, exportBackup, importBackup, wipeAll, setCurrent, STATUSES } from "./store.js";
@@ -12,6 +13,24 @@ import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView } from ".
 const LIVE_KEY = "hr-live-moi";
 const readLive = () => { try { return JSON.parse(localStorage.getItem(LIVE_KEY) || "{}"); } catch { return {}; } };
 
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymNow = (back = 0) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - back); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`; };
+const ymText = (ym) => { const [y, m] = ym.split("-"); return `${y}/${m}`; };
+const YEARS = (() => { const out = []; for (let y = new Date().getFullYear(); y >= 2012; y--) out.push({ value: String(y), label: `${y}（${y - 1911}）` }); return out; })();
+const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: pad2(i + 1), label: `${i + 1} 月` }));
+
+function YM({ label, value, onChange }) {
+  const [y, m] = value.split("-");
+  return (
+    <label className="hr-field"><span className="hr-field-l">{label}</span>
+      <span className="hr-ym">
+        <select aria-label={label + "年份"} value={y} onChange={(e) => onChange(`${e.target.value}-${m}`)}>{YEARS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        <select aria-label={label + "月份"} value={m} onChange={(e) => onChange(`${y}-${e.target.value}`)}>{MONTHS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+      </span>
+    </label>
+  );
+}
+
 const slim = (stats) => stats.filter((x) => x.type === "住宅" || x.type === "全部").map(({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd, batchRecs, batchGroups }) => ({ district, type, samples, unitP25, unitP50, unitP75, totalP50, periodStart, periodEnd, batchRecs, batchGroups }));
 
 function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
@@ -19,13 +38,27 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
   const [live, setLive] = useState(readLive);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState(null);
+  const [mode, setMode] = useState("recent");
+  const [from, setFrom] = useState(ymNow(12));
+  const [to, setTo] = useState(ymNow(1));
+  const rangeErr = mode === "range" ? validateRange(from, to) : null;
   const L = live[county];
   const rows = useMemo(() => (L
     ? L.stats.filter((x) => x.type === "住宅" && x.unitP50 > 0)
     : SNAPSHOT.filter((x) => x.county === county)
   ).slice().sort((a, b) => b.unitP50 - a.unitP50), [L, county]);
   const sel = rows.find((r) => r.district === district) || (rows.length === 1 && rows[0].district === county ? rows[0] : null);
-  const srcText = L?.file ? `匯入檔案 ${L.file}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")}，交易日期近 12 個月）` : L ? `內政部實價登錄 ${L.seasons?.length > 1 ? `${seasonLabel(L.seasons[0])}～${seasonLabel(L.seasons[L.seasons.length - 1])} 共 ${L.seasons.length} 季` : seasonLabel(L.season)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上更新，交易日期近 12 個月）` : `內建快照：內政部實價登錄 ${SNAPSHOT_PERIOD}`;
+  const srcText = L?.range ? `內政部實價登錄 交易期間 ${ymText(L.range.from)}～${ymText(L.range.to)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上抓取 ${L.seasons.length} 季資料${L.dataEnd ? `，最新成交到 ${L.dataEnd}` : ""}）` : L?.file ? `匯入檔案 ${L.file}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")}，交易日期近 12 個月）` : L ? `內政部實價登錄 ${L.seasons?.length > 1 ? `${seasonLabel(L.seasons[0])}～${seasonLabel(L.seasons[L.seasons.length - 1])} 共 ${L.seasons.length} 季` : seasonLabel(L.season)}（${new Date(L.fetchedAt).toLocaleDateString("zh-TW")} 線上更新，交易日期近 12 個月）` : `內建快照：內政部實價登錄 ${SNAPSHOT_PERIOD}`;
+  const fetchRange = async () => {
+    if (rangeErr) return;
+    setBusy("下載官方資料中…"); setMsg(null);
+    const r = await fetchCountyRange(county, { from, to, onProgress: (t) => setBusy(t + "…") });
+    setBusy("");
+    if (!r.ok) { setMsg({ kind: "warn", t: r.reason + "。目前地圖未變更。" }); return; }
+    save({ range: { from, to }, seasons: r.seasons, dataEnd: r.dataEnd, fetchedAt: r.fetchedAt, stats: slim(r.stats) });
+    const late = r.missing.length ? `；${r.missing.map(seasonLabel).join("、")} 內政部尚未發布，最新成交只到 ${r.dataEnd}` : "";
+    setMsg({ kind: r.missing.length ? "warn" : "good", t: `已取得 ${county} 交易期間 ${ymText(from)}～${ymText(to)} 的官方資料：下載 ${r.seasons.length} 季（${r.seasons.map(seasonLabel).join("、")}），期間內有效成交 ${r.log.kept} 筆（含店面等非住宅）（排除特殊交易 ${r.log.special}、純土地 ${r.log.landOnly}、期間外 ${r.log.outOfRange}）${late}。` });
+  };
   const refresh = async () => {
     setBusy("下載官方資料中…"); setMsg(null);
     const r = await fetchLatestCounty(county, { onProgress: (t) => setBusy(t + "…") });
@@ -66,8 +99,25 @@ function DistrictMap({ county, setCounty, district, setDistrict, cur }) {
         <MarketMap county={county} rows={rows} selected={district} onPick={setDistrict} />
         <MapLegend rows={rows} />
         <p className="hr-small">資料：{srcText}。住宅＝電梯大樓、華廈、公寓、透天厝、套房；已扣除車位價格與面積，並排除特殊交易與純土地交易。樣本少於 {MIN_SAMPLES} 筆的區以斜體標示，僅供參考。點地圖上的區可查看細節。</p>
+        <div className="hr-sub">實價登錄期間</div>
+        <div className="hr-chips" role="tablist">
+          <button role="tab" aria-selected={mode === "recent"} className={"hr-chip" + (mode === "recent" ? " on" : "")} onClick={() => setMode("recent")}>最近 4 季</button>
+          <button role="tab" aria-selected={mode === "range"} className={"hr-chip" + (mode === "range" ? " on" : "")} onClick={() => setMode("range")}>自訂年月</button>
+        </div>
+        {mode === "range" && (
+          <>
+            <div className="hr-range">
+              <YM label="開始" value={from} onChange={setFrom} />
+              <YM label="結束" value={to} onChange={setTo} />
+            </div>
+            <p className="hr-small">依「交易日期」篩選，最長 {RANGE_MAX_MONTHS} 個月，最早 2012 年 8 月。系統會自動下載涵蓋該期間的季別資料（多抓結束後 1 季以納入較晚登記的成交）。</p>
+            {rangeErr && <Note kind="warn">{rangeErr}</Note>}
+          </>
+        )}
         <div className="hr-row wrap">
-          <button className="hr-btn" disabled={!!busy} onClick={refresh}><RefreshCw size={16} className={busy ? "spin" : ""} />{busy || `更新 ${county} 最近 4 季官方資料`}</button>
+          {mode === "range"
+            ? <button className="hr-btn" disabled={!!busy || !!rangeErr} onClick={fetchRange}><RefreshCw size={16} className={busy ? "spin" : ""} />{busy || `抓取 ${county} ${ymText(from)}～${ymText(to)} 資料`}</button>
+            : <button className="hr-btn" disabled={!!busy} onClick={refresh}><RefreshCw size={16} className={busy ? "spin" : ""} />{busy || `更新 ${county} 最近 4 季官方資料`}</button>}
           <button className="hr-btn ghost sm" onClick={() => fileRef.current?.click()}><Upload size={15} />匯入 CSV</button>
           {L && <button className="hr-btn ghost sm" onClick={() => { const n = { ...readLive() }; delete n[county]; try { localStorage.setItem(LIVE_KEY, JSON.stringify(n)); } catch { /* 無痕模式 */ } setLive(n); setMsg(null); }}>改回內建快照</button>}
         </div>
@@ -276,7 +326,7 @@ export function Settings() {
       <Card title="顯示設定">
         <div className="hr-row wrap">
           <button className="hr-btn ghost sm" onClick={() => setSettings({ theme: s.settings.theme === "dark" ? "light" : "dark" })}>{s.settings.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}{s.settings.theme === "dark" ? "淺色模式" : "深色模式"}</button>
-          <button className="hr-btn ghost sm" onClick={() => setSettings({ pro: !s.settings.pro })}>{s.settings.pro ? "切換為初學者模式" : "切換為專業模式"}</button>
+          <button className="hr-btn ghost sm" onClick={() => setSettings({ pro: !s.settings.pro })}>{s.settings.pro ? "切換為初學者模式" : "切換為投資者模式"}</button>
         </div>
       </Card>
       <Card title="資料來源與串接狀態">

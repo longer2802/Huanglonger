@@ -135,3 +135,39 @@ describe("v0.3.0 房貸試算", () => {
     expect(calcLoan({ mode: "loan", loan: 0, rate: 2, years: 30 }).ok).toBe(false);
   });
 });
+
+import { validateRange, seasonsForRange, fetchCountyRange, seasonOf, monthsBetween } from "../hr/marketRange.js";
+describe("v0.4.0 自訂交易期間", () => {
+  const today = new Date(2026, 11, 15);
+  it("期間驗證與季別換算", () => {
+    expect(seasonOf("2024-01")).toBe("113S1");
+    expect(seasonOf("2024-12")).toBe("113S4");
+    expect(monthsBetween("2024-01", "2024-12")).toBe(12);
+    expect(seasonsForRange("2024-01", "2024-12")).toEqual(["113S1", "113S2", "113S3", "113S4", "114S1"]);
+    expect(seasonsForRange("2012-01", "2012-12")).toEqual(["101S4", "102S1"]);
+    expect(validateRange("2024-01", "2024-12", today)).toBeNull();
+    expect(validateRange("2024-12", "2024-01", today)).toContain("不能晚於結束");
+    expect(validateRange("2011-01", "2012-12", today)).toContain("2012 年 8 月");
+    expect(validateRange("2026-01", "2027-01", today)).toContain("不能晚於本月");
+    expect(validateRange("2020-01", "2024-01", today)).toContain("最長 36");
+  });
+  it("依交易日期篩選，略過尚未發布的季別", async () => {
+    const seasonCsv = (s) => {
+      const map = { "115S2": ["1150415", "1150520", "1150301"], "115S3": ["1150801", "1150630"] };
+      if (!map[s]) return "<html>尚未提供</html>";
+      const rows = [H1, H2];
+      map[s].forEach((d, i) => rows.push(row("丁區", d, "華廈", 33.05785, 10000000 + i * 1000000, "", s + i)));
+      return rows.join("\n");
+    };
+    const fetchImpl = async (u) => ({ ok: true, text: async () => seasonCsv(/season=(\w+)/.exec(u)[1]) });
+    const r = await fetchCountyRange("臺北市", { from: "2026-04", to: "2026-07", fetchImpl, today });
+    expect(r.ok).toBe(true);
+    expect(r.seasons).toEqual(["115S2", "115S3"]);
+    expect(r.missing).toEqual(["115S4"]);
+    const z = r.stats.find((x) => x.district === "丁區" && x.type === "住宅");
+    expect(z.samples).toBe(3); // 3/1 與 8/1 在期間外
+    expect(r.log.outOfRange).toBe(2);
+    expect(r.dataEnd).toBe("2026-06-30");
+    expect((await fetchCountyRange("臺北市", { from: "2026-07", to: "2026-04", fetchImpl, today })).ok).toBe(false);
+  });
+});
