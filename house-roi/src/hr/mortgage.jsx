@@ -48,7 +48,7 @@ export function LoanCalc() {
       <Card title="房貸壽險（選填）">
         <p className="hr-small">保費由銀行貸款支付時填寫，以本息平均攤還；沒有投保請留 0。</p>
         <div className="hr-grid">
-          <NumField label="房貸壽險貸款金額" unit="元" value={f.lifeAmt} onChange={up("lifeAmt")} min={0} hint={f.lifeAmt > 0 ? "約 " + wan(f.lifeAmt) : ""} />
+          <NumField label="房貸壽險貸款金額" unit="萬" wan value={f.lifeAmt} onChange={up("lifeAmt")} min={0} hint={f.lifeAmt > 0 ? money(f.lifeAmt) : "單位：萬元"} />
           <NumField label="房貸壽險年期" unit="年" value={f.lifeYears} onChange={up("lifeYears")} min={1} max={40} />
           <NumField label="房貸壽險年利率" unit="%" value={f.lifeRate} onChange={up("lifeRate")} min={0} max={20} />
         </div>

@@ -39,7 +39,7 @@ function ListEditor({ items, onChange, fields, addLabel, make }) {
         <div className="hr-list-row" key={i}>
           {fields.map((f) => f.text
             ? <TextField key={f.k} label={f.t} value={it[f.k]} onChange={(v) => upd(i, f.k, v)} />
-            : <NumField key={f.k} label={f.t} unit={f.u} value={it[f.k]} onChange={(v) => upd(i, f.k, v)} />)}
+            : <NumField key={f.k} label={f.t} unit={f.u} wan={f.wan} value={it[f.k]} onChange={(v) => upd(i, f.k, v)} />)}
           <button className="hr-icon danger" aria-label="刪除" onClick={() => onChange(items.filter((_, j) => j !== i))}><Trash2 size={18} /></button>
         </div>
       ))}
@@ -56,12 +56,13 @@ function ExtraLoans({ items, onChange, m }) {
     <div className="hr-list">
       {items.map((it, i) => {
         const pay = m?.extraMonthlyPaymentEach?.[i];
+        const preSum = (it.prepayments || []).reduce((s, q) => s + (+q.amount > 0 ? +q.amount : 0), 0);
         return (
           <div className="hr-extra" key={i}>
             <div className="hr-extra-h"><b>{it.name || `額外貸款 ${i + 1}`}</b><button className="hr-icon danger" aria-label="刪除額外貸款" onClick={() => onChange(items.filter((_, j) => j !== i))}><Trash2 size={18} /></button></div>
             <div className="hr-grid">
               <TextField label="貸款名稱" value={it.name} onChange={(v) => upd(i, "name", v)} placeholder="例如 自住屋增貸" />
-              <NumField label="額外貸款金額" unit="元" value={it.amount} min={0} onChange={(v) => upd(i, "amount", v)} hint={it.amount > 0 ? "約 " + wan(it.amount) : ""} />
+              <NumField label="額外貸款金額" wan unit="萬" value={it.amount} min={0} onChange={(v) => upd(i, "amount", v)} hint={it.amount > 0 ? money(it.amount) : "單位：萬元"} />
               <NumField label="額外貸款年利率" unit="%" value={it.rate} min={0} onChange={(v) => upd(i, "rate", v)} />
               <NumField label="額外貸款年限" unit="年" value={it.years} min={0} max={50} onChange={(v) => upd(i, "years", v)} />
               {it.type !== "interest" && <NumField label="額外貸款寬限期" unit="年" value={it.graceYears} min={0} onChange={(v) => upd(i, "graceYears", v)} />}
@@ -70,7 +71,8 @@ function ExtraLoans({ items, onChange, m }) {
             {pay !== undefined && it.amount > 0 && <p className="hr-small">第 1 期月付 <b>{money(pay)}</b>{it.type === "interest" ? `，第 ${it.years} 年底需一次還本剩餘本金` : ""}</p>}
             <b className="hr-sub">此筆貸款的提前還款</b>
             <ListEditor items={it.prepayments || []} onChange={(v) => upd(i, "prepayments", v)} addLabel="新增此筆提前還款" make={() => ({ year: 3, amount: Math.min(500000, +it.amount || 500000) })}
-              fields={[{ k: "year", t: "提前還款：第幾年底", u: "年" }, { k: "amount", t: "提前還款金額", u: "元" }]} />
+              fields={[{ k: "year", t: "提前還款：第幾年底", u: "年" }, { k: "amount", t: "提前還款金額", u: "萬", wan: true }]} />
+            {it.amount > 0 && preSum > it.amount && <Note kind="warn">提前還款合計 {money(preSum)} 超過此筆貸款金額 {money(it.amount)}，超過的部分不會計入（貸款還清即停止）。請確認金額，單位為「萬」。</Note>}
             {(it.prepayments || []).some((q) => q.amount > 0) && <p className="hr-small">提前還款於該年最後一期扣除，之後依剩餘期數重新攤還（期限不變、月付降低）；只繳息者之後利息降低、到期只還剩餘本金。</p>}
           </div>
         );
@@ -175,7 +177,7 @@ export function Editor({ p, set, step, setStep, pro }) {
           <Card title="房貸壽險">
             <p className="hr-small">保費由銀行貸款支付時填寫：輸入保費貸款金額、年期與年利率，以本息平均攤還，月付計入每月還款與現金流，出售時扣除剩餘餘額。沒有投保請留 0。</p>
             <div className="hr-grid">
-              <NumField label="房貸壽險貸款金額" unit="元" value={p.lifeIns?.amount || 0} min={0} onChange={(v) => set({ lifeIns: { years: 20, rate: 2.2, ...(p.lifeIns || {}), amount: v } })} hint={p.lifeIns?.amount > 0 ? "約 " + wan(p.lifeIns.amount) : ""} />
+              <NumField label="房貸壽險貸款金額" wan unit="萬" value={p.lifeIns?.amount || 0} min={0} onChange={(v) => set({ lifeIns: { years: 20, rate: 2.2, ...(p.lifeIns || {}), amount: v } })} hint={p.lifeIns?.amount > 0 ? money(p.lifeIns.amount) : "單位：萬元"} />
               <NumField label="房貸壽險年期" unit="年" value={p.lifeIns?.years ?? 20} min={0} max={40} onChange={(v) => set({ lifeIns: { amount: 0, rate: 2.2, ...(p.lifeIns || {}), years: v } })} />
               <NumField label="房貸壽險年利率" unit="%" value={p.lifeIns?.rate ?? 2.2} min={0} onChange={(v) => set({ lifeIns: { amount: 0, years: 20, ...(p.lifeIns || {}), rate: v } })} />
             </div>
@@ -190,7 +192,7 @@ export function Editor({ p, set, step, setStep, pro }) {
             <>
               <Card title="提前還款（主房貸）">
                 <ListEditor items={p.prepayments || []} onChange={(v) => set({ prepayments: v })} addLabel="新增提前還款" make={() => ({ year: 3, amount: 500000 })}
-                  fields={[{ k: "year", t: "第幾年底", u: "年" }, { k: "amount", t: "金額", u: "元" }]} />
+                  fields={[{ k: "year", t: "第幾年底", u: "年" }, { k: "amount", t: "金額", u: "萬", wan: true }]} />
                 <p className="hr-small">提前還款於該年最後一期扣除，之後依剩餘期數重新攤還（期限不變、月付降低）。</p>
               </Card>
               <Card title="未來利率變動（主房貸）">
