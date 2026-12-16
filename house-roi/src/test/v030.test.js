@@ -171,3 +171,32 @@ describe("v0.4.0 自訂交易期間", () => {
     expect((await fetchCountyRange("臺北市", { from: "2026-07", to: "2026-04", fetchImpl, today })).ok).toBe(false);
   });
 });
+
+describe("v0.4.2 房貸壽險", () => {
+  it("保費貸款以本息平均攤還，計入月付與現金流，不影響初期投入", async () => {
+    const { analyze, demoProperty } = await import("../hr/finance.js");
+    const base = analyze(demoProperty(), { lite: true }).m;
+    const a = analyze({ ...demoProperty(), lifeIns: { amount: 1000000, years: 20, rate: 2.2 } }, { lite: true });
+    const r = 0.022 / 12, n = 240, pay = (1000000 * r) / (1 - Math.pow(1 + r, -n));
+    expect(a.m.lifeMonthlyPayment).toBeCloseTo(pay, 2);
+    expect(a.m.totalMonthlyPayment).toBeCloseTo(base.totalMonthlyPayment + pay, 2);
+    expect(a.m.extraMonthlyPayment).toBe(base.extraMonthlyPayment);
+    expect(a.m.equity0).toBe(base.equity0);
+    expect(a.m.monthlyCF).toBeLessThan(base.monthlyCF);
+    expect(a.m.lifeAmount).toBe(1000000);
+    expect(a.extraScheds.some((x) => x.name.startsWith("房貸壽險"))).toBe(true);
+    expect(base.lifeMonthlyPayment).toBe(0);
+  });
+  it("驗證：金額為負或年期為 0 時提示", async () => {
+    const { analyze, demoProperty } = await import("../hr/finance.js");
+    expect(analyze({ ...demoProperty(), lifeIns: { amount: -1, years: 20, rate: 2 } }).errors).toContain("房貸壽險：貸款金額不可為負數");
+    expect(analyze({ ...demoProperty(), lifeIns: { amount: 500000, years: 0, rate: 2 } }).errors).toContain("房貸壽險：年期必須大於 0");
+  });
+  it("初學者房貸試算加入房貸壽險", async () => {
+    const { calcLoan } = await import("../hr/mortgage.jsx");
+    const r = calcLoan({ mode: "loan", loan: 10000000, rate: 2, years: 30, grace: 0, type: "annuity", lifeAmt: 600000, lifeYears: 20, lifeRate: 2.2 });
+    const q = 0.022 / 12, pay = (600000 * q) / (1 - Math.pow(1 + q, -240));
+    expect(r.life.pay).toBeCloseTo(pay, 2);
+    expect(calcLoan({ mode: "loan", loan: 10000000, rate: 2, years: 30, grace: 0, type: "annuity" }).life).toBe(null);
+  });
+});

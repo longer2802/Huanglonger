@@ -4,7 +4,7 @@ import { Card, Metric, Note, Seg, NumField, Table, Chart } from "./ui.jsx";
 import { money, wan } from "./fmt.js";
 
 const KEY = "hr-loan-calc";
-const DEF = { mode: "price", price: 15000000, ltv: 80, loan: 12000000, rate: 2.2, years: 30, grace: 0, type: "annuity" };
+const DEF = { mode: "price", price: 15000000, ltv: 80, loan: 12000000, rate: 2.2, years: 30, grace: 0, type: "annuity", lifeAmt: 0, lifeYears: 20, lifeRate: 2.2 };
 const load = () => { try { return { ...DEF, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return DEF; } };
 
 // 單純房貸試算：輸入房價＋成數（或直接輸入貸款金額）、利率、年限、寬限期、還款方式
@@ -19,7 +19,11 @@ export function calcLoan(f) {
   const totalPaid = s.rows.reduce((t, r) => t + r.payment, 0);
   const totalInterest = s.rows.reduce((t, r) => t + r.interest, 0);
   const maxPay = Math.max(...s.rows.map((r) => r.payment));
-  return { ok: true, principal, years, grace, first, after, maxPay, totalPaid, totalInterest, down: f.mode === "price" ? (+f.price || 0) - principal : null, yearly: yearlyLoan(s, years) };
+  // 房貸壽險：保費貸款，本息平均攤還
+  const lifeAmt = +f.lifeAmt || 0, lifeYears = +f.lifeYears || 0;
+  const ls = lifeAmt > 0 && lifeYears > 0 ? mortgageSchedule({ principal: lifeAmt, annualRate: +f.lifeRate || 0, years: lifeYears, graceYears: 0, type: "annuity" }) : null;
+  const life = ls && ls.rows.length ? { amount: lifeAmt, years: lifeYears, pay: ls.rows[0].payment, interest: ls.rows.reduce((t, r) => t + r.interest, 0), total: ls.rows.reduce((t, r) => t + r.payment, 0) } : null;
+  return { ok: true, principal, years, grace, first, after, maxPay, totalPaid, totalInterest, life, down: f.mode === "price" ? (+f.price || 0) - principal : null, yearly: yearlyLoan(s, years) };
 }
 
 export function LoanCalc() {
@@ -41,6 +45,14 @@ export function LoanCalc() {
         </div>
         <Seg small options={[{ value: "annuity", label: "本息平均攤還" }, { value: "principal", label: "本金平均攤還" }]} value={f.type} onChange={up("type")} />
       </Card>
+      <Card title="房貸壽險（選填）">
+        <p className="hr-small">保費由銀行貸款支付時填寫，以本息平均攤還；沒有投保請留 0。</p>
+        <div className="hr-grid">
+          <NumField label="房貸壽險貸款金額" unit="元" value={f.lifeAmt} onChange={up("lifeAmt")} min={0} hint={f.lifeAmt > 0 ? "約 " + wan(f.lifeAmt) : ""} />
+          <NumField label="房貸壽險年期" unit="年" value={f.lifeYears} onChange={up("lifeYears")} min={1} max={40} />
+          <NumField label="房貸壽險年利率" unit="%" value={f.lifeRate} onChange={up("lifeRate")} min={0} max={20} />
+        </div>
+      </Card>
       {!r.ok ? <Note kind="warn">請輸入貸款金額（或房價與成數）與貸款年限。</Note> : <>
         <Card title="試算結果">
           <div className="hr-metrics">
@@ -52,6 +64,12 @@ export function LoanCalc() {
             <Metric label="總利息" value={money(r.totalInterest)} />
             <Metric label="本息合計" value={money(r.totalPaid)} />
           </div>
+          {r.life && <div className="hr-metrics">
+            <Metric label="房貸壽險每月還款" value={money(r.life.pay)} />
+            <Metric label="房貸壽險總利息" value={money(r.life.interest)} />
+            <Metric label={r.grace > 0 ? "寬限期後每月合計（房貸＋壽險）" : "每月合計（房貸＋壽險，第 1 期）"} value={money(r.after + r.life.pay)} big />
+          </div>}
+          {r.life && r.life.years !== r.years && <p className="hr-small">房貸壽險年期 {r.life.years} 年與房貸 {r.years} 年不同，壽險還完後每月合計會改變。</p>}
           {r.grace > 0 && <Note kind="warn">寬限期結束後月付會增加 {money(r.after - r.first)}，且總利息比沒有寬限期更多。</Note>}
         </Card>
         <Card title="每年還款與剩餘本金">

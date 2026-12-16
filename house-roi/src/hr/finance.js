@@ -12,6 +12,7 @@ export function blankProperty() {
     floor: "", layout: "", parking: "", url: "", notes: "", photos: [], mode: "C", status: "評估中",
     askingPrice: 0, price: 0, downPayment: 0, loanRate: 2.2, loanYears: 30, graceYears: 0, repayType: "annuity",
     prepayments: [], rateChanges: [],
+    lifeIns: { amount: 0, years: 20, rate: 2.2 }, // 房貸壽險：保費以貸款支付（金額、年期、年利率），本息平均攤還
     extraLoans: [], // 額外貸款：{ name, amount, rate, years, graceYears, type: annuity|principal|interest, prepayments: [{ year, amount }] }
     buyCosts: { agent: 0, deedTax: 0, stampTax: 0, registration: 0, scrivener: 0, loanSetup: 0, other: 0 },
     initCosts: { renovation: 0, furniture: 0, repair: 0 },
@@ -66,6 +67,12 @@ export function validate(p) {
     }
     if (x.type !== "interest" && (num(x.graceYears) < 0 || (num(x.graceYears) >= num(x.years) && num(x.years) > 0))) e.push(`${nm}：寬限期必須小於貸款年限`);
   });
+  const li = p.lifeIns || {};
+  if (num(li.amount) < 0) e.push("房貸壽險：貸款金額不可為負數");
+  if (num(li.amount) > 0) {
+    if (!(num(li.years) > 0)) e.push("房貸壽險：年期必須大於 0");
+    if (num(li.rate) < 0) e.push("房貸壽險：年利率不可為負數");
+  }
   if (num(p.vacancyMonths) < 0 || num(p.vacancyMonths) > 12) e.push("空租月數須介於 0～12");
   if (num(p.rent) < 0) e.push("租金不可為負數");
   if (num(p.sellCostPct) < 0 || num(p.sellCostPct) >= 100) e.push("出售成本比例須介於 0～100%");
@@ -177,7 +184,9 @@ export function analyze(p0, opts = {}) {
   const extras = (p.extraLoans || []).filter((x) => num(x.amount) > 0);
   const extraTotal = extras.reduce((s, x) => s + num(x.amount), 0);
   const equity0 = down + txCosts + initCosts - extraTotal; // 額外貸款支應的自備款不算自有資金
-  const extraScheds = extras.map((x) => ({ src: x, name: x.name || "", amount: num(x.amount), rate: num(x.rate), years: num(x.years), type: x.type || "annuity", sched: mortgageSchedule({ principal: x.amount, annualRate: x.rate, years: x.years, graceYears: x.type === "interest" ? 0 : x.graceYears, type: x.type || "annuity", prepayments: x.prepayments || [] }) }));
+  const lifeAmt = num(p.lifeIns?.amount);
+  const life = lifeAmt > 0 ? { name: "房貸壽險（保費貸款）", amount: lifeAmt, rate: num(p.lifeIns.rate), years: num(p.lifeIns.years), graceYears: 0, type: "annuity", life: true } : null; // 保費由貸款支付，不影響初期投入
+  const extraScheds = [...extras, ...(life ? [life] : [])].map((x) => ({ src: x, name: x.name || "", amount: num(x.amount), rate: num(x.rate), years: num(x.years), type: x.type || "annuity", sched: mortgageSchedule({ principal: x.amount, annualRate: x.rate, years: x.years, graceYears: x.type === "interest" ? 0 : x.graceYears, type: x.type || "annuity", prepayments: x.prepayments || [] }) }));
   const sched = mortgageSchedule({ principal: loan, annualRate: p.loanRate, years: p.loanYears, graceYears: p.graceYears, type: p.repayType, prepayments: p.prepayments, rateChanges: p.rateChanges });
   const lyMain = yearlyLoan(sched, simYears);
   const lyExtra = extraScheds.map((x) => yearlyLoan(x.sched, simYears));
@@ -220,7 +229,8 @@ export function analyze(p0, opts = {}) {
   const firstPay = sched.rows.length ? sched.rows[0].payment : 0;
   const graceM = Math.round(num(p.graceYears) * 12);
   const afterGracePay = graceM > 0 && sched.rows[graceM] ? sched.rows[graceM].payment : null;
-  const extraFirstPay = extraScheds.reduce((s, x) => s + (x.sched.rows[0]?.payment || 0), 0);
+  const extraFirstPay = extraScheds.filter((x) => !x.src.life).reduce((s, x) => s + (x.sched.rows[0]?.payment || 0), 0);
+  const lifeFirstPay = extraScheds.filter((x) => x.src.life).reduce((s, x) => s + (x.sched.rows[0]?.payment || 0), 0);
   const flowsH = [-equity0, ...years.slice(0, H).map((r, i) => r.cf + (i === H - 1 ? r.saleNet : 0))];
   const irrH = opts.lite ? { ok: false, reason: "未計算" } : irr(flowsH);
   const d = num(p.discountRate) / 100;
@@ -229,7 +239,7 @@ export function analyze(p0, opts = {}) {
     monthlyRent: ri.monthly, grossRent: ri.gross, effectiveRent: ri.effective, vacancyLoss: ri.gross - ri.effective,
     opex: opex0, capex: capex0, rentalTax: tax0, noi: ri.effective - opex0,
     grossYield: ri.gross / price, netYield: (ri.effective - opex0) / price, fullCostNetYield: (ri.effective - opex0) / (price + txCosts + initCosts),
-    monthlyPayment: firstPay, extraTotal, extraMonthlyPayment: extraFirstPay, extraMonthlyPaymentEach: (p.extraLoans || []).map((x) => { const e = extraScheds.find((z) => z.src === x); return e ? e.sched.rows[0]?.payment || 0 : 0; }), totalMonthlyPayment: firstPay + extraFirstPay, extraBalanceH: yH.extraBalance, afterGracePayment: afterGracePay, annualDebt: y1.debt, principal1: y1.principal, interest1: y1.interest,
+    monthlyPayment: firstPay, extraTotal, extraMonthlyPayment: extraFirstPay, extraMonthlyPaymentEach: (p.extraLoans || []).map((x) => { const e = extraScheds.find((z) => z.src === x); return e ? e.sched.rows[0]?.payment || 0 : 0; }), lifeAmount: lifeAmt > 0 ? lifeAmt : 0, lifeMonthlyPayment: lifeFirstPay, totalMonthlyPayment: firstPay + extraFirstPay + lifeFirstPay, extraBalanceH: yH.extraBalance, afterGracePayment: afterGracePay, annualDebt: y1.debt, principal1: y1.principal, interest1: y1.interest,
     cfPre1: y1.cfPre, cf1: y1.cf, monthlyCF: y1.cfPre / 12, monthlyCFPost: y1.cf / 12,
     coc: equity0 > 0 ? y1.cfPre / equity0 : null, cocPost: equity0 > 0 ? y1.cf / equity0 : null,
     equityRoi: equity0 > 0 ? (y1.cfPre + y1.principal) / equity0 : null,
@@ -348,6 +358,7 @@ export function applyScenario(p, s) {
   q.loanRate = Math.max(0, num(p.loanRate) + rd);
   q.rateChanges = (p.rateChanges || []).map((x) => ({ ...x, rate: Math.max(0, num(x.rate) + rd) }));
   q.extraLoans = (p.extraLoans || []).map((x) => ({ ...x, rate: Math.max(0, num(x.rate) + rd) }));
+  if (p.lifeIns) q.lifeIns = { ...p.lifeIns, rate: Math.max(0, num(p.lifeIns.rate) + rd) };
   const cf = num(s.costFactor, 1);
   q.opex = scaleObj(p.opex, cf); q.capex = num(p.capex) * cf;
   return q;

@@ -172,6 +172,15 @@ export function Editor({ p, set, step, setStep, pro }) {
             <Seg small options={[{ value: "annuity", label: "本息平均攤還" }, { value: "principal", label: "本金平均攤還" }]} value={p.repayType} onChange={(v) => set({ repayType: v })} />
             <p className="hr-small">貸款成數及寬限期僅為試算條件，不代表銀行一定核准。</p>
           </Card>
+          <Card title="房貸壽險">
+            <p className="hr-small">保費由銀行貸款支付時填寫：輸入保費貸款金額、年期與年利率，以本息平均攤還，月付計入每月還款與現金流，出售時扣除剩餘餘額。沒有投保請留 0。</p>
+            <div className="hr-grid">
+              <NumField label="房貸壽險貸款金額" unit="元" value={p.lifeIns?.amount || 0} min={0} onChange={(v) => set({ lifeIns: { years: 20, rate: 2.2, ...(p.lifeIns || {}), amount: v } })} hint={p.lifeIns?.amount > 0 ? "約 " + wan(p.lifeIns.amount) : ""} />
+              <NumField label="房貸壽險年期" unit="年" value={p.lifeIns?.years ?? 20} min={0} max={40} onChange={(v) => set({ lifeIns: { amount: 0, rate: 2.2, ...(p.lifeIns || {}), years: v } })} />
+              <NumField label="房貸壽險年利率" unit="%" value={p.lifeIns?.rate ?? 2.2} min={0} onChange={(v) => set({ lifeIns: { amount: 0, years: 20, ...(p.lifeIns || {}), rate: v } })} />
+            </div>
+            {m && m.lifeMonthlyPayment > 0 && <p className="hr-small">房貸壽險每月還款 <b>{money(m.lifeMonthlyPayment)}</b></p>}
+          </Card>
           <Card title="額外貸款（他屋抵押增貸、信貸等）">
             <p className="hr-small">例如用另一間房子抵押增貸、理財型房貸或信用貸款，拿來支付這間物件的頭期款或裝潢。額外貸款的金額會從「初期實際投入資金」扣除，每月還款計入現金流，出售時剩餘餘額會一併扣除。</p>
             <ExtraLoans items={p.extraLoans || []} onChange={(v) => set({ extraLoans: v })} m={m} />
@@ -190,7 +199,7 @@ export function Editor({ p, set, step, setStep, pro }) {
               </Card>
             </>
           )}
-          {m && <Card><div className="hr-metrics"><Metric label={m.extraTotal > 0 ? "每月還款合計（第 1 期）" : "每月房貸（第 1 期）"} value={money(m.totalMonthlyPayment)} big />{m.extraTotal > 0 && <Metric label="主房貸月付" value={money(m.monthlyPayment)} />}{m.extraTotal > 0 && <Metric label="額外貸款月付" value={money(m.extraMonthlyPayment)} />}{m.afterGracePayment !== null && <Metric label="主房貸寬限期後月付" value={money(m.afterGracePayment)} cls="warn" />}<Metric label="每年還款合計" value={money(m.annualDebt)} />{m.extraTotal > 0 && <Metric label="初期實際投入資金" value={money(m.equity0)} sub={"已扣除額外貸款 " + money(m.extraTotal)} />}</div></Card>}
+          {m && <Card><div className="hr-metrics"><Metric label={m.extraTotal > 0 || m.lifeMonthlyPayment > 0 ? "每月還款合計（第 1 期）" : "每月房貸（第 1 期）"} value={money(m.totalMonthlyPayment)} big />{(m.extraTotal > 0 || m.lifeMonthlyPayment > 0) && <Metric label="主房貸月付" value={money(m.monthlyPayment)} />}{m.lifeMonthlyPayment > 0 && <Metric label="房貸壽險月付" value={money(m.lifeMonthlyPayment)} />}{m.extraTotal > 0 && <Metric label="額外貸款月付" value={money(m.extraMonthlyPayment)} />}{m.afterGracePayment !== null && <Metric label="主房貸寬限期後月付" value={money(m.afterGracePayment)} cls="warn" />}<Metric label="每年還款合計" value={money(m.annualDebt)} />{m.extraTotal > 0 && <Metric label="初期實際投入資金" value={money(m.equity0)} sub={"已扣除額外貸款 " + money(m.extraTotal)} />}</div></Card>}
         </>
       )}
       {step === "rent" && (
