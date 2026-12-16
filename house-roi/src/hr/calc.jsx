@@ -85,7 +85,8 @@ export function Editor({ p, set, step, setStep, pro }) {
   const m = a.m;
   const sub = (key, k) => (v) => set({ [key]: { ...p[key], [k]: v } });
   const photoRef = useRef(null);
-  const ltv = p.price > 0 ? ((p.price - p.downPayment) / p.price) * 100 : 0;
+  const loanAmt = p.price > 0 ? p.price - (p.downPayment || 0) : 0;
+  const ltv = p.price > 0 ? (loanAmt / p.price) * 100 : 0;
   const live = m && (
     <div className="hr-live">
       <span>月付 <b>{money(m.totalMonthlyPayment)}</b></span>
@@ -134,7 +135,7 @@ export function Editor({ p, set, step, setStep, pro }) {
           <Card title="價格">
             <div className="hr-grid">
               <NumField label="房屋開價" wan unit="萬" value={p.askingPrice} onChange={(v) => set({ askingPrice: v })} min={0} />
-              <NumField label="預計成交價格" wan unit="萬" value={p.price} min={0} hint={p.price > 0 ? money(p.price) : "請輸入，單位：萬元"} onChange={(v) => set({ price: v, downPayment: Math.round(v * (1 - (p.price > 0 ? ltv : 70) / 100)), askingPrice: p.askingPrice || v })} />
+              <NumField label="預計成交價格" wan unit="萬" value={p.price} min={0} hint={p.price > 0 ? money(p.price) : "請輸入，單位：萬元"} onChange={(v) => set({ price: v, downPayment: p.price > 0 ? Math.max(0, v - loanAmt) : Math.round(v * 0.3), askingPrice: p.askingPrice || v })} />
             </div>
           </Card>
           <Card title="購入交易成本">
@@ -163,8 +164,7 @@ export function Editor({ p, set, step, setStep, pro }) {
         <>
           <Card title="貸款條件">
             <div className="hr-grid">
-              <NumField label="頭期款" unit="元" value={p.downPayment} min={0} onChange={(v) => set({ downPayment: v })} hint={p.price > 0 ? `約 ${pct(p.downPayment / p.price)}` : ""} />
-              <NumField label="貸款成數" unit="%" value={+ltv.toFixed(2)} min={0} max={100} onChange={(v) => set({ downPayment: Math.round(p.price * (1 - v / 100)) })} hint={"貸款金額 " + money(Math.max(0, p.price - p.downPayment))} />
+              <NumField label="貸款金額" wan unit="萬" value={loanAmt} min={0} max={p.price > 0 ? p.price / 10000 : undefined} onChange={(v) => set({ downPayment: (p.price || 0) - v })} hint={p.price > 0 ? `${money(loanAmt)}・貸款成數 ${ltv.toFixed(1)}%（自動計算＝貸款金額÷成交價）・頭期款 ${money(p.price - loanAmt)}` : "請先在「成本」輸入預計成交價格"} />
               <NumField label="房貸年利率" unit="%" value={p.loanRate} min={0} onChange={(v) => set({ loanRate: v })} />
               <NumField label="貸款年限" unit="年" value={p.loanYears} min={0} max={50} onChange={(v) => set({ loanYears: v })} />
               <NumField label="寬限期" unit="年" value={p.graceYears} min={0} onChange={(v) => set({ graceYears: v })} />
