@@ -16,6 +16,14 @@ export const SECTIONS = [
 ];
 
 const C = { green: "var(--c1)", gold: "var(--c2)", blue: "var(--c3)", red: "var(--neg)", grey: "var(--c4)" };
+// 年度表共用欄位：營運現金流、提前還款（獨立欄）、實際現金流、剩餘貸款、當年利息
+export const YEAR_CF_COLS = [
+  { k: "opCF", t: "營運現金流", f: money, cls: (r) => signClass(r.opCF) },
+  { k: "prepay", t: "提前還款", f: (v) => (v > 0 ? "−" + money(v) : "—") },
+  { k: "cf", t: "實際現金流", f: money, cls: (r) => signClass(r.cf) },
+  { k: "balance", t: "剩餘貸款", f: money },
+  { k: "interest", t: "當年利息", f: money },
+];
 const irrText = (v, reason) => (v === null || v === undefined ? reason || "無法可靠計算" : pct(v));
 
 function payoffDate(months) {
@@ -28,28 +36,33 @@ function payoffDate(months) {
 export function Overview({ a, p, pro }) {
   const { m, years } = a;
   const [beginnerTip, setTip] = useState(false);
+  const imp = m.prepayImpact, hasPre = !!imp;
   const cash = (
     <Card key="cash" title="① 現金流收益" help="cashflow" className="dash">
       <div className="hr-metrics">
-        <Metric big label="每月平均淨現金流（稅前）" value={money(m.monthlyCF)} cls={signClass(m.monthlyCF)} />
-        <Metric label="年度淨現金流（稅前）" value={money(m.cfPre1)} cls={signClass(m.cfPre1)} sub={m.rentalTax > 0 ? "稅後 " + money(m.cf1) : null} />
+        <Metric big label={hasPre ? "一般營運月現金流（不含提前還款）" : "每月平均淨現金流（稅前）"} value={money(m.monthlyCF)} cls={signClass(m.monthlyCF)} sub={m.rentalTax > 0 ? "稅後 " + money(m.monthlyCFPost) : null} />
+        {hasPre && <Metric label="第 1 年實際現金流（含提前還款）" value={money(m.cfPre1)} cls={signClass(m.cfPre1)} sub={`含主動提前還款 ${money(m.prepay1)}，非營運虧損`} />}
+        {hasPre && m.afterPrepayYear && <Metric label={`提前還款後第 ${m.afterPrepayYear} 年起月現金流`} value={money(m.monthlyCFAfterPrepay)} cls={signClass(m.monthlyCFAfterPrepay)} />}
+        {hasPre && imp.firstYear > 1 && <Metric label={`第 ${imp.firstYear} 年提前還款`} value={money(imp.total)} sub="該年實際現金流會另外減少此金額" />}
+        <Metric label={hasPre ? "第 1 年營運現金流（稅前）" : "年度淨現金流（稅前）"} value={money(m.cfOp1)} cls={signClass(m.cfOp1)} sub={m.rentalTax > 0 ? "稅後 " + money(m.cfOpPost1) : null} />
         <Metric label="每月租金" value={money(m.monthlyRent)} />
         <Metric label="每月平均空租損失" value={money(m.vacancyLoss / 12)} />
         <Metric label="每月平均持有成本" value={money((m.opex + m.capex) / 12)} />
         <Metric label={m.extraTotal > 0 ? "每月房貸本息（含額外貸款）" : "每月房貸本息"} value={money(m.annualDebt / 12)} />
-        <Metric label="自有資金現金報酬率" help="coc" value={pct(m.coc)} cls={signClass(m.coc)} sub={m.rentalTax > 0 ? "稅後 " + pct(m.cocPost) : null} />
+        <Metric label="自有資金現金報酬率" help="coc" value={pct(m.coc)} cls={signClass(m.coc)} sub={hasPre ? (m.cocAfterPrepay !== null ? `一般營運年；提前還款後 ${pct(m.cocAfterPrepay)}` : "一般營運年") : m.rentalTax > 0 ? "稅後 " + pct(m.cocPost) : null} />
       </div>
+      {hasPre && <p className="hr-small">第 1 年包含主動提前還款 {money(imp.total)}；現金報酬率、權益報酬率、DSCR 與壓力測試都以一般營運年（不含提前還款）計算。</p>}
     </Card>
   );
   const prin = (
     <Card key="prin" title="② 本金累積" help="principal" className="dash">
       <div className="hr-metrics">
-        <Metric big label="本年度償還本金" value={money(m.principal1)} />
+        <Metric big label="本年度償還本金" value={money(m.principal1)} sub={hasPre && m.prepay1 > 0 ? `另提前還款 ${money(m.prepay1)}` : null} />
         <Metric label="本年度支付利息" value={money(m.interest1)} />
         <Metric label={`累計償還本金（${m.H} 年）`} value={money(m.cumPrincipalH)} />
         <Metric label={m.extraTotal > 0 ? "第 1 年底剩餘貸款（含額外貸款）" : "第 1 年底剩餘貸款"} value={money(years[0].balance)} />
         <Metric label="第 1 年底房屋淨值" value={money(years[0].equity)} />
-        <Metric label="自有資金權益報酬率" help="equityRoi" value={pct(m.equityRoi)} cls={signClass(m.equityRoi)} />
+        <Metric label="自有資金權益報酬率" help="equityRoi" value={pct(m.equityRoi)} cls={signClass(m.equityRoi)} sub={hasPre ? "一般營運年" : null} />
       </div>
       <p className="hr-small">本金累積屬於房屋權益增加，不是額外收到的現金。</p>
     </Card>
@@ -74,20 +87,21 @@ export function Overview({ a, p, pro }) {
         <div className="hr-metrics six">
           <Metric label="① 毛租金投報率" help="grossYield" value={pct(m.grossYield)} />
           <Metric label="② 淨租金投報率" help="netYield" value={pct(m.netYield)} sub={"全成本 " + pct(m.fullCostNetYield)} />
-          <Metric label="③ 現金報酬率" help="coc" value={pct(m.coc)} cls={signClass(m.coc)} />
-          <Metric label="④ 權益報酬率" help="equityRoi" value={pct(m.equityRoi)} cls={signClass(m.equityRoi)} />
+          <Metric label="③ 現金報酬率" help="coc" value={pct(m.coc)} cls={signClass(m.coc)} sub={hasPre ? "一般營運年" : null} />
+          <Metric label="④ 權益報酬率" help="equityRoi" value={pct(m.equityRoi)} cls={signClass(m.equityRoi)} sub={hasPre ? "一般營運年" : null} />
           <Metric label={`⑤ 資本增值率（${m.H}年）`} help="appreciation" value={pct(m.appreciationRate)} cls={signClass(m.appreciationRate)} />
           <Metric label="⑥ IRR 年化" help="irr" value={irrText(m.irr, m.irrReason)} cls={signClass(m.irr)} />
         </div>
         <button className="hr-link" onClick={() => setTip(!beginnerTip)}>{beginnerTip ? "收起" : "初學者：這些投報率差在哪？"}</button>
         {beginnerTip && (
           <div className="hr-teach">
-            <p>以這間物件為例：毛租金投報率 {pct(m.grossYield)} 只是「滿租年租金 ÷ 房價」。扣掉空租與持有成本後是淨租金投報率 {pct(m.netYield)}；再扣掉房貸本息，你每年實際拿到的現金是 {money(m.cfPre1)}，相對於拿出來的 {money(m.equity0)}，現金報酬率是 {pct(m.coc)}。</p>
+            <p>以這間物件為例：毛租金投報率 {pct(m.grossYield)} 只是「滿租年租金 ÷ 房價」。扣掉空租與持有成本後是淨租金投報率 {pct(m.netYield)}；再扣掉房貸本息，一般營運年你每年實際拿到的現金是 {money(m.cfOp1)}{hasPre ? `（第 1 年另外主動提前還款 ${money(imp.total)}，不算營運虧損）` : ""}，相對於拿出來的 {money(m.equity0)}，現金報酬率是 {pct(m.coc)}。</p>
             <p>所以 4% 的毛投報，<b>不代表每年能領到 4% 的現金</b>。</p>
           </div>
         )}
       </Card>
       {order}
+      {hasPre && <PrepayImpact m={m} imp={imp} />}
       <Card title={`整體投資分析（持有 ${m.H} 年後出售）`} className="dash total">
         <div className="hr-metrics">
           <Metric label="初期實際投入資金" value={money(m.equity0)} sub={m.extraTotal > 0 ? "已扣除額外貸款 " + money(m.extraTotal) : null} />
@@ -99,10 +113,31 @@ export function Overview({ a, p, pro }) {
           <Metric label="DSCR" help="dscr" value={m.dscr === null ? "不適用（無房貸）" : m.dscr.toFixed(2)} cls={m.dscr !== null && m.dscr < 1 ? "neg" : ""} />
           {pro && <Metric label="押金（需返還負債）" help="deposit" value={money(m.deposit)} />}
         </div>
-        {m.dscr !== null && m.dscr < 1 && <Note kind="warn">DSCR 低於 1：房屋營運收益不足以支付房貸，每年需自行補足 {money(Math.max(0, -m.cfPre1))}。</Note>}
+        {m.dscr !== null && m.dscr < 1 && <Note kind="warn">DSCR 低於 1：第 1 年房屋營運收益不足以支付房貸本息，需自行補足約 {money(m.opGap1)}{hasPre ? "（不含主動提前還款）" : ""}。{hasPre && m.dscrAfterPrepay !== null ? (m.dscrAfterPrepay >= 1 ? `提前還款後第 ${m.afterPrepayYear} 年起 DSCR 約 ${m.dscrAfterPrepay.toFixed(2)}，營運收益已足以支付房貸。` : `提前還款後第 ${m.afterPrepayYear} 年起 DSCR 約 ${m.dscrAfterPrepay.toFixed(2)}，仍需自行補足約 ${money(Math.max(0, -m.cfAfterPrepay))}／年。`) : ""}</Note>}
         <p className="hr-small">出售淨回收資金已扣除剩餘貸款{m.extraTotal > 0 ? `（含額外貸款餘額 ${money(m.extraBalanceH)}）` : ""}，已償還本金不會再重複計入。稅負為手動估計，未完整計稅。</p>
       </Card>
     </div>
+  );
+}
+
+export function PrepayImpact({ m, imp }) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? imp.rows : imp.rows.slice(0, Math.min(imp.rows.length, m.H));
+  return (
+    <Card title="提前還款影響說明" className="dash">
+      <p>你在第 {imp.firstYear} 年主動提前還款 <b>{money(imp.total)}</b>（{imp.loans.map((l) => `${l.name} ${money(l.prepay)}`).join("、")}）。這筆錢會讓第 {imp.firstYear} 年的現金減少，但同時降低貸款餘額與之後的利息，<b>不代表房子每年都在虧損</b>。</p>
+      <div className="hr-metrics">
+        <Metric label={`第 ${imp.firstYear} 年多拿出的現金`} value={money(imp.total)} cls="neg" />
+        <Metric label={`第 ${imp.firstYear} 年底貸款餘額`} value={money(imp.balWith)} sub={`未提前還款為 ${money(imp.balWithout)}`} />
+        <Metric label="每月還款" value={money(imp.payAfter)} sub={`原本 ${money(imp.payBefore)}，每月少 ${money(imp.monthlyDrop)}`} cls="pos" />
+        {m.afterPrepayYear && <Metric label={`第 ${m.afterPrepayYear} 年起月現金流`} value={money(m.monthlyCFAfterPrepay)} cls={signClass(m.monthlyCFAfterPrepay)} sub={`第 1 年一般營運為 ${money(m.monthlyCF)}`} />}
+        <Metric label={`持有 ${m.H} 年內少付利息`} value={money(imp.savedH)} cls="pos" />
+        <Metric big label="全期共少付利息" value={money(imp.totalSaved)} cls="pos" />
+      </div>
+      <p className="hr-small">提前還款於該年最後一期扣除，之後依剩餘期數重新攤還：年期不變、月付降低（{imp.loans.map((l) => `${l.name}仍於第 ${l.payoffWith} 期還清`).join("、")}）。</p>
+      <Table cols={[{ k: "year", t: "年" }, { k: "withoutInterest", t: "未提前還款利息", f: money }, { k: "withInterest", t: "提前還款後利息", f: money }, { k: "saved", t: "少付利息", f: money, cls: (r) => (r.saved > 0 ? "pos" : "") }]} rows={shown} />
+      {imp.rows.length > m.H && <button className="hr-link" onClick={() => setOpen(!open)}>{open ? "只看持有期間" : `顯示全部 ${imp.rows.length} 年`}</button>}
+    </Card>
   );
 }
 
@@ -260,7 +295,7 @@ export function SimView({ p }) {
   const a = useMemo(() => analyze({ ...p, holdYears: Y }), [p, Y]);
   if (a.errors.length) return <Note kind="warn">{a.errors.join("；")}</Note>;
   const ys = a.years, lb = ys.map((r) => r.year + "");
-  const csv = () => download("house-roi-simulation.csv", toCSV([["年度", "年初房屋價值", "年底房屋價值", "年度租金", "空租損失", "持有成本", "資本支出", "房貸本金", "房貸利息", "提前還款", "年度淨現金流", "累計現金流", "剩餘貸款", "房屋淨值", "當年出售淨回收", "累計投資損益", "IRR%"], ...ys.map((r) => [r.year, r.valueStart, r.value, r.gross, r.vacancyLoss, r.opex, r.capex, r.principal, r.interest, r.prepay, r.cf, r.cum, r.balance, r.equity, r.saleNet, r.profit, r.irr === null ? r.irrReason : (r.irr * 100).toFixed(2)].map((v) => (typeof v === "number" ? Math.round(v) : v)))]), "text/csv");
+  const csv = () => download("house-roi-simulation.csv", toCSV([["年度", "年初房屋價值", "年底房屋價值", "年度租金", "空租損失", "持有成本", "資本支出", "房貸本金", "房貸利息", "營運現金流", "提前還款", "實際現金流", "累計現金流", "剩餘貸款", "房屋淨值", "當年出售淨回收", "累計投資損益", "IRR%"], ...ys.map((r) => [r.year, r.valueStart, r.value, r.gross, r.vacancyLoss, r.opex, r.capex, r.principal, r.interest, r.opCF, r.prepay, r.cf, r.cum, r.balance, r.equity, r.saleNet, r.profit, r.irr === null ? r.irrReason : (r.irr * 100).toFixed(2)].map((v) => (typeof v === "number" ? Math.round(v) : v)))]), "text/csv");
   return (
     <div>
       <Card title="模擬年數" right={<button className="hr-btn ghost sm" onClick={csv}><Download size={15} />CSV</button>}>
@@ -270,13 +305,13 @@ export function SimView({ p }) {
       </Card>
       <Card title="1. 房屋價值與剩餘貸款"><Chart labels={lb} series={[{ name: "房屋價值", color: C.green, data: ys.map((r) => r.value) }, { name: "剩餘貸款", color: C.gold, data: ys.map((r) => r.balance), dash: true }]} /></Card>
       <Card title="2. 房屋淨值累積"><Chart type="bar" labels={lb} series={[{ name: "房屋淨值", color: C.green, data: ys.map((r) => r.equity) }]} /></Card>
-      <Card title="3. 每年淨現金流"><Chart type="bar" labels={lb} series={[{ name: "年度淨現金流", signed: true, data: ys.map((r) => r.cf) }]} /></Card>
+      <Card title="3. 每年淨現金流"><Chart type="bar" labels={lb} series={[{ name: "實際現金流（含提前還款）", signed: true, data: ys.map((r) => r.cf) }]} />{ys.some((r) => r.prepay > 0) && <p className="hr-small">有提前還款的年度，實際現金流會包含該筆還款；營運現金流請見下方逐年明細。</p>}</Card>
       <Card title="4. 本金與利息"><Chart type="stack" labels={lb} series={[{ name: "本金", color: C.green, data: ys.map((r) => r.principal + r.prepay) }, { name: "利息", color: C.gold, data: ys.map((r) => r.interest) }]} /></Card>
       <Card title="5. 累計投資損益（假設當年出售）"><Chart type="bar" labels={lb} series={[{ name: "累計投資損益", signed: true, data: ys.map((r) => r.profit) }]} /></Card>
       <Card title="6. 出售年份與 IRR"><Chart labels={lb} pctAxis format={(v) => pct(v)} series={[{ name: "IRR", color: C.blue, data: ys.map((r) => r.irr) }]} /></Card>
       <Card title="7. 初期資金與最終回收資金"><Chart type="bar" labels={lb} series={[{ name: "初期投入", color: C.grey, data: ys.map(() => a.m.equity0) }, { name: "累計現金流＋出售淨回收", color: C.green, data: ys.map((r) => r.cum + r.saleNet) }]} /></Card>
       <Card title="逐年明細">
-        <Table cols={[{ k: "year", t: "年" }, { k: "value", t: "房屋價值", f: money }, { k: "gross", t: "租金", f: money }, { k: "vacancyLoss", t: "空租損失", f: money }, { k: "opex", t: "持有成本", f: money }, { k: "principal", t: "本金", f: money }, { k: "interest", t: "利息", f: money }, { k: "cf", t: "淨現金流", f: money, cls: (r) => signClass(r.cf) }, { k: "cum", t: "累計現金流", f: money }, { k: "balance", t: "剩餘貸款", f: money }, { k: "equity", t: "淨值", f: money }, { k: "saleNet", t: "出售淨回收", f: money }, { k: "profit", t: "累計損益", f: money, cls: (r) => signClass(r.profit) }, { k: "irr", t: "IRR", f: (v, r) => irrText(v, r.irrReason) }]} rows={ys} />
+        <Table cols={[{ k: "year", t: "年" }, { k: "value", t: "房屋價值", f: money }, { k: "gross", t: "租金", f: money }, { k: "vacancyLoss", t: "空租損失", f: money }, { k: "opex", t: "持有成本", f: money }, { k: "principal", t: "本金", f: money }, ...YEAR_CF_COLS, { k: "cum", t: "累計現金流", f: money }, { k: "equity", t: "淨值", f: money }, { k: "saleNet", t: "出售淨回收", f: money }, { k: "profit", t: "累計損益", f: money, cls: (r) => signClass(r.profit) }, { k: "irr", t: "IRR", f: (v, r) => irrText(v, r.irrReason) }]} rows={ys} />
       </Card>
     </div>
   );

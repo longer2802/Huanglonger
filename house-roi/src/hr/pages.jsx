@@ -8,7 +8,7 @@ import { MarketMap, MapLegend } from "./map.jsx";
 import { useStore, createProperty, updateProperty, deleteProperty, duplicateProperty, toggleCompare, saveVersion, restoreVersion, setSettings, exportBackup, importBackup, wipeAll, setCurrent, STATUSES } from "./store.js";
 import { Card, Metric, Note, Select, NumField, Table, Chart, download, toCSV } from "./ui.jsx";
 import { money, pct, wan, signClass, num0 } from "./fmt.js";
-import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView } from "./results.jsx";
+import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView, YEAR_CF_COLS } from "./results.jsx";
 import { fixColorsForCanvas, toRgba } from "./pngfix.js";
 
 const LIVE_KEY = "hr-live-moi";
@@ -188,7 +188,7 @@ export function Compare({ nav }) {
   const F = [
     ["房屋購入價格", (r) => money(r.m.price)], ["區域每坪單價", (r) => (r.unitPrice ? wan(r.unitPrice) : "未提供")], ["預估月租金", (r) => money(r.m.monthlyRent)],
     ["毛租金投報率", (r) => pct(r.m.grossYield)], ["淨租金投報率", (r) => pct(r.m.netYield)], ["初期投入資金", (r) => money(r.m.equity0)],
-    ["每月房貸（含額外貸款）", (r) => money(r.m.totalMonthlyPayment)], ["每月淨現金流", (r) => money(r.m.monthlyCF), (r) => signClass(r.m.monthlyCF)], ["現金報酬率", (r) => pct(r.m.coc)],
+    ["每月房貸（含額外貸款）", (r) => money(r.m.totalMonthlyPayment)], ["每月營運淨現金流", (r) => money(r.m.monthlyCF), (r) => signClass(r.m.monthlyCF)], ["現金報酬率", (r) => pct(r.m.coc)],
     ["年度本金累積", (r) => money(r.m.principal1)], ["權益報酬率", (r) => pct(r.m.equityRoi)], ["DSCR", (r) => (r.m.dscr === null ? "不適用" : r.m.dscr.toFixed(2))],
     ["合理買入價（目標淨投報）", (r) => money(r.target)], ["開價與目標價差距", (r) => money(r.gap)], ["5 年投資淨利", (r) => money(r.p5)], ["10 年投資淨利", (r) => money(r.p10)], ["20 年投資淨利", (r) => money(r.p20)],
     ["IRR（持有期間）", (r) => (r.m.irr === null ? "無法可靠計算" : pct(r.m.irr))], ["保守情境月現金流", (r) => money(r.stressCF), (r) => signClass(r.stressCF)], ["保守情境年缺口", (r) => money(r.stressGap)],
@@ -247,7 +247,7 @@ export function Dashboard({ nav }) {
   const [open, setOpen] = useState(null);
   const list = s.properties.filter((p) => filter === "全部" || p.status === filter);
   const owned = s.properties.filter((p) => ["已購入", "裝修中", "出租中", "空租中", "待出售"].includes(p.status));
-  const port = owned.reduce((acc, p) => { const a = analyze(p, { lite: true }); if (a.m) { acc.price += a.m.price; acc.equity += a.m.equity0; acc.cf += a.m.monthlyCF; acc.loan += a.m.loan + a.m.extraTotal; } return acc; }, { price: 0, equity: 0, cf: 0, loan: 0 });
+  const port = owned.reduce((acc, p) => { const a = analyze(p, { lite: true }); if (a.m) { acc.price += a.m.price; acc.equity += a.m.equity0; acc.cf += a.m.monthlyCF; acc.loan += a.m.loan + a.m.extraTotal + a.m.lifeAmount; acc.act1 += a.m.cfPre1; acc.after += a.m.monthlyCFAfterPrepay ?? a.m.monthlyCF; if (a.m.prepayImpact) acc.pre = true; } return acc; }, { price: 0, equity: 0, cf: 0, loan: 0, pre: false, act1: 0, after: 0 });
   return (
     <div>
       <Card title="投資組合">
@@ -256,8 +256,10 @@ export function Dashboard({ nav }) {
           <Metric label="物件數" value={owned.length + " 間"} />
           <Metric label="購入總價" value={money(port.price)} />
           <Metric label="初期投入合計" value={money(port.equity)} />
-          <Metric label="貸款合計（含額外貸款）" value={money(port.loan)} />
-          <Metric label="預估每月淨現金流" value={money(port.cf)} cls={signClass(port.cf)} big />
+          <Metric label="貸款合計（含額外貸款、房貸壽險）" value={money(port.loan)} />
+          <Metric label={port.pre ? "一般營運月現金流（不含提前還款）" : "預估每月淨現金流"} value={money(port.cf)} cls={signClass(port.cf)} big />
+          {port.pre && <Metric label="第 1 年實際現金流（含提前還款）" value={money(port.act1)} cls={signClass(port.act1)} sub="含主動提前還款，非營運虧損" />}
+          {port.pre && <Metric label="提前還款後月現金流" value={money(port.after)} cls={signClass(port.after)} />}
         </div>
       </Card>
       <div className="hr-row wrap">
@@ -274,7 +276,7 @@ export function Dashboard({ nav }) {
             <div className="hr-prop-h" onClick={() => { setCurrent(p.id); nav("calc/overview"); }}>
               {p.photos?.[0] ? <img src={p.photos[0]} alt="" /> : <span className="hr-prop-ph" />}
               <div><b>{p.name || "未命名物件"}</b>{p.draft && <span className="hr-badge">草稿・未儲存</span>}<div className="hr-small">{p.county}{p.district} {p.type}｜{p.status}｜{p.price ? wan(p.price) : "未填價格"}</div>
-                {a.m ? <div className="hr-small">月現金流 <b className={signClass(a.m.monthlyCF)}>{money(a.m.monthlyCF)}</b>・淨投報 {pct(a.m.netYield)}</div> : <div className="hr-small warn">{a.errors[0]}</div>}
+                {a.m ? <div className="hr-small">{a.m.prepayImpact ? "營運月現金流" : "月現金流"} <b className={signClass(a.m.monthlyCF)}>{money(a.m.monthlyCF)}</b>・淨投報 {pct(a.m.netYield)}{a.m.prepayImpact && <><br />第 {a.m.prepayImpact.firstYear} 年含提前還款 {money(a.m.prepayImpact.total)}{a.m.afterPrepayYear ? `・第 ${a.m.afterPrepayYear} 年起 ${money(a.m.monthlyCFAfterPrepay)}／月` : ""}</>}</div> : <div className="hr-small warn">{a.errors[0]}</div>}
               </div>
             </div>
             <div className="hr-row wrap">
@@ -376,7 +378,7 @@ export function Report({ p, weights, readOnly, sharedAt }) {
       c.toBlob((bl) => { download(`house-roi-report-${new Date().toISOString().slice(0, 10)}.png`, bl); setBusy(""); });
     } catch (e) { setBusy(""); alert("PNG 產生失敗：" + (e?.message || e)); }
   };
-  const csv = () => download(`house-roi-cashflow-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([["年度", "房屋價值", "租金", "空租損失", "持有成本", "本金", "利息", "淨現金流", "累計現金流", "剩餘貸款", "房屋淨值", "出售淨回收", "累計損益"], ...years.map((r) => [r.year, r.value, r.gross, r.vacancyLoss, r.opex, r.principal, r.interest, r.cf, r.cum, r.balance, r.equity, r.saleNet, r.profit].map((v) => Math.round(v)))]), "text/csv");
+  const csv = () => download(`house-roi-cashflow-${new Date().toISOString().slice(0, 10)}.csv`, toCSV([["年度", "房屋價值", "租金", "空租損失", "持有成本", "本金", "利息", "營運現金流", "提前還款", "實際現金流", "累計現金流", "剩餘貸款", "房屋淨值", "出售淨回收", "累計損益"], ...years.map((r) => [r.year, r.value, r.gross, r.vacancyLoss, r.opex, r.principal, r.interest, r.opCF, r.prepay, r.cf, r.cum, r.balance, r.equity, r.saleNet, r.profit].map((v) => Math.round(v)))]), "text/csv");
   const share = () => {
     const { photos: _ph, versions: _v, actual: _a, address, url: _u, notes: _n, ...rest } = p;
     const data = { p: { ...rest, address: withAddr ? address : "" }, at: Date.now(), v: CALC_VERSION };
@@ -407,7 +409,7 @@ export function Report({ p, weights, readOnly, sharedAt }) {
         <Page n={1} t="投資物件摘要">
           <h2>{p.name || "未命名物件"}</h2>
           <p>{p.county}{p.district} {p.address}｜{p.type}｜{p.area ? p.area + " 坪" : ""} {p.age ? "屋齡 " + p.age + " 年" : ""} {p.layout}｜投資模式 {p.mode}</p>
-          <div className="hr-metrics"><Metric label="購入價格" value={money(m.price)} /><Metric label="初期投入" value={money(m.equity0)} /><Metric label="每月淨現金流" value={money(m.monthlyCF)} cls={signClass(m.monthlyCF)} /><Metric label="淨租金投報率" value={pct(m.netYield)} /><Metric label={`IRR（${m.H} 年）`} value={m.irr === null ? m.irrReason : pct(m.irr)} /></div>
+          <div className="hr-metrics"><Metric label="購入價格" value={money(m.price)} /><Metric label="初期投入" value={money(m.equity0)} /><Metric label={m.prepayImpact ? "一般營運月現金流" : "每月淨現金流"} value={money(m.monthlyCF)} cls={signClass(m.monthlyCF)} />{m.prepayImpact && <Metric label="第 1 年實際現金流" value={money(m.cfPre1)} cls={signClass(m.cfPre1)} sub={`含提前還款 ${money(m.prepay1)}`} />}{m.prepayImpact && m.afterPrepayYear && <Metric label={`第 ${m.afterPrepayYear} 年起月現金流`} value={money(m.monthlyCFAfterPrepay)} cls={signClass(m.monthlyCFAfterPrepay)} />}<Metric label="淨租金投報率" value={pct(m.netYield)} /><Metric label={`IRR（${m.H} 年）`} value={m.irr === null ? m.irrReason : pct(m.irr)} /></div>
         </Page>
         <Page n={2} t="區域房價及租金行情">
           {p.market?.unitP50 ? <p>每坪成交單價中位數 {wan(p.market.unitP50)}{p.market.unitP25 ? `（P25 ${wan(p.market.unitP25)}～P75 ${wan(p.market.unitP75)}）` : ""}；樣本 {p.market.samples || "未填"} 筆；{p.market.period}；來源類型：{{ official: "官方統計", licensed: "授權平台", user: "使用者輸入" }[p.market.sourceType] || "未設定"}。{p.market.samples > 0 && p.market.samples < MIN_SAMPLES ? "資料不足，僅供參考。" : ""}</p> : <p>未提供市場行情資料（本版不使用虛構行情）。</p>}
@@ -418,7 +420,7 @@ export function Report({ p, weights, readOnly, sharedAt }) {
           {(p.extraLoans || []).filter((x) => x.amount > 0).map((x, i) => <p key={i}>額外貸款：{x.name || "未命名"} {money(x.amount)}，年利率 {x.rate}%、{x.years} 年、{{ annuity: "本息平均攤還", principal: "本金平均攤還", interest: "只繳息、到期還本" }[x.type || "annuity"]}；已從初期投入扣除，月付計入現金流，出售時扣除剩餘餘額。</p>)}
         </Page>
         <Page n={4} t="六大投資報酬率">
-          <div className="hr-metrics six"><Metric label="毛租金投報率" value={pct(m.grossYield)} /><Metric label="淨租金投報率" value={pct(m.netYield)} sub={"全成本 " + pct(m.fullCostNetYield)} /><Metric label="現金報酬率" value={pct(m.coc)} /><Metric label="權益報酬率" value={pct(m.equityRoi)} /><Metric label="資本增值率" value={pct(m.appreciationRate)} /><Metric label="IRR" value={m.irr === null ? m.irrReason : pct(m.irr)} /></div>
+          <div className="hr-metrics six"><Metric label="毛租金投報率" value={pct(m.grossYield)} /><Metric label="淨租金投報率" value={pct(m.netYield)} sub={"全成本 " + pct(m.fullCostNetYield)} /><Metric label="現金報酬率" value={pct(m.coc)} sub={m.prepayImpact ? "一般營運年" : null} /><Metric label="權益報酬率" value={pct(m.equityRoi)} sub={m.prepayImpact ? "一般營運年" : null} /><Metric label="資本增值率" value={pct(m.appreciationRate)} /><Metric label="IRR" value={m.irr === null ? m.irrReason : pct(m.irr)} /></div>
         </Page>
         <Page n={5} t="現金流、本金累積及房屋增值">
           <Overview a={a} p={{ ...p, demo: false }} pro={false} />
@@ -426,7 +428,7 @@ export function Report({ p, weights, readOnly, sharedAt }) {
         <Page n={6} t="合理買入價格及議價空間"><MaxPriceView p={p} set={() => {}} /></Page>
         <Page n={7} t="長期資產模擬">
           <Chart labels={ys.map((r) => r.year + "")} series={[{ name: "房屋價值", color: "var(--c1)", data: ys.map((r) => r.value) }, { name: "剩餘貸款", color: "var(--c2)", data: ys.map((r) => r.balance), dash: true }]} />
-          <Table cols={[{ k: "year", t: "年" }, { k: "cf", t: "淨現金流", f: money }, { k: "balance", t: "剩餘貸款", f: money }, { k: "equity", t: "淨值", f: money }, { k: "profit", t: "累計損益", f: money }]} rows={ys} />
+          <Table cols={[{ k: "year", t: "年" }, ...YEAR_CF_COLS, { k: "equity", t: "淨值", f: money }, { k: "profit", t: "累計損益", f: money }]} rows={ys} />
         </Page>
         <Page n={8} t="風險壓力測試"><StressView p={p} /></Page>
         <Page n={9} t="投資目標符合度及重要風險">
@@ -436,7 +438,7 @@ export function Report({ p, weights, readOnly, sharedAt }) {
         </Page>
         <Page n={10} t="資料來源、計算公式及免責聲明">
           <p>使用者輸入條件：持有 {m.H} 年、房價年漲跌 {p.appreciation}%、租金年成長 {p.rentGrowth}%、空租 {p.vacancyMonths} 個月、出售成本 {p.sellCostPct}%、出售稅負估計 {money(m.sellTax)}、折現率 {p.discountRate}%。</p>
-          <p>公式：毛投報＝滿租年租金÷購入價；NOI＝月租×(12－空租月)－年度營運成本；淨投報＝NOI÷購入價；現金報酬率＝(NOI－房貸本息－資本支出)÷初期投入；權益報酬率＝(淨現金流＋償還本金)÷初期投入；出售淨回收＝售價－出售成本－稅負－剩餘貸款；IRR 以年度現金流計算。</p>
+          <p>公式：毛投報＝滿租年租金÷購入價；NOI＝月租×(12－空租月)－年度營運成本；淨投報＝NOI÷購入價；現金報酬率＝(NOI－房貸本息－資本支出)÷初期投入（一般營運年，不含主動提前還款）；權益報酬率＝(營運現金流＋償還本金)÷初期投入，提前還款同時視為現金流出與本金償還，兩者抵銷；出售淨回收＝售價－出售成本－稅負－剩餘貸款；IRR 以年度現金流計算。</p>
           <p>免責聲明：本報告為依使用者輸入條件之確定性試算，不是正式不動產鑑價、投資建議或獲利保證；稅負為手動估計，未完整計稅，不得作為報稅依據；貸款條件不代表銀行核准。計算公式版本 v{CALC_VERSION}，資料日期 {date.toLocaleDateString("zh-TW")}。</p>
         </Page>
       </div>

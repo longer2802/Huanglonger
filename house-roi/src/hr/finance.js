@@ -1,5 +1,5 @@
 // House ROI 財務引擎（確定性計算，不使用 AI）。金額單位：新台幣元；利率/成長率輸入為「百分比數字」(2.5 = 2.5%)。
-export const CALC_VERSION = "1.0.0";
+export const CALC_VERSION = "1.1.0";
 const PING = 3.305785;
 export const sqm2ping = (m2) => m2 / PING;
 const num = (v, d = 0) => (Number.isFinite(+v) && v !== "" && v !== null ? +v : d);
@@ -172,6 +172,38 @@ function rentInfo(p) {
   return { monthly, gross: monthly * 12, effective: monthly * (12 - v), roomCost: 0 };
 }
 
+// 提前還款影響：同一筆貸款「有／沒有」提前還款的逐年利息、月付與餘額比較（年期不變、月付降低）
+export function prepayImpact(p, loan, sched, extraScheds, H = 10) {
+  const items = [];
+  if ((p.prepayments || []).some((x) => num(x.amount) > 0)) items.push({ name: "主房貸", with: sched, without: mortgageSchedule({ principal: loan, annualRate: p.loanRate, years: p.loanYears, graceYears: p.graceYears, type: p.repayType, prepayments: [], rateChanges: p.rateChanges }) });
+  for (const x of extraScheds || []) {
+    if (x.src.life || !(x.src.prepayments || []).some((q) => num(q.amount) > 0)) continue;
+    items.push({ name: x.name || "額外貸款", with: x.sched, without: mortgageSchedule({ principal: x.amount, annualRate: x.rate, years: x.years, graceYears: x.type === "interest" ? 0 : x.src.graceYears, type: x.type, prepayments: [] }) });
+  }
+  const total = items.reduce((s, it) => s + it.with.rows.reduce((a, r) => a + r.prepay, 0), 0);
+  if (!(total > 0)) return null;
+  let firstMonth = Infinity;
+  for (const it of items) for (const r of it.with.rows) if (r.prepay > 0) { firstMonth = Math.min(firstMonth, r.m); break; }
+  const firstYear = Math.ceil(firstMonth / 12);
+  const N = Math.max(...items.map((it) => Math.ceil(it.without.rows.length / 12)));
+  const rows = [];
+  for (let y = 1; y <= N; y++) {
+    const yi = (s) => s.rows.reduce((a, r) => a + (r.year === y ? r.interest : 0), 0);
+    const w = items.reduce((a, it) => a + yi(it.with), 0), wo = items.reduce((a, it) => a + yi(it.without), 0);
+    rows.push({ year: y, withInterest: w, withoutInterest: wo, saved: wo - w });
+  }
+  const payAt = (s, mm) => s.rows[mm - 1]?.payment || 0;
+  const balAt = (s, mm) => (s.rows.length >= mm ? s.rows[mm - 1].balance : 0);
+  const mm = firstMonth + 1;
+  const payBefore = items.reduce((a, it) => a + payAt(it.without, mm), 0), payAfter = items.reduce((a, it) => a + payAt(it.with, mm), 0);
+  const balWithout = items.reduce((a, it) => a + balAt(it.without, firstMonth), 0), balWith = items.reduce((a, it) => a + balAt(it.with, firstMonth), 0);
+  return {
+    loans: items.map((it) => ({ name: it.name, prepay: it.with.rows.reduce((a, r) => a + r.prepay, 0), payoffWith: it.with.payoffMonth, payoffWithout: it.without.payoffMonth })),
+    total, firstYear, rows, totalSaved: rows.reduce((a, r) => a + r.saved, 0), savedH: rows.slice(0, H).reduce((a, r) => a + r.saved, 0),
+    payBefore, payAfter, monthlyDrop: payBefore - payAfter, balWith, balWithout,
+  };
+}
+
 // 主要分析
 export function analyze(p0, opts = {}) {
   const p = { ...blankProperty(), ...p0 };
@@ -221,6 +253,7 @@ export function analyze(p0, opts = {}) {
     years.push({
       year: y, valueStart: y === 1 ? price : years[y - 2].value, value, gross, vacancyLoss, effective, opex, capex, noi,
       interest: L.interest, principal: L.principal, prepay: L.prepay, debt, cfPre, tax, cf, cum, balance: L.balance,
+      opCFPre: cfPre + L.prepay, opCF: cf + L.prepay, // 營運現金流：不含主動提前還款
       mainBalance: L.mainBalance, extraBalance: L.extraBalance, extraDebt: L.extraDebt, extraPrepay: L.extraPrepay, cumPrincipal: cumPrin, equity: value - L.balance, sellCost, saleNet, profit, roi: equity0 > 0 ? profit / equity0 : null,
       irr: ir.ok ? ir.value : null, irrReason: ir.ok ? "" : ir.reason, dscr: debt > 0 ? noi / debt : null,
     });
@@ -234,16 +267,22 @@ export function analyze(p0, opts = {}) {
   const flowsH = [-equity0, ...years.slice(0, H).map((r, i) => r.cf + (i === H - 1 ? r.saleNet : 0))];
   const irrH = opts.lite ? { ok: false, reason: "未計算" } : irr(flowsH);
   const d = num(p.discountRate) / 100;
+  const impact = prepayImpact(p, loan, sched, extraScheds, H);
+  const yA = impact && impact.firstYear < years.length ? years[impact.firstYear] : null; // 提前還款後的下一年
   const m = {
     price, loan, down, ltv: price > 0 ? loan / price : 0, txCosts, initCosts, equity0, reserve: num(p.reserve), totalCashNeed: equity0 + num(p.reserve),
     monthlyRent: ri.monthly, grossRent: ri.gross, effectiveRent: ri.effective, vacancyLoss: ri.gross - ri.effective,
     opex: opex0, capex: capex0, rentalTax: tax0, noi: ri.effective - opex0,
     grossYield: ri.gross / price, netYield: (ri.effective - opex0) / price, fullCostNetYield: (ri.effective - opex0) / (price + txCosts + initCosts),
     monthlyPayment: firstPay, extraTotal, extraMonthlyPayment: extraFirstPay, extraMonthlyPaymentEach: (p.extraLoans || []).map((x) => { const e = extraScheds.find((z) => z.src === x); return e ? e.sched.rows[0]?.payment || 0 : 0; }), lifeAmount: lifeAmt > 0 ? lifeAmt : 0, lifeMonthlyPayment: lifeFirstPay, totalMonthlyPayment: firstPay + extraFirstPay + lifeFirstPay, extraBalanceH: yH.extraBalance, afterGracePayment: afterGracePay, annualDebt: y1.debt, principal1: y1.principal, interest1: y1.interest,
-    cfPre1: y1.cfPre, cf1: y1.cf, monthlyCF: y1.cfPre / 12, monthlyCFPost: y1.cf / 12,
-    coc: equity0 > 0 ? y1.cfPre / equity0 : null, cocPost: equity0 > 0 ? y1.cf / equity0 : null,
-    equityRoi: equity0 > 0 ? (y1.cfPre + y1.principal) / equity0 : null,
-    dscr: y1.debt > 0 ? y1.noi / y1.debt : null,
+    // 第 1 年實際現金流（含主動提前還款）與營運現金流（不含）分開；報酬率、DSCR 缺口、壓力測試一律用營運現金流
+    cfPre1: y1.cfPre, cf1: y1.cf, prepay1: y1.prepay, cfOp1: y1.opCFPre, cfOpPost1: y1.opCF,
+    monthlyCF: y1.opCFPre / 12, monthlyCFPost: y1.opCF / 12, monthlyCFActual1: y1.cfPre / 12,
+    coc: equity0 > 0 ? y1.opCFPre / equity0 : null, cocPost: equity0 > 0 ? y1.opCF / equity0 : null,
+    equityRoi: equity0 > 0 ? (y1.opCFPre + y1.principal) / equity0 : null, // ＝(實際現金流＋本金＋提前還款)÷初期投入
+    dscr: y1.debt > 0 ? y1.noi / y1.debt : null, opGap1: Math.max(0, -y1.opCFPre),
+    prepayImpact: impact, afterPrepayYear: yA ? yA.year : null, monthlyCFAfterPrepay: yA ? yA.opCFPre / 12 : null,
+    cfAfterPrepay: yA ? yA.opCFPre : null, cocAfterPrepay: yA && equity0 > 0 ? yA.opCFPre / equity0 : null, dscrAfterPrepay: yA ? yA.dscr : null,
     deposit: ri.monthly * num(p.depositMonths),
     H, valueH: yH.value, appreciationAmt: yH.value - price, appreciationRate: (yH.value - price) / price,
     sellCostH: yH.sellCost, sellTax, balanceH: yH.balance, saleNetH: yH.saleNet, cumCF: yH.cum, cumPrincipalH: yH.cumPrincipal,
@@ -322,7 +361,7 @@ export function breakEven(p0) {
   let maxRate = null, rateNote = "";
   if (m.loan <= 0) rateNote = "全額現金購屋，不適用";
   else {
-    const cfAt = (r) => analyze({ ...p, loanRate: r, rateChanges: [] }, { lite: true }).m.cfPre1;
+    const cfAt = (r) => analyze({ ...p, loanRate: r, rateChanges: [] }, { lite: true }).m.cfOp1;
     if (cfAt(0) < 0) rateNote = "即使零利率仍無法打平";
     else if (cfAt(30) >= 0) { maxRate = 30; rateNote = "超過 30% 仍可打平"; }
     else {
@@ -367,9 +406,9 @@ export function applyScenario(p, s) {
 function summary(a) {
   if (a.errors.length) return null;
   const { m, years } = a;
-  const worst = Math.min(0, ...years.slice(0, m.H).map((y) => y.cf));
+  const worst = Math.min(0, ...years.slice(0, m.H).map((y) => y.opCF)); // 主動提前還款不列為營運缺口
   return {
-    monthlyCF: m.monthlyCF, annualGap: Math.max(0, -m.cfPre1), minReserve: -worst, equityH: years[m.H - 1].equity,
+    monthlyCF: m.monthlyCF, annualGap: m.opGap1, minReserve: -worst, equityH: years[m.H - 1].equity,
     profitH: m.profitH, irr: m.irr, irrReason: m.irrReason, dscr: m.dscr, saleNetH: m.saleNetH,
   };
 }
@@ -399,7 +438,7 @@ export function singleTests(p0) {
     const g = Math.ceil(num(p.graceYears)) + 1;
     const a = analyze(p, { simYears: Math.max(H, g) });
     const y = a.years[g - 1];
-    T.push({ group: "寬限期結束", label: `寬限期結束後（第 ${g} 年）`, monthlyCF: y.cfPre / 12, annualGap: Math.max(0, -y.cfPre), minReserve: null, equityH: null, profitH: null, irr: null, irrReason: "此情境僅顯示當年度現金流", dscr: y.dscr });
+    T.push({ group: "寬限期結束", label: `寬限期結束後（第 ${g} 年）`, monthlyCF: y.opCFPre / 12, annualGap: Math.max(0, -y.opCFPre), minReserve: null, equityH: null, profitH: null, irr: null, irrReason: "此情境僅顯示當年度現金流", dscr: y.dscr });
   }
   add("多項同時", "升息 1%＋租金 −20%＋空租 3 月＋房價 −10%", applyScenario(p, { rateDelta: 1, rentFactor: 0.8, vacancyMonths: 3 }), { priceShock: 10 });
   return T;

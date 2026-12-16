@@ -387,6 +387,48 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   ok(!(await p2.locator("body").innerText()).includes("匯出報告"), "唯讀報告沒有編輯功能");
   await p2.close();
 
+  // 主動提前還款：營運現金流與實際現金流分開呈現（匿名測試案例）
+  {
+    const ctx3 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const q = await ctx3.newPage();
+    q.on("pageerror", (e) => errors.push("prepay: " + e.message));
+    const prop = { id: "e2e-prepay", name: "提前還款測試物件", status: "已購入", price: 9550000, askingPrice: 9550000, downPayment: 5050000, loanRate: 2.88, loanYears: 30, graceYears: 0, repayType: "annuity",
+      rent: 36000, vacancyMonths: 1, opex: { other: 1668 }, capex: 0, rentalTax: 0, rentGrowth: 0, expenseGrowth: 0, appreciation: 0, holdYears: 10, buyCosts: { other: 362500 }, initCosts: {},
+      lifeIns: { amount: 200000, years: 20, rate: 2.5 }, extraLoans: [{ name: "他屋增貸", amount: 2500000, rate: 2.88, years: 15, graceYears: 0, type: "annuity", prepayments: [{ year: 1, amount: 1200000 }] }] };
+    await q.addInitScript((d) => { if (!localStorage.getItem("house-roi:v1")) localStorage.setItem("house-roi:v1", JSON.stringify({ properties: [d], markets: [], settings: {}, currentId: d.id })); }, prop);
+    const qt = () => q.locator("body").innerText();
+    await q.goto(BASE + "/#/home"); await q.waitForSelector("text=提前還款測試物件");
+    let t = await qt();
+    ok(t.includes("貸款合計（含額外貸款、房貸壽險）\n$7,200,000"), "首頁貸款合計併入房貸壽險 → 7,200,000");
+    ok(t.includes("一般營運月現金流（不含提前還款）\n-$4,002") || t.includes("一般營運月現金流（不含提前還款）\n−$4,002"), "首頁一般營運月現金流 −4,002");
+    ok(/第 1 年實際現金流（含提前還款）\n[-−]\$1,248,019/.test(t) && t.includes("提前還款後月現金流\n$4,686"), "首頁三個數字：營運 −4,002、第 1 年實際 −1,248,019、提前還款後 4,686");
+    ok(t.includes("第 1 年含提前還款 $1,200,000") && t.includes("第 2 年起 $4,686／月"), "首頁物件卡標示提前還款與第 2 年起月現金流");
+    await q.goto(BASE + "/#/calc/overview"); await q.waitForSelector("text=六大投資報酬率");
+    t = await qt();
+    ok(/第 1 年實際現金流（含提前還款）\n[-−]\$1,248,019/.test(t), "總覽：第 1 年實際現金流 −1,248,019 並標示原因");
+    ok(t.includes("提前還款後第 2 年起月現金流\n$4,686"), "總覽：提前還款後第 2 年起月現金流 4,686");
+    ok(/③ 現金報酬率\n[-−]1\.65%/.test(t) && !t.includes("42.85%"), "現金報酬率改用一般營運年（−1.65%）");
+    ok(/④ 權益報酬率\n6\.55%/.test(t) && !t.includes("34.65%"), "權益報酬率改用一般營運年（6.55%）");
+    ok(t.includes("需自行補足約 $48,019（不含主動提前還款）") && t.includes("DSCR 約 1.17") && !t.includes("1,248,021"), "DSCR 警示改用營運缺口 48,019，並說明第 2 年起 1.17");
+    ok(t.includes("提前還款影響說明") && t.includes("不代表房子每年都在虧損") && t.includes("全期共少付利息\n$259,553") && t.includes("每月少 $8,688"), "提前還款影響說明（少付利息 259,553、每月少 8,688）");
+    await q.goto(BASE + "/#/calc/sim"); await q.waitForSelector("text=逐年明細");
+    const head = (await q.locator(".hr-table th, table th").allInnerTexts()).join("|");
+    ok(["營運現金流", "提前還款", "實際現金流", "剩餘貸款", "當年利息"].every((k) => head.includes(k)), "年度表欄位：營運／提前還款／實際／剩餘貸款／當年利息");
+    t = await qt();
+    ok(t.includes("$5,761,125") && t.includes("$56,234"), "年度表第 1 年剩餘貸款 5,761,125、第 2 年實際現金流 56,234");
+    await q.goto(BASE + "/#/report"); await q.waitForSelector("text=投資物件摘要");
+    t = await qt();
+    ok(t.includes("一般營運月現金流") && t.includes("提前還款影響說明") && t.includes("實際現金流"), "報告同步呈現營運／實際現金流與提前還款說明");
+    ok(!/NaN|Infinity|undefined/.test(t), "提前還款報告：沒有 NaN / Infinity / undefined");
+    const w = await q.evaluate(() => document.documentElement.scrollWidth);
+    ok(w <= 391, `提前還款報告：手機寬度無水平捲動 (${w})`);
+    await q.goto(BASE + "/#/calc/overview"); await q.waitForSelector("text=提前還款影響說明");
+    await q.screenshot({ path: path.join(SHOTS, "09-prepay-overview.png"), fullPage: true });
+    await q.goto(BASE + "/#/home"); await q.waitForSelector("text=投資組合");
+    await q.screenshot({ path: path.join(SHOTS, "09-prepay-home.png"), fullPage: true });
+    await ctx3.close();
+  }
+
   // 深色模式與重新整理保留資料
   await page.getByRole("button", { name: "切換深色模式" }).click();
   ok(await page.evaluate(() => document.documentElement.dataset.theme) === "dark", "深色模式");
