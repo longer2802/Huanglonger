@@ -244,6 +244,7 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   await page.goto(BASE + "/#/market");
   await page.getByLabel("縣市").selectOption("臺北市");
   await page.waitForSelector(".hr-maplabel", { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll(".hr-maplabel").length === 12, null, { timeout: 10000 }).catch(() => {}); // 先顯示目前物件縣市，切換後舊標籤需移除
   const nLab = await page.locator(".hr-maplabel").count();
   ok(nLab === 12, "OpenStreetMap 地圖顯示臺北市 12 區中位數標籤（" + nLab + "）");
   ok((await page.locator(".leaflet-control-attribution").innerText()).includes("OpenStreetMap"), "地圖標示 OpenStreetMap 來源");
