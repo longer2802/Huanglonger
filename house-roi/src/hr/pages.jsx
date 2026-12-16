@@ -9,6 +9,7 @@ import { useStore, createProperty, updateProperty, deleteProperty, duplicateProp
 import { Card, Metric, Note, Select, NumField, Table, Chart, download, toCSV } from "./ui.jsx";
 import { money, pct, wan, signClass, num0 } from "./fmt.js";
 import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView } from "./results.jsx";
+import { fixColorsForCanvas, toRgba } from "./pngfix.js";
 
 const LIVE_KEY = "hr-live-moi";
 const readLive = () => { try { return JSON.parse(localStorage.getItem(LIVE_KEY) || "{}"); } catch { return {}; } };
@@ -370,7 +371,8 @@ export function Report({ p, weights, readOnly, sharedAt }) {
     setBusy("產生 PNG 中…");
     try {
       const { default: h2c } = await import("html2canvas");
-      const c = await h2c(ref.current, { scale: 2, backgroundColor: getComputedStyle(document.body).getPropertyValue("--bg") || "#F7F8F5" });
+      const bg = toRgba(getComputedStyle(document.body).backgroundColor) || "#F7F8F5";
+      const c = await h2c(ref.current, { scale: 2, backgroundColor: bg, onclone: (d) => fixColorsForCanvas(d) });
       c.toBlob((bl) => { download(`house-roi-report-${new Date().toISOString().slice(0, 10)}.png`, bl); setBusy(""); });
     } catch (e) { setBusy(""); alert("PNG 產生失敗：" + (e?.message || e)); }
   };

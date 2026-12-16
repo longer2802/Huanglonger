@@ -200,3 +200,16 @@ describe("v0.4.2 房貸壽險", () => {
     expect(calcLoan({ mode: "loan", loan: 10000000, rate: 2, years: 30, grace: 0, type: "annuity" }).life).toBe(null);
   });
 });
+
+import { toRgba } from "../hr/pngfix.js";
+describe("v0.5.1 PNG 匯出色彩轉換", () => {
+  it("color(srgb …) 轉為 rgba()", () => {
+    expect(toRgba("color(srgb 0.5 0.25 1 / 0.14)")).toBe("rgba(128, 64, 255, 0.14)");
+    expect(toRgba("color(srgb 1 1 1)")).toBe("rgba(255, 255, 255, 1)");
+    expect(toRgba("0px 1px 2px color(srgb 0 0 0 / 0.5)")).toBe("0px 1px 2px rgba(0, 0, 0, 0.5)");
+  });
+  it("一般顏色不變、無法換算的色彩空間改為透明", () => {
+    expect(toRgba("rgb(1, 2, 3)")).toBe("rgb(1, 2, 3)");
+    expect(toRgba("oklch(0.7 0.1 200)")).toBe("rgba(0, 0, 0, 0)");
+  });
+});
