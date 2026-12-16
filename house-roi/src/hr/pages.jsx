@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { ExternalLink, RefreshCw, Upload, Copy, Trash2, GitCompare, History, Plus, Printer, Image, Link2, Download, Moon, Sun } from "lucide-react";
+import { ExternalLink, RefreshCw, Upload, Copy, Trash2, GitCompare, History, Plus, Pencil, Printer, Image, Link2, Download, Moon, Sun } from "lucide-react";
 import { analyze, compareRows, demoProperty, healthScore, CALC_VERSION } from "./finance.js";
 import { COUNTIES, SOURCES, MIN_SAMPLES, fetchLatestCounty, seasonLabel, COUNTY_CODE, parseMoiRecords, statsFromRecords } from "./market.js";
 import { fetchCountyRange, validateRange, RANGE_MAX_MONTHS } from "./marketRange.js";
@@ -249,7 +249,8 @@ export function Dashboard({ nav }) {
   const port = owned.reduce((acc, p) => { const a = analyze(p, { lite: true }); if (a.m) { acc.price += a.m.price; acc.equity += a.m.equity0; acc.cf += a.m.monthlyCF; acc.loan += a.m.loan + a.m.extraTotal; } return acc; }, { price: 0, equity: 0, cf: 0, loan: 0 });
   return (
     <div>
-      <Card title="投資組合（已購入／裝修／出租／空租／待出售）">
+      <Card title="投資組合">
+        <p className="hr-small hr-port-sub">已購入／裝修／出租／空租／待出售</p>
         <div className="hr-metrics">
           <Metric label="物件數" value={owned.length + " 間"} />
           <Metric label="購入總價" value={money(port.price)} />
@@ -259,7 +260,7 @@ export function Dashboard({ nav }) {
         </div>
       </Card>
       <div className="hr-row wrap">
-        <button className="hr-btn" onClick={() => { createProperty(); nav("calc/input/basic"); }}><Plus size={16} />新增物件</button>
+        <button className="hr-btn" onClick={() => { createProperty({ draft: true }); nav("calc/input/basic"); }}><Plus size={16} />新增物件</button>
         <button className="hr-btn ghost" onClick={() => { createProperty(demoProperty()); nav("calc/overview"); }}>載入示範資料</button>
       </div>
       <div className="hr-chips">{["全部", ...STATUSES].map((x) => <button key={x} className={"hr-chip" + (filter === x ? " on" : "")} onClick={() => setFilter(x)}>{x}{x !== "全部" ? ` ${s.properties.filter((p) => p.status === x).length}` : ""}</button>)}</div>
@@ -271,11 +272,12 @@ export function Dashboard({ nav }) {
           <Card key={p.id} className={"hr-prop" + (p.id === s.currentId ? " cur" : "")}>
             <div className="hr-prop-h" onClick={() => { setCurrent(p.id); nav("calc/overview"); }}>
               {p.photos?.[0] ? <img src={p.photos[0]} alt="" /> : <span className="hr-prop-ph" />}
-              <div><b>{p.name || "未命名物件"}</b><div className="hr-small">{p.county}{p.district} {p.type}｜{p.status}｜{p.price ? wan(p.price) : "未填價格"}</div>
+              <div><b>{p.name || "未命名物件"}</b>{p.draft && <span className="hr-badge">草稿・未儲存</span>}<div className="hr-small">{p.county}{p.district} {p.type}｜{p.status}｜{p.price ? wan(p.price) : "未填價格"}</div>
                 {a.m ? <div className="hr-small">月現金流 <b className={signClass(a.m.monthlyCF)}>{money(a.m.monthlyCF)}</b>・淨投報 {pct(a.m.netYield)}</div> : <div className="hr-small warn">{a.errors[0]}</div>}
               </div>
             </div>
             <div className="hr-row wrap">
+              <button className="hr-btn sm" aria-label={`編輯「${p.name || "未命名物件"}」`} onClick={() => { setCurrent(p.id); nav("calc/input/basic"); }}><Pencil size={15} />編輯</button>
               <Select label="" value={p.status} onChange={(v) => updateProperty(p.id, { status: v })} options={STATUSES} />
               <button className={"hr-btn ghost sm" + (inCmp ? " on" : "")} onClick={() => { if (!toggleCompare(p.id) && !inCmp) alert("最多比較 5 間"); }}><GitCompare size={15} />{inCmp ? "已加入比較" : "加入比較"}</button>
               <button className="hr-btn ghost sm" onClick={() => duplicateProperty(p.id)}><Copy size={15} />複製方案</button>

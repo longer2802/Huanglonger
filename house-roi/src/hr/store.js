@@ -40,6 +40,11 @@ export function createProperty(data) {
 export function updateProperty(id, patch) {
   set({ ...getState(), properties: state.properties.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: now() } : p)) });
 }
+// 按「儲存」確認：清除草稿標記並記錄儲存時間
+export function saveProperty(id) {
+  const t = now();
+  set({ ...getState(), properties: state.properties.map((p) => (p.id === id ? { ...p, draft: false, savedAt: t, updatedAt: t } : p)) });
+}
 export function deleteProperty(id) {
   const s = getState();
   set({ ...s, properties: s.properties.filter((p) => p.id !== id), currentId: s.currentId === id ? null : s.currentId, settings: { ...s.settings, compare: s.settings.compare.filter((x) => x !== id) } });
@@ -47,7 +52,7 @@ export function deleteProperty(id) {
 export function duplicateProperty(id) {
   const p = getState().properties.find((x) => x.id === id);
   if (!p) return null;
-  const { id: _i, versions: _v, ...rest } = p;
+  const { id: _i, versions: _v, draft: _d, savedAt: _s, ...rest } = p;
   return createProperty({ ...rest, name: (p.name || "未命名物件") + "（複製）" });
 }
 export function setCurrent(id) { set({ ...getState(), currentId: id }); }

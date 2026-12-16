@@ -65,7 +65,7 @@ function Calc({ route, nav }) {
       <div>
         <Note>請先建立一個投資物件，或從已儲存的物件中選擇。</Note>
         <div className="hr-row wrap">
-          <button className="hr-btn" onClick={() => { createProperty(); nav("calc/input/basic"); }}><Plus size={16} />新增投資物件</button>
+          <button className="hr-btn" onClick={() => { createProperty({ draft: true }); nav("calc/input/basic"); }}><Plus size={16} />新增投資物件</button>
           <button className="hr-btn ghost" onClick={() => { createProperty(demoProperty()); nav(route.includes("input") ? route : "calc/" + view); }}>載入示範資料</button>
         </div>
         {s.properties.length > 0 && <Select label="或選擇已儲存的物件" value="" onChange={(v) => v && setCurrent(v)} options={[{ value: "", label: "請選擇" }, ...s.properties.map((x) => ({ value: x.id, label: x.name || "未命名物件" }))]} />}
@@ -81,7 +81,7 @@ function Calc({ route, nav }) {
       </div>
       <FlowBar view={isInput ? "input" : view} nav={nav} />
       {isInput ? (
-        <Editor p={p} set={set} pro={pro} step={STEPS.some((x) => x.value === step) ? step : "basic"} setStep={(st) => nav(st === "results" ? "calc/overview" : "calc/input/" + st)} />
+        <Editor p={p} set={set} pro={pro} goHome={() => nav("home")} step={STEPS.some((x) => x.value === step) ? step : "basic"} setStep={(st) => nav(st === "results" ? "calc/overview" : "calc/input/" + st)} />
       ) : a.errors.length ? (
         <div><Note kind="warn">尚無法分析：{a.errors.join("；")}</Note><button className="hr-btn" onClick={() => nav("calc/input/cost")}>前往輸入</button></div>
       ) : (

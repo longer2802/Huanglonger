@@ -29,3 +29,8 @@
 .hr-range .hr-ym{display:flex;gap:4px}.hr-range .hr-ym select{flex:1;min-width:0}
 @media (max-width:380px){.hr-brand b{font-size:15px}.hr-who button{padding:5px 7px;font-size:12px}}
 @media (max-width:360px){.hr-brand small{display:none}}
+.hr-port-sub{margin:-6px 0 10px}
+.hr-badge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600;color:var(--amber);border:1px solid var(--amber);vertical-align:middle}
+.hr-save-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.hr-save-bar .hr-small{flex:1;min-width:180px;margin:0}
+.hr-save-bar .hr-btn.save{min-width:120px}

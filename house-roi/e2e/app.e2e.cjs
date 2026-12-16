@@ -197,6 +197,30 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
   await noBad("額外貸款總覽");
   await shot("04b-extra-loan");
 
+  // 儲存（確認視窗）與首頁編輯
+  await page.goto(BASE + "/#/home");
+  await page.waitForSelector("text=e2e 測試物件");
+  ok(await page.locator(".hr-prop", { hasText: "e2e 測試物件" }).locator(".hr-badge", { hasText: "草稿・未儲存" }).count() === 1, "新增物件未按儲存前標示為草稿");
+  ok((await page.locator(".hr-card-h").first().innerText()).trim() === "投資組合" && (await page.locator(".hr-port-sub").innerText()).includes("已購入／裝修／出租／空租／待出售"), "投資組合標題下方顯示狀態說明");
+  await page.goto(BASE + "/#/calc/input/basic");
+  await page.waitForSelector("text=物件基本資料");
+  ok((await text()).includes("尚未儲存"), "輸入頁顯示尚未儲存");
+  await page.getByRole("button", { name: "儲存", exact: true }).click();
+  ok(await page.locator(".hr-sheet").isVisible() && (await page.locator(".hr-sheet").innerText()).includes("是否儲存「e2e 測試物件」的物件資料"), "按儲存跳出確認視窗");
+  await page.getByRole("button", { name: "取消" }).click();
+  ok(await page.locator(".hr-sheet").count() === 0 && (await text()).includes("尚未儲存"), "取消後不儲存");
+  await page.getByRole("button", { name: "儲存", exact: true }).click();
+  await page.getByRole("button", { name: "確認儲存" }).click();
+  ok((await text()).includes("已儲存「e2e 測試物件」") && (await text()).includes("上次儲存："), "確認後完成儲存");
+  await page.locator(".hr-note button.hr-link", { hasText: "回首頁" }).click();
+  await page.waitForSelector("text=投資組合");
+  const propCard = page.locator(".hr-prop", { hasText: "e2e 測試物件" });
+  ok(await propCard.locator(".hr-badge").count() === 0, "儲存後首頁不再標示草稿");
+  await propCard.getByRole("button", { name: "編輯「e2e 測試物件」" }).click();
+  await page.waitForSelector("text=物件基本資料");
+  ok((await page.getByLabel("物件名稱").inputValue()) === "e2e 測試物件", "首頁「編輯」開啟該物件的輸入頁");
+  await noHScroll("儲存列");
+
   // 首頁儀表板：比較、版本
   await page.goto(BASE + "/#/home");
   await page.waitForSelector("text=投資組合");

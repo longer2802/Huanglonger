@@ -1,8 +1,8 @@
-import { useMemo, useRef } from "react";
-import { Plus, Trash2, Camera } from "lucide-react";
-import { NumField, TextField, Select, Seg, Card, Note, Metric } from "./ui.jsx";
+import { useMemo, useRef, useState } from "react";
+import { Plus, Trash2, Camera, Save } from "lucide-react";
+import { NumField, TextField, Select, Seg, Card, Note, Metric, Sheet } from "./ui.jsx";
 import { COUNTIES, TYPES } from "./market.js";
-import { STATUSES } from "./store.js";
+import { STATUSES, saveProperty } from "./store.js";
 import { analyze } from "./finance.js";
 import { money, pct, wan } from "./fmt.js";
 
@@ -82,8 +82,11 @@ function ExtraLoans({ items, onChange, m }) {
   );
 }
 
-export function Editor({ p, set, step, setStep, pro }) {
+export function Editor({ p, set, step, setStep, pro, goHome }) {
   const a = useMemo(() => analyze(p, { lite: true }), [p]);
+  const [ask, setAsk] = useState(false);
+  const [done, setDone] = useState(null);
+  const pname = p.name || "未命名物件";
   const m = a.m;
   const sub = (key, k) => (v) => set({ [key]: { ...p[key], [k]: v } });
   const photoRef = useRef(null);
@@ -274,6 +277,21 @@ export function Editor({ p, set, step, setStep, pro }) {
             <p className="hr-small">可到「行情」頁匯入官方實價登錄 CSV 後一鍵帶入。</p>
           </Card>
         </>
+      )}
+      {done && done.id === p.id && <Note kind="good">已儲存「{pname}」（{new Date(done.at).toLocaleString("zh-TW")}）。之後可在首頁按「編輯」修改。{goHome && <> <button className="hr-link" onClick={goHome}>回首頁</button></>}</Note>}
+      <div className="hr-save-bar">
+        <span className="hr-small">{p.draft ? "尚未儲存：輸入內容先暫存在這台裝置，按「儲存」確認後完成。" : p.savedAt ? "上次儲存：" + new Date(p.savedAt).toLocaleString("zh-TW") : "修改會自動暫存；可按「儲存」確認。"}</span>
+        <button className="hr-btn save" onClick={() => setAsk(true)}><Save size={16} />儲存</button>
+      </div>
+      {ask && (
+        <Sheet title="確認儲存" onClose={() => setAsk(false)}>
+          <p>是否儲存「{pname}」的物件資料？</p>
+          {a.errors.length > 0 && <Note kind="warn">尚有未完成的欄位：{a.errors.join("；")}。仍可先儲存，之後在首頁按「編輯」補齊。</Note>}
+          <div className="hr-row wrap">
+            <button className="hr-btn" onClick={() => { saveProperty(p.id); setAsk(false); setDone({ id: p.id, at: Date.now() }); }}>確認儲存</button>
+            <button className="hr-btn ghost" onClick={() => setAsk(false)}>取消</button>
+          </div>
+        </Sheet>
       )}
       <div className="hr-step-nav">
         {step !== "basic" && <button className="hr-btn ghost" onClick={() => setStep(STEPS[STEPS.findIndex((s) => s.value === step) - 1].value)}>上一步</button>}
