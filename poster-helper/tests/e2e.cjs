@@ -299,15 +299,13 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   // 換照片：選商品貼圖 → 換照片 → 不去背直接換
   const before2 = await p.evaluate(() => { const c = App.Editor.getCanvas(); const o = c.getObjects().find(o => o.kind === 'sticker'); App.Editor.select(o); const r = o.getCenterPoint(); return { x: r.x, y: r.y, i: c.getObjects().indexOf(o) }; });
   ok(await p.isVisible('#p-swap'), '選貼圖時出現「換照片」');
-  await p.click('#p-swap');
-  ok((await p.textContent('#sheet-photo h3')) === '換照片', '打開換照片面板');
-  await p.setInputFiles('#ph-file', file);
-  await p.waitForSelector('#ph-work:not([hidden])');
-  await p.click('#ph-raw');
-  await p.waitForTimeout(800);
+  ok(await p.$$eval('#props .btns button:not([hidden])', bs => bs.every(b => getComputedStyle(b).color !== 'rgb(255, 255, 255)')), '下方功能列按鈕都是正常顏色（沒有反白）');
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'), p.click('#p-swap')]);
+  ok(!!chooser, '按「換照片」直接打開手機相簿');
+  await chooser.setFiles(file);
+  await p.waitForTimeout(1200);
   const after2 = await p.evaluate(() => { const c = App.Editor.getCanvas(); const o = c.getActiveObject(); const r = o.getCenterPoint(); return { k: o.kind, x: r.x, y: r.y, i: c.getObjects().indexOf(o) }; });
   ok(after2.k === 'photo' && Math.abs(after2.x - before2.x) < 1 && Math.abs(after2.y - before2.y) < 1 && after2.i === before2.i, '換成照片，位置和圖層不變');
-  ok((await p.textContent('#sheet-photo h3')) === '照片去背', '關掉後面板標題恢復');
   // 名片：含出血
   await p.click('#btn-home');
   await p.waitForTimeout(800);
@@ -456,6 +454,27 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   await p.waitForSelector('#sheet-photo:not([hidden]) #ph-work:not([hidden])', { timeout: 10000 });
   ok(await p.isVisible('#ph-foot'), '「去背再放」把照片送進去背面板');
   await p.click('#sheet-photo [data-close]');
+  // 相框照片：從相簿換照片 → 框不動 → 拖曳移動照片、放大
+  await p.evaluate(async () => { await App.Editor.fromPro('pro-shop-05', 'ig45'); });
+  await p.waitForTimeout(800);
+  const fr0 = await p.evaluate(() => { const c = App.Editor.getCanvas(); const o = c.getObjects().find(o => o.kind === 'photo' && o.lid && o.clipPath); App.Editor.select(o); const r = o.getCenterPoint(); return { lid: o.lid, x: r.x, y: r.y, w: o.getScaledWidth(), h: o.getScaledHeight(), clip: o.clipPath.type }; });
+  const [ch2] = await Promise.all([p.waitForEvent('filechooser'), p.click('#p-swap')]);
+  await ch2.setFiles(file);
+  await p.waitForSelector('#p-crop-row:not([hidden])', { timeout: 5000 });
+  const fr1 = await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); const r = o.getCenterPoint(); return { lid: o.lid, x: r.x, y: r.y, w: o.getScaledWidth(), h: o.getScaledHeight(), clip: o.clipPath && o.clipPath.type, cx: o.cropX, cy: o.cropY, crop: App.Editor.isCropping() }; });
+  ok(fr1.lid === fr0.lid && Math.abs(fr1.x - fr0.x) < 1 && Math.abs(fr1.w - fr0.w) < 1 && Math.abs(fr1.h - fr0.h) < 1 && fr1.clip === fr0.clip && fr1.crop, '換照片後相框位置、大小、形狀不變，直接進入移動照片');
+  await p.$eval('#p-zoom', el => { el.value = 200; el.dispatchEvent(new Event('input', { bubbles: true })); });
+  const box = await p.$eval('#cv', c => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top }; });
+  const z = await p.evaluate(() => App.Editor.getZoom());
+  const sx = box.x + fr0.x * z, sy = box.y + fr0.y * z;
+  await p.mouse.move(sx, sy); await p.mouse.down(); await p.mouse.move(sx + 30, sy + 20, { steps: 5 }); await p.mouse.up();
+  const fr2 = await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); const r = o.getCenterPoint(); return { x: r.x, y: r.y, w: o.getScaledWidth(), cx: o.cropX, cy: o.cropY, zoom: App.Editor.cropZoom() }; });
+  ok(Math.abs(fr2.x - fr0.x) < 1 && Math.abs(fr2.y - fr0.y) < 1 && Math.abs(fr2.w - fr0.w) < 1, '拖曳時相框不動');
+  ok(Math.abs(fr2.zoom - 2) < 0.01 && (fr2.cx !== fr1.cx || fr2.cy !== fr1.cy), '照片放大 2 倍並跟著手指移動');
+  await p.click('#p-crop-ok');
+  ok(await p.isHidden('#p-crop-row') && !(await p.evaluate(() => App.Editor.isCropping())), '按「完成」結束移動照片');
+  ok(await p.isVisible('#p-crop'), '相框照片隨時可以按「移動照片」再調整');
+  ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); return !o.lockMovementX && o.hasControls; }), '結束後相框可以照常拖曳');
   // QR Code、Logo、雙面名片、名片 PDF 裁切線
   await p.click('#btn-home'); await p.waitForTimeout(800);
   await p.click('#btn-tpl'); await p.click('#tpl-level [data-l="pro"]'); await p.click('#tpl-tabs [data-c="card"]');

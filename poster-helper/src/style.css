@@ -184,7 +184,6 @@ input[type=color] { width: 32px; height: 32px; border: 0; padding: 0; background
 .tpl-grid img { width: 100%; height: auto; border-radius: 10px; background: var(--soft); box-shadow: 0 1px 4px rgba(0,0,0,.15); }
 .tpl-grid span { font-size: 13px; color: var(--sub); padding: 0 2px; }
 .tpl-grid button:active img { outline: 3px solid var(--brand); }
-.prow .swap { background: var(--brand); color: #fff; }
 
 /* ---- 進階範本 ---- */
 .tpl-grid button { position: relative; }

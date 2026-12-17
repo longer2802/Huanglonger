@@ -19,12 +19,25 @@ const Editor = (() => {
     });
     canvas = new fabric.Canvas('cv', { preserveObjectStacking: true, selection: false, allowTouchScrolling: false });
     ['object:added', 'object:modified', 'object:removed'].forEach(e => canvas.on(e, onChange));
-    const sel = () => emit('select', canvas.getActiveObject() || null);
+    const sel = () => { if (crop && canvas.getActiveObject() !== crop.o) cropEnd(); emit('select', canvas.getActiveObject() || null); };
     canvas.on('selection:created', sel);
     canvas.on('selection:updated', sel);
     canvas.on('selection:cleared', sel);
     canvas.on('object:moving', snap);
     canvas.on('mouse:up', () => drawGuides(false, false));
+    // 移動相框裡的照片：手指拖曳只動照片內容，框不動
+    canvas.on('mouse:down', e => { if (crop) { if (e.target === crop.o) crop.last = canvas.getPointer(e.e); else cropEnd(); } });
+    canvas.on('mouse:move', e => {
+      if (!crop || !crop.last) return;
+      const o = crop.o, p = canvas.getPointer(e.e);
+      const a = -fabric.util.degreesToRadians(o.angle || 0);
+      const dx = p.x - crop.last.x, dy = p.y - crop.last.y;
+      const rx = dx * Math.cos(a) - dy * Math.sin(a), ry = dx * Math.sin(a) + dy * Math.cos(a);
+      const { nw, nh } = natural(o);
+      o.set({ cropX: clampN(o.cropX - rx / o.scaleX, 0, nw - o.width), cropY: clampN(o.cropY - ry / o.scaleY, 0, nh - o.height) });
+      o.dirty = true; crop.last = p; crop.moved = true; canvas.requestRenderAll();
+    });
+    canvas.on('mouse:up', () => { if (crop && crop.last) { crop.last = null; if (crop.moved) { crop.moved = false; commit(crop.o); } } });
     window.addEventListener('resize', () => { if (doc) fit(); });
   }
 
@@ -115,8 +128,8 @@ const Editor = (() => {
       });
     });
   }
-  async function undo() { if (!canUndo()) return; hIdx--; await restore(history[hIdx]); emit('history'); scheduleSave(); }
-  async function redo() { if (!canRedo()) return; hIdx++; await restore(history[hIdx]); emit('history'); scheduleSave(); }
+  async function undo() { if (!canUndo()) return; cropEnd(); hIdx--; await restore(history[hIdx]); emit('history'); scheduleSave(); }
+  async function redo() { if (!canRedo()) return; cropEnd(); hIdx++; await restore(history[hIdx]); emit('history'); scheduleSave(); }
 
   function scheduleSave() { clearTimeout(saveTimer); emit('saving'); saveTimer = setTimeout(saveNow, 500); }
   async function saveNow() {
@@ -156,7 +169,7 @@ const Editor = (() => {
     history = [snapshot()]; hIdx = 0;
     emit('history');
   }
-  async function close() { await saveNow(); doc = null; canvas.discardActiveObject(); canvas.clear(); }
+  async function close() { cropEnd(); await saveNow(); doc = null; canvas.discardActiveObject(); canvas.clear(); }
 
   // ---- 加物件 ----
   function add(o) {
@@ -507,6 +520,41 @@ const Editor = (() => {
 
   // ---- 選取物件的操作 ----
   const active = () => canvas.getActiveObject();
+  // ---- 相框裡的照片：框固定，只調整照片位置與放大 ----
+  let crop = null;
+  const clampN = (v, a, b) => Math.max(a, Math.min(Math.max(a, b), v));
+  const natural = o => { const el = o.getElement(); return { nw: el.naturalWidth || el.width, nh: el.naturalHeight || el.height }; };
+  const isFramed = o => !!(o && o.type === 'image' && o.kind === 'photo' && !o.ph && o.lid && o.width && natural(o).nw);
+  function cropStart(o) {
+    if (!isFramed(o)) return false;
+    if (crop) cropEnd();
+    const { nw, nh } = natural(o);
+    const bw = o.getScaledWidth(), bh = o.getScaledHeight();
+    const r = o.clipPath && o.clipPath.type === 'rect' ? (o.clipPath.rx || 0) * o.scaleX : 0;
+    crop = { o, bw, bh, r, s0: Math.max(bw / nw, bh / nh), last: null, moved: false };
+    o.set({ lockMovementX: true, lockMovementY: true, hasControls: false, hoverCursor: 'move' });
+    canvas.requestRenderAll(); emit('crop', true);
+    return true;
+  }
+  const cropZoom = () => (crop ? crop.o.scaleX / crop.s0 : 1);
+  function cropSet(z) {
+    if (!crop) return;
+    const { o, bw, bh, s0, r } = crop, { nw, nh } = natural(o);
+    const s = s0 * Math.max(1, Math.min(4, z)), cw = bw / s, ch = bh / s;
+    const cx = o.cropX + o.width / 2, cy = o.cropY + o.height / 2;
+    o.set({ width: cw, height: ch, scaleX: s, scaleY: s, cropX: clampN(cx - cw / 2, 0, nw - cw), cropY: clampN(cy - ch / 2, 0, nh - ch) });
+    if (o.clipPath) o.clipPath = Pro.maskPath(o.mask || (o.clipPath.type === 'circle' ? 'circle' : 'round'), cw, ch, r / s);
+    o.dirty = true; o.setCoords(); crop.moved = true; canvas.requestRenderAll();
+  }
+  function cropEnd() {
+    if (!crop) return;
+    const { o, moved } = crop;
+    crop = null;
+    o.set({ lockMovementX: false, lockMovementY: false, hasControls: true, hoverCursor: null });
+    canvas.requestRenderAll(); emit('crop', false);
+    if (moved) commit(o);
+  }
+
   function commit(o) { canvas.requestRenderAll(); canvas.fire('object:modified', { target: o }); }
   function setColor(c) {
     const o = active(); if (!o || o.type === 'image') return;
@@ -549,7 +597,7 @@ const Editor = (() => {
       emit('select', c);
     }, PROPS);
   }
-  function remove() { const o = active(); if (!o) return; canvas.remove(o); canvas.discardActiveObject(); canvas.requestRenderAll(); emit('select', null); }
+  function remove() { const o = active(); if (!o) return; cropEnd(); canvas.remove(o); canvas.discardActiveObject(); canvas.requestRenderAll(); emit('select', null); }
   function select(o) { canvas.setActiveObject(o); canvas.requestRenderAll(); emit('select', o); }
   function layers() { return canvas.getObjects().filter(o => o.id !== 'bg' && o.id !== 'bgphoto').reverse(); }
 
@@ -573,6 +621,7 @@ const Editor = (() => {
     init, on, dims, fit, create, open, close, saveNow, undo, redo, canUndo, canRedo,
     addText, addShape, addAsset, makeAsset, paint, specDims, fromPro, applyPalette, resizePro, setQR, placeholders, proTpl, proPal, replaceImage, fromTemplate, previewURL, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
     setBg, setBgGradient, setTransparent, isTransparent, setBgImage, removeBgImage, hasBgImage: () => !!bgPhoto(), addSticker, isText,
+    isFramed, cropStart, cropSet, cropEnd, cropZoom, isCropping: () => !!crop,
     getCanvas: () => canvas, getDoc: () => doc, getZoom: () => zoom,
     getName: () => (draft ? draft.name : ''), setName: n => { if (draft) { draft.name = n; scheduleSave(); } },
   };

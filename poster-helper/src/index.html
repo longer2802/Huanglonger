@@ -84,13 +84,16 @@
       <label class="fs">字級<input type="range" id="p-fs" min="8" max="300"></label>
     </div>
     <div class="prow" id="p-qr-row" hidden><span class="lbl">QR 連結</span><input id="p-qr" class="txt" type="url" inputmode="url" placeholder="https://" aria-label="QR Code 連結"><button id="p-qr-ok" class="pill">更新</button></div>
+    <div class="prow" id="p-crop-row" hidden><span class="lbl">拖曳移動</span><label class="fs">放大<input type="range" id="p-zoom" min="100" max="400" value="100" aria-label="放大照片"></label><button id="p-crop-ok" class="pill">完成</button></div>
     <p class="credit" id="p-credit" hidden></p>
+    <input type="file" id="p-file" accept="image/*" hidden>
     <div class="prow btns">
       <label class="color" id="p-color-wrap"><input type="color" id="p-color"><span>顏色</span></label>
       <button data-act="forward">上移</button><button data-act="backward">下移</button>
-      <button data-act="swap" id="p-swap" class="swap" hidden>換照片</button>
-      <button data-act="next" id="p-next" class="swap" hidden>換一張 ↻</button>
-      <button data-act="stock" id="p-stock" class="swap" hidden>圖庫找圖</button>
+      <button data-act="swap" id="p-swap" hidden>換照片</button>
+      <button data-act="crop" id="p-crop" hidden>移動照片</button>
+      <button data-act="next" id="p-next" hidden>換一張 ↻</button>
+      <button data-act="stock" id="p-stock" hidden>圖庫找圖</button>
       <button data-act="center">置中</button><button data-act="dup">複製</button><button data-act="del" class="danger">刪除</button>
     </div>
   </div>
