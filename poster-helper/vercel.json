@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/x/iconify/:path*", "destination": "https://api.iconify.design/:path*" },
+    { "source": "/x/dicebear/:path*", "destination": "https://api.dicebear.com/:path*" }
+  ]
+}

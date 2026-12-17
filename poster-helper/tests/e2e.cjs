@@ -6,7 +6,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m); } };
 (async () => {
   const b = await chromium.launch();
-  const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+  const p = await b.newPage({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
   p.on('console', m => { if (m.type() === 'error' && !/onnx|ort/.test(m.text())) errs.push(m.text()); });
@@ -17,6 +17,18 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
       return f ? r.fulfill({ path: f, contentType: 'application/javascript' }) : r.fulfill({ body: '', contentType: 'application/javascript' });
     });
   }
+  // 本機測試伺服器沒有 vercel.json 的轉接，這裡照 vercel.json 模擬（由測試程式代為上網拿，不受 BLOCK 影響）
+  if (/localhost|127\.0\.0\.1/.test(base)) {
+    const rw = JSON.parse(fs.readFileSync(__dirname + '/../vercel.json', 'utf8')).rewrites;
+    await p.route(u => rw.some(x => u.pathname.startsWith(x.source.replace('/:path*', '/'))), async r => {
+      const u = new URL(r.request().url());
+      const x = rw.find(x => u.pathname.startsWith(x.source.replace('/:path*', '/')));
+      const to = x.destination.replace('/:path*', '') + u.pathname.slice(x.source.replace('/:path*', '').length) + u.search;
+      r.fulfill({ response: await r.fetch({ url: to }) });
+    });
+  }
+  // BLOCK=1：模擬手機網路擋掉外部素材網站（直連 api.iconify.design / api.dicebear.com 都失敗）
+  if (process.env.BLOCK) await p.route(/https:\/\/api\.(iconify\.design|dicebear\.com)\//, r => r.abort('failed'));
   const shot = async n => { if (shots) await p.screenshot({ path: `${shots}/${n}.png` }); };
   await p.goto(base, { waitUntil: 'networkidle' });
   await p.click('#btn-new');
@@ -160,7 +172,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   // 每個 DiceBear 風格都能用
   const styleBad = await p.evaluate(async () => {
     const bad = [];
-    for (const x of App.Online.AVATAR_STYLES) { try { await App.Online.svgDataUrl(App.Online.avatarUrl(x.s, 'test')); } catch (e) { bad.push(x.s); } }
+    for (const x of App.Online.AVATAR_STYLES) { try { await App.Online.avatarData(x.s, 'test'); } catch (e) { bad.push(x.s); } }
     return bad;
   });
   ok(styleBad.length === 0, '7 種頭像風格都能下載' + (styleBad.length ? '：' + styleBad.join(',') : ''));

@@ -219,7 +219,17 @@
   ];
   const as = { tab: TABS[0].key, q: '', style: Online.AVATAR_STYLES[0].s, seeds: Online.randomSeeds(16), seq: 0 };
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-  const stickerBtn = (name, label) => `<button data-st="${esc(name)}" data-label="${esc(label)}" title="${esc(label)}"><img loading="lazy" alt="" src="${Online.iconUrl(name)}"><span>${esc(label.split(' ')[0])}</span></button>`;
+  // 內建的分類貼圖直接用存好的圖；線上搜尋結果走轉接網址，失敗再直連
+  let localIcons = null;
+  const stickerSrc = name => {
+    const [p, n] = name.split(':');
+    if (p === 'fluent-emoji-flat' && localIcons && localIcons[n]) {
+      const [w, h, body] = localIcons[n];
+      return `src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${body}</svg>`).replace(/'/g, '%27')}"`;
+    }
+    return `src="${Online.iconUrl(name)}" ${Online.imgFallback('iconify', Online.iconPath(name))}`;
+  };
+  const stickerBtn = (name, label) => `<button data-st="${esc(name)}" data-label="${esc(label)}" title="${esc(label)}"><img loading="lazy" alt="" ${stickerSrc(name)}><span>${esc(label.split(' ')[0])}</span></button>`;
   const assetBtn = a => `<button data-id="${a.id}" title="${esc(a.name)}">${Assets.svg(a, a.color)}<span>${esc(a.name.split(' ')[0])}</span></button>`;
   function renderAssets() {
     $('#as-tabs').innerHTML = TABS.map(t => `<button data-k="${t.key}" class="${!as.q && t.key === as.tab ? 'on' : ''}">${t.label}${t.tag ? `<small>${t.tag}</small>` : ''}</button>`).join('');
@@ -227,13 +237,18 @@
     const grid = $('#as-grid'), note = $('#as-note');
     if (as.q) return renderSearch();
     if (as.tab.startsWith('st:')) {
+      if (!localIcons) {
+        grid.innerHTML = '<p class="empty">貼圖載入中…</p>';
+        Online.loadLocal().then(ic => { localIcons = ic; }).catch(() => { localIcons = {}; }).then(() => { if (as.tab.startsWith('st:') && !as.q) renderAssets(); });
+        return;
+      }
       const m = Online.STICKERS.find(([g]) => 'st:' + g === as.tab)[1];
       grid.innerHTML = Object.entries(m).map(([k, v]) => stickerBtn('fluent-emoji-flat:' + k, v)).join('');
-      note.textContent = '彩色可愛貼圖（Fluent Emoji，MIT 授權可商用），需要網路。想找別的，在上面搜尋，例如：貓、蛋糕、聖誕、cat。';
+      note.textContent = '彩色可愛貼圖（Fluent Emoji，MIT 授權可商用）。想找別的，在上面搜尋，例如：貓、蛋糕、聖誕、cat。';
     } else if (as.tab === 'avatar') {
       $('#as-styles').hidden = false;
       $('#as-styles').innerHTML = Online.AVATAR_STYLES.map(x => `<button data-s="${x.s}" class="${x.s === as.style ? 'on' : ''}">${x.name}</button>`).join('') + '<button data-more class="more">換一批 ↻</button>';
-      grid.innerHTML = as.seeds.map(seed => `<button data-av="${seed}" title="頭像"><img loading="lazy" alt="" src="${Online.avatarUrl(as.style, seed)}"></button>`).join('');
+      grid.innerHTML = as.seeds.map(seed => `<button data-av="${seed}" title="頭像"><img loading="lazy" alt="" src="${Online.avatarUrl(as.style, seed)}" ${Online.imgFallback('dicebear', Online.avatarPath(as.style, seed))}></button>`).join('');
       note.textContent = '頭像人物由 DiceBear 產生（只選 CC0／可商用風格），每按「換一批」就是新的一組，需要網路。';
     } else {
       grid.innerHTML = Assets.ALL.filter(a => 'as:' + a.group === as.tab).map(assetBtn).join('');
@@ -277,11 +292,11 @@
     b.disabled = true;
     try {
       if (b.dataset.id) await Editor.addAsset(b.dataset.id);
-      else if (b.dataset.st) await Editor.addSticker(await Online.svgDataUrl(Online.iconUrl(b.dataset.st)), b.dataset.label.split(' ')[0]);
-      else if (b.dataset.av) await Editor.addSticker(await Online.svgDataUrl(Online.avatarUrl(as.style, b.dataset.av)), '頭像', 0.4);
+      else if (b.dataset.st) await Editor.addSticker(await Online.stickerData(b.dataset.st), b.dataset.label.split(' ')[0]);
+      else if (b.dataset.av) await Editor.addSticker(await Online.avatarData(as.style, b.dataset.av), '頭像', 0.4);
       else return;
       closeSheet();
-    } catch (err) { toast(err.message || '加不進去，請檢查網路'); }
+    } catch (err) { toast(/[\u3400-\u9fff]/.test(err.message || '') ? err.message : '加不進去，請檢查網路後再試一次'); }
     finally { b.disabled = false; }
   });
 

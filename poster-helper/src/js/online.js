@@ -32,8 +32,39 @@ const Online = (() => {
   // 中文 → 英文（線上搜尋用；分類裡已有的中文名稱也會自動對應）
   const DICT = { 貓: 'cat', 狗: 'dog', 兔: 'rabbit', 熊: 'bear', 鳥: 'bird', 魚: 'fish', 花: 'flower', 樹: 'tree', 葉: 'leaf', 心: 'heart', 愛: 'heart', 星: 'star', 月: 'moon', 太陽: 'sun', 雲: 'cloud', 雨: 'rain', 雪: 'snow', 火: 'fire', 水: 'water', 咖啡: 'coffee', 茶: 'tea', 蛋糕: 'cake', 麵包: 'bread', 水果: 'fruit', 蘋果: 'apple', 香蕉: 'banana', 飲料: 'drink', 酒: 'wine', 冰: 'ice', 糖: 'candy', 飯: 'rice', 麵: 'noodle', 肉: 'meat', 雞: 'chicken', 豬: 'pig', 牛: 'cow', 羊: 'sheep', 馬: 'horse', 龍: 'dragon', 蛇: 'snake', 猴: 'monkey', 虎: 'tiger', 鼠: 'mouse', 車: 'car', 書: 'book', 筆: 'pencil', 錢: 'money', 禮物: 'gift', 生日: 'birthday', 聖誕: 'christmas', 新年: 'new year', 派對: 'party', 音樂: 'music', 運動: 'sport', 球: 'ball', 學校: 'school', 家: 'house', 房: 'house', 手機: 'phone', 電話: 'phone', 電腦: 'computer', 相機: 'camera', 時鐘: 'clock', 鐘: 'clock', 笑: 'smile', 哭: 'cry', 生氣: 'angry', 嬰兒: 'baby', 寶寶: 'baby', 人: 'person', 男: 'man', 女: 'woman', 老師: 'teacher', 醫生: 'doctor', 廚師: 'cook', 海: 'ocean', 山: 'mountain', 船: 'ship', 飛機: 'airplane', 火車: 'train', 星球: 'planet', 地球: 'globe', 燈: 'light', 鑰匙: 'key', 鎖: 'lock', 帽: 'hat', 衣: 'shirt', 鞋: 'shoe', 包: 'bag', 眼鏡: 'glasses', 手: 'hand', 腳: 'foot', 眼: 'eye', 嘴: 'mouth' };
 
-  const iconUrl = name => `${ICONIFY}/${name.replace(':', '/')}.svg`;
-  const avatarUrl = (style, seed) => `${DICEBEAR}/${style}/svg?seed=${encodeURIComponent(seed)}`;
+  // 有些手機網路（電信商、阻擋廣告的設定、iCloud 私密轉送）會擋掉外部網站，
+  // 所以先走自己網站的轉接路徑（vercel.json 的 /x/…），失敗再直接連原網站。
+  const BASES = { iconify: ['/x/iconify', ICONIFY], dicebear: ['/x/dicebear/9.x', DICEBEAR] };
+  const iconPath = name => `/${name.replace(':', '/')}.svg`;
+  const avatarPath = (style, seed) => `/${style}/svg?seed=${encodeURIComponent(seed)}`;
+  const iconUrl = (name, i = 0) => BASES.iconify[i] + iconPath(name);
+  const avatarUrl = (style, seed, i = 0) => BASES.dicebear[i] + avatarPath(style, seed);
+  // <img> 第一個網址失敗時換下一個
+  const imgFallback = (api, path) => `onerror="if(!this.dataset.f){this.dataset.f=1;this.src='${BASES[api][1]}'+this.dataset.p}" data-p="${path.replace(/"/g, '&quot;')}"`;
+  async function get(api, path) {
+    let last;
+    for (const b of BASES[api]) {
+      try { const r = await fetch(b + path); if (r.ok) return r; last = new Error('HTTP ' + r.status); } catch (e) { last = e; }
+    }
+    throw new Error('連不到素材網站，請檢查網路後再試一次');
+  }
+
+  // 分類貼圖已經存在自己網站裡（data/stickers.json），不用連外部網站
+  let localP;
+  const loadLocal = () => (localP ||= fetch('data/stickers.json').then(r => r.json()).then(j => j.icons).catch(e => { localP = null; throw e; }));
+  const localSvg = (ic, size) => {
+    const [w, h, body] = ic, ar = w / h;
+    const W = size ? (ar >= 1 ? size : Math.round(size * ar)) : w, H = size ? (ar >= 1 ? Math.round(size / ar) : size) : h;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
+  };
+  const toData = svg => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  async function localIcon(name, size) {
+    const [prefix, n] = name.split(':');
+    if (prefix !== 'fluent-emoji-flat') return null;
+    const icons = await loadLocal().catch(() => null);
+    return icons && icons[n] ? toData(localSvg(icons[n], size)) : null;
+  }
+
   const isZh = q => /[\u3400-\u9fff]/.test(q);
   function toEnglish(q) {
     q = q.trim();
@@ -46,15 +77,13 @@ const Online = (() => {
   async function search(q) {
     const en = toEnglish(q);
     if (!en) return { list: [], en: '' };
-    const r = await fetch(`${ICONIFY}/search?query=${encodeURIComponent(en)}&prefixes=${SETS.join(',')}&limit=64`);
-    if (!r.ok) throw new Error('搜尋失敗');
+    const r = await get('iconify', `/search?query=${encodeURIComponent(en)}&prefixes=${SETS.join(',')}&limit=64`);
     const j = await r.json();
     return { list: (j.icons || []).map(n => ({ name: n, label: n.split(':')[1].replace(/-/g, ' ') })), en };
   }
   // 拿 SVG 文字，設定成大尺寸，轉成圖片網址（放進畫布後放大也清楚）
-  async function svgDataUrl(url, size = 1000) {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('下載失敗，請檢查網路');
+  async function svgDataUrl(api, path, size = 1000) {
+    const r = await get(api, path);
     const txt = await r.text();
     const doc = new DOMParser().parseFromString(txt, 'image/svg+xml');
     const svg = doc.documentElement;
@@ -67,5 +96,9 @@ const Online = (() => {
   }
   const randomSeeds = n => Array.from({ length: n }, () => Math.random().toString(36).slice(2, 9));
 
-  return { STICKERS, AVATAR_STYLES, SETS, iconUrl, avatarUrl, toEnglish, search, svgDataUrl, randomSeeds };
+  // 貼圖放進海報：先用內建的，沒有再上網拿
+  const stickerData = async name => (await localIcon(name, 1000)) || svgDataUrl('iconify', iconPath(name));
+  const avatarData = (style, seed) => svgDataUrl('dicebear', avatarPath(style, seed));
+
+  return { STICKERS, AVATAR_STYLES, SETS, iconUrl, avatarUrl, iconPath, avatarPath, imgFallback, loadLocal, localIcon, toEnglish, search, svgDataUrl, stickerData, avatarData, randomSeeds };
 })();

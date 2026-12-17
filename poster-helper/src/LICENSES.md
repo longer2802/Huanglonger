@@ -38,3 +38,8 @@
 ## 素材
 
 線條、形狀、箭頭、對話框、標籤徽章、框線、裝飾（js/assets.js）都是本 App 自行用 SVG 繪製，未使用 Canva 或其他網站的素材；圖示來自 Lucide（ISC 授權）。
+
+## 內建貼圖檔與轉接路徑
+
+- `data/stickers.json`：分類裡的 199 個 Fluent Emoji Flat 貼圖（Microsoft，MIT 授權），由 `tools/build-stickers.mjs` 從 Iconify 下載後存進網站，不用連外部網站也能顯示。
+- `vercel.json` 把 `/x/iconify/…`、`/x/dicebear/…` 轉接到 api.iconify.design、api.dicebear.com，手機網路擋掉外部網站時也拿得到線上搜尋結果和頭像。
