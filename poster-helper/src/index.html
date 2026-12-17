@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>海報小幫手</title>
+<meta name="theme-color" content="#c8553d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 首頁 -->
+<section id="v-home" class="view">
+  <header class="top"><h1>海報小幫手</h1><span class="chip">暫名</span></header>
+  <main class="pad">
+    <button id="btn-new" class="big">＋ 開新海報</button>
+    <h2>我的草稿</h2>
+    <div id="drafts" class="drafts"></div>
+    <p class="hint">草稿只存在這支手機的瀏覽器裡，不會上傳。清除瀏覽器資料或換手機，草稿會不見。</p>
+  </main>
+</section>
+
+<!-- 開新海報 -->
+<section id="v-new" class="view" hidden>
+  <header class="top"><button class="ic" id="btn-new-back" aria-label="返回">‹</button><h1>開新海報</h1></header>
+  <main class="pad">
+    <div class="seg" id="size-tabs">
+      <button data-tab="print" class="on">印刷</button><button data-tab="social">社群</button><button data-tab="custom">自訂</button>
+    </div>
+    <div id="size-list" class="size-list"></div>
+    <div id="custom-box" class="custom" hidden>
+      <label>寬<input id="cw" type="number" inputmode="decimal" min="10" value="500"></label>
+      <label>高<input id="ch" type="number" inputmode="decimal" min="10" value="700"></label>
+      <select id="cu"><option value="mm">mm</option><option value="px">px</option></select>
+    </div>
+    <div class="row" id="row-orient"><span>方向</span>
+      <div class="seg small" id="orient"><button data-o="p" class="on">直式</button><button data-o="l">橫式</button></div>
+    </div>
+    <label class="row" id="row-bleed"><span>出血（每邊 3mm）</span><input type="checkbox" id="bleed"></label>
+    <label class="row"><span>顯示安全邊距</span><input type="checkbox" id="safe" checked></label>
+    <label class="row"><span>名稱</span><input id="pname" class="txt" value="未命名海報" maxlength="40"></label>
+    <p class="hint" id="size-note"></p>
+    <button id="btn-start" class="big">開始設計</button>
+  </main>
+</section>
+
+<!-- 編輯器 -->
+<section id="v-editor" class="view editor" hidden>
+  <header class="top ed">
+    <button class="ic" id="btn-home" aria-label="回首頁">‹</button>
+    <input id="ename" class="ename" maxlength="40" aria-label="海報名稱">
+    <span id="save-state" class="save-state"></span>
+    <button class="ic" id="btn-undo" aria-label="復原">↶</button>
+    <button class="ic" id="btn-redo" aria-label="重做">↷</button>
+    <button class="pill" id="btn-export">匯出</button>
+  </header>
+  <div id="stage" class="stage"><div id="canvasWrap" class="cwrap"><canvas id="cv"></canvas><svg id="guides"></svg></div></div>
+  <div id="props" class="props" hidden>
+    <div class="prow" id="p-text-row" hidden><textarea id="p-txt" rows="2" aria-label="文字內容"></textarea></div>
+    <div class="prow" id="p-font-row" hidden>
+      <select id="p-ff"><option value="Noto Sans TC">黑體</option><option value="Noto Serif TC">明體</option></select>
+      <select id="p-fw"><option value="400">一般</option><option value="700">粗</option><option value="900">特粗</option></select>
+      <label class="fs">字級<input type="range" id="p-fs" min="8" max="300"></label>
+    </div>
+    <div class="prow btns">
+      <label class="color" id="p-color-wrap"><input type="color" id="p-color"><span>顏色</span></label>
+      <button data-act="forward">上移</button><button data-act="backward">下移</button>
+      <button data-act="center">置中</button><button data-act="dup">複製</button><button data-act="del" class="danger">刪除</button>
+    </div>
+  </div>
+  <nav class="tools">
+    <button data-sheet="photo"><b>🖼</b><span>照片去背</span></button>
+    <button data-sheet="text"><b>T</b><span>文字</span></button>
+    <button data-sheet="shape"><b>◆</b><span>元素</span></button>
+    <button data-sheet="bg"><b>▦</b><span>背景</span></button>
+    <button data-sheet="layer"><b>☰</b><span>圖層</span></button>
+  </nav>
+</section>
+
+<!-- 照片去背 -->
+<div id="sheet-photo" class="sheet full" hidden>
+  <div class="sh-head"><h3>照片去背</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body">
+    <label class="big ghost file">選擇照片<input type="file" id="ph-file" accept="image/*"></label>
+    <div id="ph-work" hidden>
+      <div class="preview checker"><canvas id="ph-view"></canvas><span id="ph-badge" class="badge">原圖</span></div>
+      <button id="ph-cut" class="big">一鍵去背</button>
+      <p id="ph-status" class="hint center"></p>
+      <div id="ph-tune" hidden>
+        <button id="ph-compare" class="ghost wide">看原圖（去背前）</button>
+        <h4>邊框</h4>
+        <div class="seg" id="ph-border"><button data-b="none" class="on">無邊框</button><button data-b="white">白邊</button><button data-b="color">彩色描邊</button></div>
+        <label class="sl" id="ph-bw-row" hidden><span>粗細</span><input type="range" id="ph-bw" min="1" max="40" value="12"></label>
+        <label class="sl" id="ph-bc-row" hidden><span>描邊顏色</span><input type="color" id="ph-bc" value="#c8553d"></label>
+        <h4>修毛邊</h4>
+        <label class="sl"><span>收縮邊緣</span><input type="range" id="ph-shrink" min="0" max="10" value="1"></label>
+        <label class="sl"><span>羽化（柔邊）</span><input type="range" id="ph-feather" min="0" max="10" value="1"></label>
+      </div>
+    </div>
+  </div>
+  <div class="sh-foot" id="ph-foot" hidden><button id="ph-raw" class="ghost">不去背直接放</button><button id="ph-put" class="big" disabled>放進海報</button></div>
+</div>
+
+<!-- 文字 -->
+<div id="sheet-text" class="sheet" hidden>
+  <div class="sh-head"><h3>加文字</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body"><div id="text-presets" class="presets"></div><p class="hint">加好後，點文字可在下方改內容、字體、字級和顏色。字體為 Noto Sans TC／Noto Serif TC（SIL OFL 授權，可商用）。</p></div>
+</div>
+
+<!-- 元素 -->
+<div id="sheet-shape" class="sheet" hidden>
+  <div class="sh-head"><h3>線條與圖形</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body"><div class="grid" id="shape-grid">
+    <button data-shape="line"><svg viewBox="0 0 40 40"><line x1="5" y1="20" x2="35" y2="20" stroke="#1d1d1d" stroke-width="3" stroke-linecap="round"/></svg><span>直線</span></button>
+    <button data-shape="dash"><svg viewBox="0 0 40 40"><line x1="5" y1="20" x2="35" y2="20" stroke="#1d1d1d" stroke-width="3" stroke-dasharray="6 4"/></svg><span>虛線</span></button>
+    <button data-shape="rect"><svg viewBox="0 0 40 40"><rect x="6" y="11" width="28" height="18" fill="#f4a261"/></svg><span>矩形</span></button>
+    <button data-shape="round"><svg viewBox="0 0 40 40"><rect x="6" y="11" width="28" height="18" rx="5" fill="#2a9d8f"/></svg><span>圓角矩形</span></button>
+    <button data-shape="circle"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13" fill="#e9c46a"/></svg><span>圓形</span></button>
+    <button data-shape="star"><svg viewBox="0 0 40 40"><polygon points="20,5 24,15 35,15 26,22 29,33 20,26 11,33 14,22 5,15 16,15" fill="#e76f51"/></svg><span>星形</span></button>
+    <button data-shape="tag"><svg viewBox="0 0 40 40"><polygon points="5,13 28,13 35,20 28,27 5,27" fill="#d62828"/></svg><span>標籤</span></button>
+  </div></div>
+</div>
+
+<!-- 背景 -->
+<div id="sheet-bg" class="sheet" hidden>
+  <div class="sh-head"><h3>背景</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body">
+    <h4>純色</h4>
+    <div class="swatches" id="bg-swatches"></div>
+    <label class="row"><span>自選顏色</span><input type="color" id="bg-pick" value="#ffffff"></label>
+    <h4>漸層（上 → 下）</h4>
+    <div class="row"><input type="color" id="bg-g1" value="#fff3e0"><span>→</span><input type="color" id="bg-g2" value="#f4a261"><button id="bg-grad" class="pill">套用漸層</button></div>
+  </div>
+</div>
+
+<!-- 圖層 -->
+<div id="sheet-layer" class="sheet" hidden>
+  <div class="sh-head"><h3>圖層（上面的蓋在前面）</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body"><div id="layer-list" class="layer-list"></div></div>
+</div>
+
+<!-- 匯出 -->
+<div id="sheet-export" class="sheet" hidden>
+  <div class="sh-head"><h3>匯出</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body">
+    <h4>檔案格式</h4>
+    <div class="seg" id="ex-fmt"><button data-f="jpg" class="on">JPG</button><button data-f="png">PNG</button><button data-f="pdf">PDF</button></div>
+    <div id="ex-dpi-box"><h4>解析度</h4>
+      <div class="seg" id="ex-dpi"><button data-d="72">螢幕用</button><button data-d="150" class="on">150 dpi</button><button data-d="300">300 dpi 印刷</button></div>
+    </div>
+    <p class="hint" id="ex-info"></p>
+    <button id="ex-go" class="big">產生檔案</button>
+    <div id="ex-result" class="ex-result" hidden>
+      <p id="ex-name"></p>
+      <div class="row2"><button id="ex-dl" class="big">下載檔案</button><button id="ex-share" class="big ghost" hidden>分享／存到相簿</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="backdrop" class="backdrop" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/ort.min.js"></script>
+<script src="js/sizes.js"></script>
+<script src="js/store.js"></script>
+<script src="js/cutout.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

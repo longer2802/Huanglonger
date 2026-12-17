@@ -1,0 +1,320 @@
+// 畫面切換與按鈕串接
+(() => {
+  const $ = s => document.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+
+  function toast(msg, ms = 2600) {
+    const t = $('#toast');
+    t.textContent = msg; t.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => (t.hidden = true), ms);
+  }
+  function show(view) {
+    $$('.view').forEach(v => (v.hidden = v.id !== 'v-' + view));
+    closeSheet();
+    if (view === 'home') renderDrafts();
+  }
+  function segPick(seg, btn) { $$(seg + ' button').forEach(b => b.classList.toggle('on', b === btn)); }
+
+  // ---------- 首頁 ----------
+  async function renderDrafts() {
+    const box = $('#drafts');
+    let list = [];
+    try { list = await Store.list(); } catch (e) { box.innerHTML = '<p class="hint">這個瀏覽器不能存草稿（可能是無痕模式）。</p>'; return; }
+    if (!list.length) { box.innerHTML = '<p class="empty">還沒有草稿，按上面「開新海報」開始。</p>'; return; }
+    box.innerHTML = '';
+    list.forEach(d => {
+      const card = document.createElement('div');
+      card.className = 'draft';
+      const t = new Date(d.updated);
+      card.innerHTML = `<img alt="" src="${d.thumb || ''}"><div class="meta"><b></b><span>${sizeText(d.doc)}</span><span>${t.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span></div><button class="del" aria-label="刪除">刪除</button>`;
+      card.querySelector('b').textContent = d.name;
+      card.addEventListener('click', async e => {
+        if (e.target.classList.contains('del')) {
+          e.stopPropagation();
+          if (confirm(`確定刪除「${d.name}」？刪除後救不回來。`)) { await Store.del(d.id); renderDrafts(); toast('已刪除'); }
+          return;
+        }
+        show('editor');
+        await nextFrame();
+        await Editor.open(d);
+        $('#ename').value = d.name;
+      });
+      box.appendChild(card);
+    });
+  }
+  const nextFrame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  // ---------- 開新海報 ----------
+  const ns = { tab: 'print', key: 'A4', orient: 'p' };
+  function renderSizes() {
+    const list = $('#size-list');
+    const isCustom = ns.tab === 'custom';
+    $('#custom-box').hidden = !isCustom;
+    list.hidden = isCustom;
+    $('#row-orient').hidden = isCustom || ns.tab === 'social' && ns.key === 'ig';
+    if (!isCustom) {
+      const arr = SIZES[ns.tab];
+      if (!arr.find(s => s.key === ns.key)) ns.key = arr[0].key;
+      list.innerHTML = arr.map(s => `<button data-k="${s.key}" class="${s.key === ns.key ? 'on' : ''}"><b>${s.label}</b><span>${s.approx ? '約 ' : ''}${s.w}×${s.h}${s.px ? 'px' : 'mm'}</span></button>`).join('');
+    }
+    const mm = isCustom ? $('#cu').value === 'mm' : ns.tab === 'print';
+    $('#row-bleed').hidden = !mm;
+    $('#size-note').textContent = ns.tab === 'print' ? '四六版尺寸為常見完成尺寸，各印刷廠略有差異，送印前請跟印刷廠確認。' : '';
+  }
+  function buildSpec() {
+    let w, h, unit;
+    if (ns.tab === 'custom') {
+      unit = $('#cu').value;
+      w = parseFloat($('#cw').value); h = parseFloat($('#ch').value);
+      const min = unit === 'mm' ? 20 : 100, max = unit === 'mm' ? 2000 : 8000;
+      if (!(w >= min && h >= min && w <= max && h <= max)) { toast(`自訂尺寸請填 ${min}～${max}${unit}`); return null; }
+    } else {
+      const s = SIZES[ns.tab].find(x => x.key === ns.key);
+      unit = s.px ? 'px' : 'mm';
+      w = s.w; h = s.h;
+      if (ns.orient === 'l' && w !== h) [w, h] = [h, w];
+    }
+    return { unit, w, h, bleed: unit === 'mm' && $('#bleed').checked ? 3 : 0, safe: $('#safe').checked };
+  }
+  $('#size-tabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    ns.tab = b.dataset.tab; segPick('#size-tabs', b); renderSizes();
+  });
+  $('#size-list').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    ns.key = b.dataset.k; renderSizes();
+  });
+  $('#orient').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    ns.orient = b.dataset.o; segPick('#orient', b);
+  });
+  $('#cu').addEventListener('change', renderSizes);
+  $('#btn-new').addEventListener('click', () => { $('#pname').value = '未命名海報'; renderSizes(); show('new'); });
+  $('#btn-new-back').addEventListener('click', () => show('home'));
+  $('#btn-start').addEventListener('click', async () => {
+    const spec = buildSpec(); if (!spec) return;
+    const name = $('#pname').value.trim() || '未命名海報';
+    show('editor');
+    await nextFrame();
+    await Editor.create(spec, name);
+    $('#ename').value = name;
+  });
+
+  // ---------- 編輯器 ----------
+  Editor.init();
+  Editor.on('history', () => { $('#btn-undo').disabled = !Editor.canUndo(); $('#btn-redo').disabled = !Editor.canRedo(); });
+  Editor.on('saving', () => ($('#save-state').textContent = '儲存中…'));
+  Editor.on('saved', () => ($('#save-state').textContent = '已存'));
+  Editor.on('select', renderProps);
+  $('#btn-home').addEventListener('click', async () => { await Editor.close(); show('home'); });
+  $('#btn-undo').addEventListener('click', () => Editor.undo());
+  $('#btn-redo').addEventListener('click', () => Editor.redo());
+  $('#ename').addEventListener('input', e => Editor.setName(e.target.value.trim() || '未命名海報'));
+
+  function renderProps(o) {
+    const box = $('#props');
+    box.hidden = !o;
+    if (!o) return;
+    const txt = Editor.isText(o);
+    $('#p-text-row').hidden = !txt;
+    $('#p-font-row').hidden = !txt;
+    $('#p-color-wrap').hidden = o.type === 'image';
+    $('#p-color').value = Editor.colorOf(o);
+    if (txt) {
+      $('#p-txt').value = o.text;
+      $('#p-ff').value = o.fontFamily;
+      $('#p-fw').value = String(o.fontWeight);
+      const { W, H } = Editor.dims();
+      const fs = $('#p-fs');
+      fs.max = Math.round(Math.min(W, H) * 0.3);
+      fs.value = o.fontSize;
+    }
+    requestAnimationFrame(() => Editor.fit());
+  }
+  $('#p-txt').addEventListener('input', e => Editor.setText({ text: e.target.value || ' ' }));
+  $('#p-ff').addEventListener('change', e => Editor.setText({ fontFamily: e.target.value }));
+  $('#p-fw').addEventListener('change', e => Editor.setText({ fontWeight: Number(e.target.value) }));
+  $('#p-fs').addEventListener('input', e => Editor.setText({ fontSize: Number(e.target.value) }));
+  $('#p-color').addEventListener('input', e => Editor.setColor(e.target.value));
+  $('#props').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    ({ forward: Editor.forward, backward: Editor.backward, center: Editor.center, dup: Editor.duplicate, del: Editor.remove })[b.dataset.act]();
+  });
+
+  // ---------- 下方面板 ----------
+  let openSheetId = null;
+  function openSheet(name) {
+    closeSheet();
+    const s = $('#sheet-' + name); if (!s) return;
+    s.hidden = false; $('#backdrop').hidden = false; openSheetId = name;
+    if (name === 'layer') renderLayers();
+    if (name === 'export') { $('#ex-result').hidden = true; renderExportInfo(); }
+  }
+  function closeSheet() {
+    $$('.sheet').forEach(s => (s.hidden = true));
+    $('#backdrop').hidden = true; openSheetId = null;
+  }
+  $$('.tools button').forEach(b => b.addEventListener('click', () => openSheet(b.dataset.sheet)));
+  $('#btn-export').addEventListener('click', () => openSheet('export'));
+  $$('[data-close]').forEach(b => b.addEventListener('click', closeSheet));
+  $('#backdrop').addEventListener('click', closeSheet);
+
+  // 文字
+  $('#text-presets').innerHTML = Object.entries(TEXT_PRESETS).map(([k, p]) =>
+    `<button data-t="${k}" style="font-weight:${p.weight};font-size:${Math.max(16, Math.round(p.size * 260))}px;color:${p.fill || '#1d1d1d'}">${p.label}</button>`).join('');
+  $('#text-presets').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    Editor.addText(b.dataset.t); closeSheet();
+  });
+  // 元素
+  $('#shape-grid').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    Editor.addShape(b.dataset.shape); closeSheet();
+  });
+  // 背景
+  const SW = ['#ffffff', '#fff8ec', '#fde2c3', '#f4a261', '#e76f51', '#d62828', '#ffd60a', '#e9c46a', '#a7c957', '#2a9d8f', '#457b9d', '#1d3557', '#6d597a', '#3d2c2e', '#1d1d1d', '#f1f1f1'];
+  $('#bg-swatches').innerHTML = SW.map(c => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
+  $('#bg-swatches').addEventListener('click', e => { const b = e.target.closest('button'); if (b) Editor.setBg(b.dataset.c); });
+  $('#bg-pick').addEventListener('input', e => Editor.setBg(e.target.value));
+  $('#bg-grad').addEventListener('click', () => Editor.setBgGradient($('#bg-g1').value, $('#bg-g2').value));
+  // 圖層
+  const KIND = { text: '文字', photo: '照片', line: '直線', dash: '虛線', rect: '矩形', round: '圓角矩形', circle: '圓形', star: '星形', tag: '標籤' };
+  function renderLayers() {
+    const box = $('#layer-list');
+    const ls = Editor.layers();
+    if (!ls.length) { box.innerHTML = '<p class="empty">畫布上還沒有東西。</p>'; return; }
+    box.innerHTML = '';
+    ls.forEach(o => {
+      const row = document.createElement('div');
+      row.className = 'layer';
+      const label = Editor.isText(o) ? `文字：${o.text.slice(0, 12)}` : KIND[o.kind] || '物件';
+      row.innerHTML = `<span></span><button data-a="up">上移</button><button data-a="down">下移</button>`;
+      row.querySelector('span').textContent = label;
+      row.addEventListener('click', e => {
+        Editor.select(o);
+        const a = e.target.dataset.a;
+        if (a === 'up') Editor.forward();
+        else if (a === 'down') Editor.backward();
+        if (a) renderLayers(); else closeSheet();
+      });
+      box.appendChild(row);
+    });
+  }
+
+  // ---------- 照片去背 ----------
+  const ph = { src: null, mask: null, result: null, showOrig: false, opts: { border: 'none', borderW: 12, borderColor: '#c8553d', shrink: 1, feather: 1 } };
+  function drawPreview() {
+    const c = $('#ph-view');
+    const img = ph.showOrig || !ph.result ? ph.src : ph.result;
+    if (!img) return;
+    c.width = img.width; c.height = img.height;
+    c.getContext('2d').drawImage(img, 0, 0);
+    $('#ph-badge').textContent = ph.showOrig || !ph.result ? '原圖' : '去背後';
+  }
+  async function loadPhoto(fileOrUrl) {
+    try {
+      ph.src = await Cutout.loadImage(fileOrUrl);
+    } catch (e) { toast(e.message); return; }
+    ph.mask = null; ph.result = null; ph.showOrig = false;
+    $('#ph-work').hidden = false; $('#ph-foot').hidden = false;
+    $('#ph-tune').hidden = true; $('#ph-cut').hidden = false; $('#ph-put').disabled = true;
+    $('#ph-status').textContent = '';
+    drawPreview();
+  }
+  $('#ph-file').addEventListener('change', e => { const f = e.target.files[0]; if (f) loadPhoto(f); e.target.value = ''; });
+  async function runCut() {
+    const btn = $('#ph-cut');
+    btn.disabled = true;
+    try {
+      if (!Cutout.isLoaded()) $('#ph-status').textContent = '第一次使用要下載去背模型（約 4.5MB），請稍候…';
+      await Cutout.load();
+      $('#ph-status').textContent = '去背中…';
+      await nextFrame();
+      const t0 = performance.now();
+      ph.mask = await Cutout.predict(ph.src);
+      recompose();
+      $('#ph-status').textContent = `去背完成（${((performance.now() - t0) / 1000).toFixed(1)} 秒）。可加邊框、修毛邊；不滿意可換一張照片。`;
+      $('#ph-tune').hidden = false; btn.hidden = true; $('#ph-put').disabled = false;
+    } catch (e) {
+      console.error(e);
+      $('#ph-status').textContent = '去背失敗：' + (e.message || e) + '。可以按「不去背直接放」。';
+    } finally { btn.disabled = false; }
+  }
+  $('#ph-cut').addEventListener('click', runCut);
+  function recompose() {
+    if (!ph.mask) return;
+    ph.result = Cutout.compose(ph.src, ph.mask, ph.opts);
+    drawPreview();
+  }
+  let rcT;
+  const recomposeSoon = () => { clearTimeout(rcT); rcT = setTimeout(recompose, 80); };
+  $('#ph-compare').addEventListener('click', () => {
+    ph.showOrig = !ph.showOrig;
+    $('#ph-compare').textContent = ph.showOrig ? '看去背後' : '看原圖（去背前）';
+    drawPreview();
+  });
+  $('#ph-border').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    segPick('#ph-border', b);
+    ph.opts.border = b.dataset.b;
+    $('#ph-bw-row').hidden = ph.opts.border === 'none';
+    $('#ph-bc-row').hidden = ph.opts.border !== 'color';
+    if (ph.opts.border === 'color' && ph.opts.borderW > 8) { ph.opts.borderW = 5; $('#ph-bw').value = 5; }
+    if (ph.opts.border === 'white' && ph.opts.borderW < 8) { ph.opts.borderW = 12; $('#ph-bw').value = 12; }
+    ph.showOrig = false; recompose();
+  });
+  $('#ph-bw').addEventListener('input', e => { ph.opts.borderW = Number(e.target.value); recomposeSoon(); });
+  $('#ph-bc').addEventListener('input', e => { ph.opts.borderColor = e.target.value; recomposeSoon(); });
+  $('#ph-shrink').addEventListener('input', e => { ph.opts.shrink = Number(e.target.value); recomposeSoon(); });
+  $('#ph-feather').addEventListener('input', e => { ph.opts.feather = Number(e.target.value); recomposeSoon(); });
+  function imgURL(c) {
+    const webp = c.toDataURL('image/webp', 0.9);
+    return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/png');
+  }
+  $('#ph-put').addEventListener('click', async () => { if (!ph.result) return; await Editor.addImage(imgURL(ph.result)); closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉'); });
+  $('#ph-raw').addEventListener('click', async () => { if (!ph.src) return; await Editor.addImage(ph.src.toDataURL('image/jpeg', 0.9)); closeSheet(); });
+
+  // ---------- 匯出 ----------
+  const ex = { fmt: 'jpg', dpi: 150, last: null };
+  function renderExportInfo() {
+    const d = Editor.dims();
+    $('#ex-dpi-box').hidden = !d.mm;
+    const p = Exporter.plan(ex.dpi);
+    let s = `輸出 ${p.outW}×${p.outH} 像素`;
+    if (d.mm) s += `，實際尺寸 ${Math.round(p.wmm * 10) / 10}×${Math.round(p.hmm * 10) / 10}mm${Editor.getDoc().bleed ? '（含出血每邊 3mm）' : ''}`;
+    s += '。';
+    if (p.note) s += p.note;
+    if (ex.fmt === 'pdf') s += ' PDF 為 RGB 螢幕色，送印前請印刷廠轉 CMYK 並確認出血。';
+    $('#ex-info').textContent = s;
+  }
+  $('#ex-fmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#ex-fmt', b); ex.fmt = b.dataset.f; $('#ex-result').hidden = true; renderExportInfo(); });
+  $('#ex-dpi').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#ex-dpi', b); ex.dpi = Number(b.dataset.d); $('#ex-result').hidden = true; renderExportInfo(); });
+  $('#ex-go').addEventListener('click', async () => {
+    const btn = $('#ex-go');
+    btn.disabled = true; btn.textContent = '產生中…';
+    try {
+      await nextFrame();
+      ex.last = await Exporter.make(ex.fmt, ex.dpi);
+      const sz = ex.last.blob.size;
+      $('#ex-name').textContent = `${ex.last.name}（${sz < 1048576 ? Math.max(1, Math.round(sz / 1024)) + ' KB' : (sz / 1048576).toFixed(1) + ' MB'}）`;
+      $('#ex-share').hidden = !Exporter.canShare(ex.last.blob, ex.last.name);
+      $('#ex-result').hidden = false;
+    } catch (e) { console.error(e); toast('匯出失敗：' + (e.message || e)); }
+    finally { btn.disabled = false; btn.textContent = '產生檔案'; }
+  });
+  $('#ex-dl').addEventListener('click', () => ex.last && Exporter.download(ex.last.blob, ex.last.name));
+  $('#ex-share').addEventListener('click', () => ex.last && Exporter.share(ex.last.blob, ex.last.name).catch(() => {}));
+
+  // 字型預先載入
+  if (document.fonts) ['400', '700', '900'].forEach(w => { document.fonts.load(`${w} 20px "Noto Sans TC"`, '海報'); });
+
+  // PWA：可加到主畫面、離線開啟
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // 自動測試用的入口（不影響一般使用）
+  window.App = { Editor, Cutout, Exporter, Store, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
+  show('home');
+})();

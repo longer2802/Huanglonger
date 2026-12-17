@@ -1,0 +1,287 @@
+// 畫布編輯器（Fabric.js 5，MIT 授權）
+const Editor = (() => {
+  const PROPS = ['id', 'selectable', 'evented', 'hoverCursor', 'kind'];
+  const HIST_MAX = 20;
+  let canvas, doc = null, draft = null, bgRect = null, zoom = 1;
+  let history = [], hIdx = -1, restoring = false, histTimer, saveTimer;
+  const listeners = {};
+  const on = (ev, fn) => (listeners[ev] = listeners[ev] || []).push(fn);
+  const emit = (ev, ...a) => (listeners[ev] || []).forEach(f => f(...a));
+
+  function init() {
+    fabric.Object.prototype.set({
+      transparentCorners: false, cornerColor: '#ffffff', cornerStrokeColor: '#c8553d',
+      borderColor: '#c8553d', cornerSize: 18, touchCornerSize: 44, cornerStyle: 'circle',
+      padding: 6, borderScaleFactor: 2,
+    });
+    canvas = new fabric.Canvas('cv', { preserveObjectStacking: true, selection: false, allowTouchScrolling: false });
+    ['object:added', 'object:modified', 'object:removed'].forEach(e => canvas.on(e, onChange));
+    const sel = () => emit('select', canvas.getActiveObject() || null);
+    canvas.on('selection:created', sel);
+    canvas.on('selection:updated', sel);
+    canvas.on('selection:cleared', sel);
+    canvas.on('object:moving', snap);
+    canvas.on('mouse:up', () => drawGuides(false, false));
+    window.addEventListener('resize', () => { if (doc) fit(); });
+  }
+
+  function dims() {
+    const mm = doc.unit === 'mm';
+    const k = mm ? MM2PX : 1;
+    const b = mm ? doc.bleed || 0 : 0;
+    return { W: (doc.w + 2 * b) * k, H: (doc.h + 2 * b) * k, b: b * k, k, mm };
+  }
+
+  function fit() {
+    const st = document.getElementById('stage');
+    const { W, H } = dims();
+    const aw = Math.max(100, st.clientWidth - 24), ah = Math.max(100, st.clientHeight - 24);
+    zoom = Math.min(aw / W, ah / H);
+    const cw = Math.floor(W * zoom), ch = Math.floor(H * zoom);
+    if (cw !== canvas.getWidth() || ch !== canvas.getHeight()) canvas.setDimensions({ width: cw, height: ch });
+    canvas.setViewportTransform([zoom, 0, 0, zoom, 0, 0]);
+    drawGuides(false, false);
+    canvas.renderAll();
+  }
+
+  function drawGuides(cx, cy) {
+    const svg = document.getElementById('guides');
+    if (!doc) return;
+    const { W, H, b, k, mm } = dims();
+    const z = zoom, w = Math.floor(W * z), h = Math.floor(H * z);
+    svg.setAttribute('width', w);
+    svg.setAttribute('height', h);
+    let s = '';
+    if (b > 0) s += `<rect x="${b * z}" y="${b * z}" width="${(W - 2 * b) * z}" height="${(H - 2 * b) * z}" class="g-trim"/>`;
+    if (doc.safe) {
+      const m = b + (mm ? 5 * k : Math.min(W, H) * 0.05);
+      s += `<rect x="${m * z}" y="${m * z}" width="${(W - 2 * m) * z}" height="${(H - 2 * m) * z}" class="g-safe"/>`;
+    }
+    if (cx) s += `<line x1="${w / 2}" y1="0" x2="${w / 2}" y2="${h}" class="g-center"/>`;
+    if (cy) s += `<line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" class="g-center"/>`;
+    svg.innerHTML = s;
+  }
+
+  function snap(e) {
+    const o = e.target;
+    const { W, H } = dims();
+    const c = o.getCenterPoint();
+    const th = 10 / zoom;
+    let nx = c.x, ny = c.y, cx = false, cy = false;
+    if (Math.abs(c.x - W / 2) < th) { nx = W / 2; cx = true; }
+    if (Math.abs(c.y - H / 2) < th) { ny = H / 2; cy = true; }
+    if (cx || cy) o.setPositionByOrigin(new fabric.Point(nx, ny), 'center', 'center');
+    drawGuides(cx, cy);
+  }
+
+  // ---- 復原／重做＋自動存檔 ----
+  function onChange() {
+    if (restoring) return;
+    clearTimeout(histTimer);
+    histTimer = setTimeout(pushHistory, 120);
+  }
+  const snapshot = () => JSON.stringify(canvas.toJSON(PROPS));
+  function pushHistory() {
+    if (restoring || !doc) return;
+    const j = snapshot();
+    if (history[hIdx] === j) return;
+    history = history.slice(0, hIdx + 1);
+    history.push(j);
+    if (history.length > HIST_MAX) history.shift();
+    hIdx = history.length - 1;
+    emit('history');
+    scheduleSave();
+  }
+  const canUndo = () => hIdx > 0;
+  const canRedo = () => hIdx < history.length - 1;
+  function restore(j) {
+    return new Promise(res => {
+      restoring = true;
+      canvas.discardActiveObject();
+      canvas.loadFromJSON(j, () => {
+        bgRect = canvas.getObjects().find(o => o.id === 'bg');
+        canvas.setViewportTransform([zoom, 0, 0, zoom, 0, 0]);
+        canvas.renderAll();
+        clearTimeout(histTimer);
+        restoring = false;
+        refreshFonts();
+        emit('select', null);
+        res();
+      });
+    });
+  }
+  async function undo() { if (!canUndo()) return; hIdx--; await restore(history[hIdx]); emit('history'); scheduleSave(); }
+  async function redo() { if (!canRedo()) return; hIdx++; await restore(history[hIdx]); emit('history'); scheduleSave(); }
+
+  function scheduleSave() { clearTimeout(saveTimer); emit('saving'); saveTimer = setTimeout(saveNow, 500); }
+  async function saveNow() {
+    if (!doc) return;
+    clearTimeout(saveTimer);
+    const rec = { id: draft.id, name: draft.name, doc, json: snapshot(), thumb: thumb(), created: draft.created, updated: Date.now() };
+    await Store.put(rec);
+    emit('saved');
+  }
+  function thumb() {
+    const m = 320 / Math.max(canvas.getWidth(), canvas.getHeight());
+    return canvas.toDataURL({ format: 'jpeg', quality: 0.7, multiplier: m });
+  }
+
+  // ---- 開檔 ----
+  async function create(spec, name) {
+    doc = spec;
+    draft = { id: 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, created: Date.now() };
+    canvas.discardActiveObject();
+    canvas.clear();
+    const { W, H } = dims();
+    bgRect = new fabric.Rect({ left: 0, top: 0, width: W, height: H, fill: '#ffffff', strokeWidth: 0, id: 'bg', selectable: false, evented: false, hoverCursor: 'default' });
+    restoring = true;
+    canvas.add(bgRect);
+    restoring = false;
+    history = []; hIdx = -1;
+    fit();
+    pushHistory();
+    await saveNow();
+  }
+  async function open(rec) {
+    doc = rec.doc;
+    draft = { id: rec.id, name: rec.name, created: rec.created };
+    history = []; hIdx = -1;
+    fit();
+    await restore(rec.json);
+    history = [snapshot()]; hIdx = 0;
+    emit('history');
+  }
+  async function close() { await saveNow(); doc = null; canvas.discardActiveObject(); canvas.clear(); }
+
+  // ---- 加物件 ----
+  function add(o) {
+    const { W, H } = dims();
+    o.set({ originX: 'center', originY: 'center', left: W / 2, top: H / 2 });
+    canvas.add(o);
+    canvas.setActiveObject(o);
+    canvas.requestRenderAll();
+    emit('select', o);
+    return o;
+  }
+  const isText = o => o && (o.type === 'i-text' || o.type === 'text' || o.type === 'textbox');
+  function addText(key) {
+    const p = TEXT_PRESETS[key];
+    const { W, H } = dims();
+    const t = new fabric.IText(p.text, {
+      fontFamily: 'Noto Sans TC', fontWeight: p.weight, fontSize: Math.round(Math.min(W, H) * p.size),
+      fill: p.fill || '#1d1d1d', textAlign: 'center', editable: false, kind: 'text',
+    });
+    add(t);
+    ensureFont(t);
+    return t;
+  }
+  function ensureFont(o) {
+    if (!isText(o) || !document.fonts) return;
+    document.fonts.load(`${o.fontWeight} 40px "${o.fontFamily}"`, o.text).then(() => {
+      fabric.util.clearFabricFontCache(o.fontFamily);
+      o.initDimensions();
+      o.setCoords();
+      o.dirty = true;
+      canvas.requestRenderAll();
+    }).catch(() => {});
+  }
+  function refreshFonts() { canvas.getObjects().forEach(ensureFont); }
+
+  function starPts(R, r) {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const ang = -Math.PI / 2 + (i * Math.PI) / 5, rad = i % 2 ? r : R;
+      pts.push({ x: Math.cos(ang) * rad, y: Math.sin(ang) * rad });
+    }
+    return pts;
+  }
+  function addShape(kind) {
+    const { W, H } = dims();
+    const L = Math.min(W, H) * 0.3, s = Math.max(2, Math.min(W, H) * 0.008);
+    let o;
+    switch (kind) {
+      case 'line': o = new fabric.Line([0, 0, L, 0], { stroke: '#1d1d1d', strokeWidth: s, strokeLineCap: 'round' }); break;
+      case 'dash': o = new fabric.Line([0, 0, L, 0], { stroke: '#1d1d1d', strokeWidth: s, strokeDashArray: [s * 3, s * 2] }); break;
+      case 'rect': o = new fabric.Rect({ width: L, height: L * 0.6, fill: '#f4a261', strokeWidth: 0 }); break;
+      case 'round': o = new fabric.Rect({ width: L, height: L * 0.6, rx: L * 0.12, ry: L * 0.12, fill: '#2a9d8f', strokeWidth: 0 }); break;
+      case 'circle': o = new fabric.Circle({ radius: L / 2, fill: '#e9c46a', strokeWidth: 0 }); break;
+      case 'star': o = new fabric.Polygon(starPts(L / 2, L / 4.4), { fill: '#e76f51', strokeWidth: 0 }); break;
+      case 'tag': o = new fabric.Polygon([{ x: 0, y: 0 }, { x: L * 0.8, y: 0 }, { x: L, y: L * 0.2 }, { x: L * 0.8, y: L * 0.4 }, { x: 0, y: L * 0.4 }], { fill: '#d62828', strokeWidth: 0 }); break;
+      default: return null;
+    }
+    o.set('kind', kind);
+    return add(o);
+  }
+  function addImage(url) {
+    return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
+      if (!img || !img.width) return rej(new Error('圖片放不進去'));
+      const { W, H } = dims();
+      const s = Math.min((W * 0.6) / img.width, (H * 0.6) / img.height);
+      img.set({ scaleX: s, scaleY: s, kind: 'photo' });
+      res(add(img));
+    }));
+  }
+
+  // ---- 選取物件的操作 ----
+  const active = () => canvas.getActiveObject();
+  function commit(o) { canvas.requestRenderAll(); canvas.fire('object:modified', { target: o }); }
+  function setColor(c) {
+    const o = active(); if (!o || o.type === 'image') return;
+    if (o.type === 'line') o.set('stroke', c); else o.set('fill', c);
+    commit(o);
+  }
+  function colorOf(o) {
+    if (!o) return '#000000';
+    const v = o.type === 'line' ? o.stroke : o.fill;
+    return typeof v === 'string' && v[0] === '#' ? v : '#000000';
+  }
+  function setText(props) {
+    const o = active(); if (!isText(o)) return;
+    o.set(props);
+    o.initDimensions(); o.setCoords();
+    ensureFont(o);
+    commit(o);
+  }
+  function forward() { const o = active(); if (!o) return; canvas.bringForward(o); commit(o); }
+  function backward() {
+    const o = active(); if (!o) return;
+    if (canvas.getObjects().indexOf(o) <= 1) return; // 不能壓到背景下面
+    canvas.sendBackwards(o); commit(o);
+  }
+  function center() {
+    const o = active(); if (!o) return;
+    const { W } = dims();
+    o.setPositionByOrigin(new fabric.Point(W / 2, o.getCenterPoint().y), 'center', 'center');
+    o.setCoords(); commit(o);
+  }
+  function duplicate() {
+    const o = active(); if (!o) return;
+    o.clone(c => {
+      c.set({ left: o.left + 24 / zoom, top: o.top + 24 / zoom });
+      canvas.add(c);
+      canvas.setActiveObject(c);
+      ensureFont(c);
+      canvas.requestRenderAll();
+      emit('select', c);
+    }, PROPS);
+  }
+  function remove() { const o = active(); if (!o) return; canvas.remove(o); canvas.discardActiveObject(); canvas.requestRenderAll(); emit('select', null); }
+  function select(o) { canvas.setActiveObject(o); canvas.requestRenderAll(); emit('select', o); }
+  function layers() { return canvas.getObjects().filter(o => o.id !== 'bg').reverse(); }
+
+  // ---- 背景 ----
+  function setBg(c) { bgRect.set('fill', c); commit(bgRect); }
+  function setBgGradient(c1, c2) {
+    const { H } = dims();
+    bgRect.set('fill', new fabric.Gradient({ type: 'linear', gradientUnits: 'pixels', coords: { x1: 0, y1: 0, x2: 0, y2: H }, colorStops: [{ offset: 0, color: c1 }, { offset: 1, color: c2 }] }));
+    commit(bgRect);
+  }
+
+  return {
+    init, on, dims, fit, create, open, close, saveNow, undo, redo, canUndo, canRedo,
+    addText, addShape, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
+    setBg, setBgGradient, isText,
+    getCanvas: () => canvas, getDoc: () => doc, getZoom: () => zoom,
+    getName: () => (draft ? draft.name : ''), setName: n => { if (draft) { draft.name = n; scheduleSave(); } },
+  };
+})();
