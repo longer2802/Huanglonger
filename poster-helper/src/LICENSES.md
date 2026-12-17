@@ -43,3 +43,7 @@
 
 - `data/stickers.json`：分類裡的 199 個 Fluent Emoji Flat 貼圖（Microsoft，MIT 授權），由 `tools/build-stickers.mjs` 從 Iconify 下載後存進網站，不用連外部網站也能顯示。
 - `vercel.json` 把 `/x/iconify/…`、`/x/dicebear/…` 轉接到 api.iconify.design、api.dicebear.com，手機網路擋掉外部網站時也拿得到線上搜尋結果和頭像。
+
+## 範本（templates.js、tpl/ 縮圖）
+
+105 款範本（餐飲 30、電商商品 30、活動 30、名片 15）由本專案自行排版，只用上面列出的字體、自繪素材、Lucide 圖示與 Fluent Emoji 貼圖組成，沒有使用其他網站的範本或圖片。縮圖由 `tools/build-tpl-thumbs.cjs` 產生。

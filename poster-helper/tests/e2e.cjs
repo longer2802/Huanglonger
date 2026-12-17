@@ -249,6 +249,55 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
     });
     fs.writeFileSync(`${shots}/07-export.png`, Buffer.from(data, 'base64'));
   }
+  // 範本
+  await p.click('#sheet-export [data-close]');
+  await p.click('#btn-home');
+  await p.waitForTimeout(800);
+  await p.click('#btn-tpl');
+  ok(await p.isVisible('#v-tpl'), '打開範本頁');
+  const tabs = await p.$$eval('#tpl-tabs button', bs => bs.map(b => b.textContent));
+  ok(tabs.join(',') === '餐飲30,電商商品30,活動30,名片15', '範本分類與數量：' + tabs.join(','));
+  await p.waitForTimeout(1500);
+  ok(await p.$$eval('#tpl-grid img', xs => xs.length === 30 && xs.slice(0, 6).every(i => i.complete && i.naturalWidth > 0)), '餐飲範本縮圖有載入');
+  await shot('20-templates');
+  await p.click('#tpl-grid [data-id="food-01"]');
+  await p.waitForFunction(() => App.Editor.getCanvas().getObjects().length > 8, null, { timeout: 30000 });
+  await p.waitForTimeout(1500);
+  const tinfo = await p.evaluate(() => {
+    const os = App.Editor.getCanvas().getObjects();
+    const items = App.Templates.find('food-01').build().items;
+    return { n: os.length - 1, want: items.length, kinds: os.map(o => o.kind), name: App.Editor.getName(), hist: App.Editor.canUndo() };
+  });
+  ok(tinfo.n === tinfo.want, `範本物件都有放進去（${tinfo.n}/${tinfo.want}）`);
+  ok(tinfo.kinds.includes('sticker') && tinfo.kinds.includes('asset') && tinfo.kinds.includes('text'), '範本有文字、素材、貼圖');
+  ok(tinfo.name === '招牌牛肉堡' && !tinfo.hist, '範本名稱正確、沒有多餘的復原紀錄');
+  ok(await p.evaluate(() => document.fonts.check('400 40px "Dela Gothic One"', '招牌牛肉堡')), '範本用到的字體已載入');
+  await shot('21-template-editor');
+  // 換照片：選商品貼圖 → 換照片 → 不去背直接換
+  const before2 = await p.evaluate(() => { const c = App.Editor.getCanvas(); const o = c.getObjects().find(o => o.kind === 'sticker'); App.Editor.select(o); const r = o.getCenterPoint(); return { x: r.x, y: r.y, i: c.getObjects().indexOf(o) }; });
+  ok(await p.isVisible('#p-swap'), '選貼圖時出現「換照片」');
+  await p.click('#p-swap');
+  ok((await p.textContent('#sheet-photo h3')) === '換照片', '打開換照片面板');
+  await p.setInputFiles('#ph-file', file);
+  await p.waitForSelector('#ph-work:not([hidden])');
+  await p.click('#ph-raw');
+  await p.waitForTimeout(800);
+  const after2 = await p.evaluate(() => { const c = App.Editor.getCanvas(); const o = c.getActiveObject(); const r = o.getCenterPoint(); return { k: o.kind, x: r.x, y: r.y, i: c.getObjects().indexOf(o) }; });
+  ok(after2.k === 'photo' && Math.abs(after2.x - before2.x) < 1 && Math.abs(after2.y - before2.y) < 1 && after2.i === before2.i, '換成照片，位置和圖層不變');
+  ok((await p.textContent('#sheet-photo h3')) === '照片去背', '關掉後面板標題恢復');
+  // 名片：含出血
+  await p.click('#btn-home');
+  await p.waitForTimeout(800);
+  await p.click('#btn-tpl');
+  await p.click('#tpl-tabs [data-c="card"]');
+  ok(await p.$$eval('#tpl-grid button', bs => bs.length) === 15, '名片範本 15 款');
+  await p.click('#tpl-grid [data-id="card-01"]');
+  await p.waitForFunction(() => App.Editor.getCanvas().getObjects().length > 8, null, { timeout: 30000 });
+  await p.waitForTimeout(1000);
+  ok(await p.evaluate(() => { const d = App.Editor.getDoc(); return d.w === 90 && d.h === 54 && d.bleed === 3; }), '名片 90×54mm、出血 3mm');
+  // 左邊色塊延伸到出血
+  ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getObjects().find(o => o.kind === 'rect'); return o.getBoundingRect(true).left <= 0.5; }), '貼邊色塊延伸到出血');
+  await shot('22-card');
   ok(errs.length === 0, '沒有錯誤訊息' + (errs.length ? '：' + errs.join(' | ') : ''));
   console.log(`\n${pass} 通過，${fail} 失敗`);
   await b.close();

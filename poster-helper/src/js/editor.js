@@ -179,10 +179,10 @@ const Editor = (() => {
     return t;
   }
   function ensureFont(o) {
-    if (!isText(o) || !document.fonts) return;
+    if (!isText(o) || !document.fonts) return Promise.resolve();
     const fam = String(o.fontFamily);
     const decl = fam.includes('"') ? fam : `"${fam}"`;
-    Fonts.ensure(fam).then(() => document.fonts.load(`${o.fontWeight} 40px ${decl}`, o.text)).then(() => {
+    return Fonts.ensure(fam).then(() => document.fonts.load(`${o.fontWeight} 40px ${decl}`, o.text)).then(() => {
       fabric.util.clearFabricFontCache(o.fontFamily);
       o.initDimensions();
       o.setCoords();
@@ -218,7 +218,7 @@ const Editor = (() => {
     return add(o);
   }
   // 素材庫（assets.js）的線條、形狀、圖示：SVG 轉成 Fabric 物件，記住哪些部分可以換色
-  function addAsset(id, color) {
+  function makeAsset(id, color) {
     const a = Assets.find(id);
     if (!a) return Promise.resolve(null);
     const c = color || a.color;
@@ -232,12 +232,18 @@ const Editor = (() => {
       }
       o.set({ kind: 'asset', an: a.name, ac: c });
       paint(o, c);
-      const { W, H } = dims();
-      const L = Math.min(W, H) * (a.icon ? 0.22 : 0.32);
-      const k = L / Math.max(o.width, o.height);
-      o.set({ scaleX: k, scaleY: k });
-      res(add(o));
+      res(o);
     }));
+  }
+  async function addAsset(id, color) {
+    const o = await makeAsset(id, color);
+    if (!o) return null;
+    const a = Assets.find(id);
+    const { W, H } = dims();
+    const L = Math.min(W, H) * (a.icon ? 0.22 : 0.32);
+    const k = L / Math.max(o.width, o.height);
+    o.set({ scaleX: k, scaleY: k });
+    return add(o);
   }
   function paint(o, c) {
     const parts = o.type === 'group' ? o.getObjects() : [o];
@@ -284,6 +290,89 @@ const Editor = (() => {
       img.set({ scaleX: s, scaleY: s, kind: 'photo' });
       res(add(img));
     }));
+  }
+
+  // 換照片：保留位置、角度和大小（照片放進原本的範圍裡）
+  function replaceImage(o, url) {
+    return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
+      if (!img || !img.width) return rej(new Error('照片放不進去'));
+      const bw = o.getScaledWidth(), bh = o.getScaledHeight();
+      const s = Math.min(bw / img.width, bh / img.height);
+      img.set({ left: o.left, top: o.top, originX: o.originX, originY: o.originY, angle: o.angle, opacity: o.opacity, scaleX: s, scaleY: s, kind: 'photo' });
+      const i = canvas.getObjects().indexOf(o);
+      canvas.remove(o);
+      canvas.insertAt(img, i);
+      select(img);
+      commit(img);
+      res(img);
+    }));
+  }
+
+  // ---- 範本（templates.js）：照比例擺好每個物件，之後每樣都能改 ----
+  const loadImg = url => new Promise((res, rej) => fabric.Image.fromURL(url, img => (img && img.width ? res(img) : rej(new Error('圖片載入失敗')))));
+  const stickerLabel = name => { for (const [, m] of Online.STICKERS) if (m[name]) return m[name].split(' ')[0]; return '貼圖'; };
+  async function makeItem(it, X, Y, Wt, Ht, b) {
+    const Z = v => v * Wt;
+    const common = { originX: 'center', originY: 'center', left: X(it.x), top: Y(it.y), angle: it.angle || 0, opacity: it.op == null ? 1 : it.op };
+    if (it.t === 'text') {
+      const em = Templates.emWidth(it.text, it.sp);
+      const size = Math.min(it.size, it.mw ? it.mw / em : 9);
+      const al = it.align || 'center';
+      return new fabric.IText(it.text, { ...common, originX: al, textAlign: al, fontFamily: it.font || 'Noto Sans TC', fontWeight: it.weight || 400, fontSize: Math.round(Z(size) * 10) / 10, fill: it.fill || '#1d1d1d', charSpacing: it.sp || 0, editable: false, kind: 'text' });
+    }
+    if (it.t === 'rect') {
+      let l = X(it.x - it.w / 2), r = X(it.x + it.w / 2), t = Y(it.y - it.h / 2), btm = Y(it.y + it.h / 2);
+      if (!it.angle) { // 碰到邊的色塊延伸到出血
+        if (it.x - it.w / 2 <= 0.001) l -= b; if (it.x + it.w / 2 >= 0.999) r += b;
+        if (it.y - it.h / 2 <= 0.001) t -= b; if (it.y + it.h / 2 >= 0.999) btm += b;
+      }
+      if (it.dash) return new fabric.Line([l, (t + btm) / 2, r, (t + btm) / 2], { stroke: it.fill, strokeWidth: Math.max(1, btm - t), strokeDashArray: [Z(0.015), Z(0.01)], opacity: common.opacity, kind: 'line' });
+      const sw = it.sw ? Z(it.sw) : 0;
+      return new fabric.Rect({ ...common, left: (l + r) / 2, top: (t + btm) / 2, width: r - l, height: btm - t, rx: Z(it.rx || 0), ry: Z(it.rx || 0), fill: it.fill, stroke: it.stroke || null, strokeWidth: sw, kind: 'rect' });
+    }
+    if (it.t === 'circle') return new fabric.Circle({ ...common, radius: Z(it.r), fill: it.fill, strokeWidth: 0, kind: 'circle' });
+    if (it.t === 'asset') {
+      const o = await makeAsset(it.id, it.color);
+      if (!o) return null;
+      const k = Z(it.s) / Math.max(o.width, o.height);
+      o.set({ ...common, scaleX: k, scaleY: k });
+      return o;
+    }
+    if (it.t === 'sticker') {
+      const url = (await Online.localIcon('fluent-emoji-flat:' + it.name, 600)) || (await Online.stickerData('fluent-emoji-flat:' + it.name).catch(() => null));
+      if (!url) return null;
+      const img = await loadImg(url);
+      const k = Z(it.s) / Math.max(img.width, img.height);
+      img.set({ ...common, scaleX: k, scaleY: k, kind: 'sticker', an: stickerLabel(it.name) });
+      return img;
+    }
+    return null;
+  }
+  async function fromTemplate(id) {
+    const tpl = Templates.find(id).build();
+    await create(tpl.spec, tpl.name);
+    const { W, H, b } = dims(), Wt = W - 2 * b, Ht = H - 2 * b;
+    const X = x => b + x * Wt, Y = y => b + y * Ht;
+    restoring = true;
+    try {
+      if (Array.isArray(tpl.bg)) bgRect.set('fill', new fabric.Gradient({ type: 'linear', gradientUnits: 'pixels', coords: { x1: 0, y1: 0, x2: 0, y2: H }, colorStops: [{ offset: 0, color: tpl.bg[0] }, { offset: 1, color: tpl.bg[1] }] }));
+      else bgRect.set('fill', tpl.bg);
+      const objs = await Promise.all(tpl.items.map(it => makeItem(it, X, Y, Wt, Ht, b).catch(() => null)));
+      objs.forEach(o => o && canvas.add(o));
+      canvas.renderAll();
+      await Promise.all(objs.filter(isText).map(ensureFont));
+    } finally { restoring = false; }
+    canvas.discardActiveObject();
+    canvas.renderAll();
+    emit('bg');
+    history = []; hIdx = -1;
+    pushHistory();
+    await saveNow();
+  }
+  // 範本縮圖（只取完成尺寸，不含出血）
+  function previewURL(maxW, fmt = 'jpeg') {
+    const { W, H, b } = dims(), z = zoom;
+    return canvas.toDataURL({ format: fmt, quality: 0.82, left: b * z, top: b * z, width: (W - 2 * b) * z, height: (H - 2 * b) * z, multiplier: maxW / ((W - 2 * b) * z) });
   }
 
   // ---- 選取物件的操作 ----
@@ -352,7 +441,7 @@ const Editor = (() => {
 
   return {
     init, on, dims, fit, create, open, close, saveNow, undo, redo, canUndo, canRedo,
-    addText, addShape, addAsset, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
+    addText, addShape, addAsset, replaceImage, fromTemplate, previewURL, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
     setBg, setBgGradient, setTransparent, isTransparent, setBgImage, removeBgImage, hasBgImage: () => !!bgPhoto(), addSticker, isText,
     getCanvas: () => canvas, getDoc: () => doc, getZoom: () => zoom,
     getName: () => (draft ? draft.name : ''), setName: n => { if (draft) { draft.name = n; scheduleSave(); } },

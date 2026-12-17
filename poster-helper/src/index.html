@@ -21,6 +21,7 @@
   <header class="top"><h1>海報小幫手</h1><span class="chip">暫名</span></header>
   <main class="pad">
     <button id="btn-new" class="big">＋ 開新海報</button>
+    <button id="btn-tpl" class="big ghost tpl-btn">從範本開始<small>餐飲・電商・活動・名片 105 款</small></button>
     <h2>我的草稿</h2>
     <div id="drafts" class="drafts"></div>
     <p class="hint">草稿只存在這支手機的瀏覽器裡，不會上傳。清除瀏覽器資料或換手機，草稿會不見。</p>
@@ -51,6 +52,16 @@
   </main>
 </section>
 
+<!-- 範本 -->
+<section id="v-tpl" class="view" hidden>
+  <header class="top"><button class="ic" id="btn-tpl-back" aria-label="返回">‹</button><h1>從範本開始</h1></header>
+  <main class="pad">
+    <div class="chips" id="tpl-tabs"></div>
+    <p class="hint" id="tpl-note"></p>
+    <div class="tpl-grid" id="tpl-grid"></div>
+  </main>
+</section>
+
 <!-- 編輯器 -->
 <section id="v-editor" class="view editor" hidden>
   <header class="top ed">
@@ -72,6 +83,7 @@
     <div class="prow btns">
       <label class="color" id="p-color-wrap"><input type="color" id="p-color"><span>顏色</span></label>
       <button data-act="forward">上移</button><button data-act="backward">下移</button>
+      <button data-act="swap" id="p-swap" class="swap" hidden>換照片</button>
       <button data-act="center">置中</button><button data-act="dup">複製</button><button data-act="del" class="danger">刪除</button>
     </div>
   </div>
@@ -202,6 +214,7 @@
 <script src="js/icons.js"></script>
 <script src="js/assets.js"></script>
 <script src="js/online.js"></script>
+<script src="js/templates.js"></script>
 <script src="js/store.js"></script>
 <script src="js/cutout.js"></script>
 <script src="js/editor.js"></script>

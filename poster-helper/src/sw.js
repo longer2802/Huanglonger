@@ -1,5 +1,5 @@
 // 離線快取：先上網拿最新版，沒網路時用快取
-const CACHE = 'poster-helper-v4';
+const CACHE = 'poster-helper-v5';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

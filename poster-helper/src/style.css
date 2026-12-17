@@ -170,3 +170,16 @@ input[type=color] { width: 32px; height: 32px; border: 0; padding: 0; background
 #sheet-bg .row2 .big { font-size: 15px; padding: 12px; }
 .tools button { min-width: 0; }
 .tools button span { white-space: nowrap; }
+
+/* 範本 */
+.tpl-btn { margin-top: 10px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tpl-btn small { font-size: 12px; font-weight: 400; color: var(--sub); }
+#tpl-tabs { margin-bottom: 6px; }
+.tpl-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: start; }
+@media (min-width: 640px) { .tpl-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 960px) { .tpl-grid { grid-template-columns: repeat(4, 1fr); } }
+.tpl-grid button { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.tpl-grid img { width: 100%; height: auto; border-radius: 10px; background: var(--soft); box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.tpl-grid span { font-size: 13px; color: var(--sub); padding: 0 2px; }
+.tpl-grid button:active img { outline: 3px solid var(--brand); }
+.prow .swap { background: var(--brand); color: #fff; }

@@ -101,6 +101,29 @@
     $('#ename').value = name;
   });
 
+  // ---------- 範本 ----------
+  const tp = { cat: 'food' };
+  function renderTemplates() {
+    $('#tpl-tabs').innerHTML = Templates.CATS.map(c => `<button data-c="${c.key}" class="${c.key === tp.cat ? 'on' : ''}">${c.name}<small>${c.count}</small></button>`).join('');
+    const sz = { food: 'A4 直式海報', shop: 'IG 貼文 1080×1080', event: 'A4 直式海報', card: '名片 90×54mm（含出血）' }[tp.cat];
+    $('#tpl-note').textContent = `${sz}。點一下就用這個範本開新海報，文字、顏色、貼圖都能改；商品貼圖可以按「換照片」換成自己的照片。`;
+    const g = $('#tpl-grid');
+    g.className = 'tpl-grid ' + tp.cat;
+    g.innerHTML = Templates.LIST.filter(t => t.cat === tp.cat).map(t => `<button data-id="${t.id}"><img loading="lazy" alt="" src="tpl/${t.id}.jpg"><span>${t.name}</span></button>`).join('');
+  }
+  $('#btn-tpl').addEventListener('click', () => { renderTemplates(); show('tpl'); });
+  $('#btn-tpl-back').addEventListener('click', () => show('home'));
+  $('#tpl-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tp.cat = b.dataset.c; renderTemplates(); scrollTo(0, 0); });
+  $('#tpl-grid').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-id]'); if (!b) return;
+    show('editor');
+    $('#save-state').textContent = '範本載入中…';
+    await nextFrame();
+    try { await Editor.fromTemplate(b.dataset.id); } catch (err) { toast('範本載入失敗，請檢查網路後再試一次'); }
+    $('#ename').value = Editor.getName();
+    toast('點任何文字、圖案就能修改；商品圖可按「換照片」');
+  });
+
   // ---------- 編輯器 ----------
   Editor.init();
   Editor.on('history', () => { $('#btn-undo').disabled = !Editor.canUndo(); $('#btn-redo').disabled = !Editor.canRedo(); });
@@ -120,6 +143,7 @@
     $('#p-text-row').hidden = !txt;
     $('#p-font-row').hidden = !txt;
     $('#p-color-wrap').hidden = o.type === 'image';
+    $('#p-swap').hidden = o.type !== 'image';
     $('#p-color').value = Editor.colorOf(o);
     if (txt) {
       $('#p-txt').value = o.text;
@@ -169,11 +193,26 @@
   $('#p-color').addEventListener('input', e => Editor.setColor(e.target.value));
   $('#props').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
+    if (b.dataset.act === 'swap') return startSwap();
     ({ forward: Editor.forward, backward: Editor.backward, center: Editor.center, dup: Editor.duplicate, del: Editor.remove })[b.dataset.act]();
   });
 
   // ---------- 下方面板 ----------
   let openSheetId = null;
+  // 換照片：用「照片去背」面板選照片，可以直接換，也可以去背後再換
+  const swap = { target: null };
+  function startSwap() {
+    const o = Editor.getCanvas().getActiveObject(); if (!o || o.type !== 'image') return;
+    openSheet('photo');
+    swap.target = o;
+    $('#sheet-photo h3').textContent = '換照片';
+    toast('選一張照片；可以直接換，也可以先一鍵去背再換');
+  }
+  // 換照片模式就換掉選取的圖，不然就加一張新的
+  async function putPhoto(url) {
+    if (swap.target) { const t = swap.target; await Editor.replaceImage(t, url); closeSheet(); toast('已換成你的照片，可拖曳、縮放'); return; }
+    await Editor.addImage(url); closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉');
+  }
   function openSheet(name) {
     closeSheet();
     const s = $('#sheet-' + name); if (!s) return;
@@ -192,6 +231,7 @@
     }
   }
   function closeSheet() {
+    if (swap.target) { swap.target = null; $('#sheet-photo h3').textContent = '照片去背'; }
     $$('.sheet').forEach(s => (s.hidden = true));
     $('#backdrop').hidden = true; openSheetId = null;
   }
@@ -432,8 +472,8 @@
     if (!ph.result) return;
     ph.result.toBlob(b => { if (b) Exporter.download(b, '去背圖.png'); toast('已下載透明背景 PNG'); }, 'image/png');
   });
-  $('#ph-put').addEventListener('click', async () => { if (!ph.result) return; await Editor.addImage(imgURL(ph.result)); closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉'); });
-  $('#ph-raw').addEventListener('click', async () => { if (!ph.src) return; await Editor.addImage(ph.src.toDataURL('image/jpeg', 0.9)); closeSheet(); });
+  $('#ph-put').addEventListener('click', async () => { if (!ph.result) return; await putPhoto(imgURL(ph.result)); });
+  $('#ph-raw').addEventListener('click', async () => { if (!ph.src) return; await putPhoto(ph.src.toDataURL('image/jpeg', 0.9)); });
 
   // ---------- 匯出 ----------
   const ex = { fmt: 'jpg', dpi: 150, last: null };
@@ -476,6 +516,6 @@
   }
 
   // 自動測試用的入口（不影響一般使用）
-  window.App = { Editor, Cutout, Exporter, Store, Fonts, Assets, Online, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
+  window.App = { Templates, Editor, Cutout, Exporter, Store, Fonts, Assets, Online, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
   show('home');
 })();
