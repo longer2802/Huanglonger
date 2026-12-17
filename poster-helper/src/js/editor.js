@@ -1,6 +1,7 @@
 // 畫布編輯器（Fabric.js 5，MIT 授權）
 const Editor = (() => {
-  const PROPS = ['id', 'selectable', 'evented', 'hoverCursor', 'kind'];
+  const PROPS = ['id', 'selectable', 'evented', 'hoverCursor', 'kind', 'ac', 'an', 'rf', 'rs'];
+  const MARK = '#010203'; // 素材裡「可以換色」的部分先畫成這個顏色，載入後做記號再換成真正的顏色
   const HIST_MAX = 20;
   let canvas, doc = null, draft = null, bgRect = null, zoom = 1;
   let history = [], hIdx = -1, restoring = false, histTimer, saveTimer;
@@ -168,8 +169,9 @@ const Editor = (() => {
     const p = TEXT_PRESETS[key];
     const { W, H } = dims();
     const t = new fabric.IText(p.text, {
-      fontFamily: 'Noto Sans TC', fontWeight: p.weight, fontSize: Math.round(Math.min(W, H) * p.size),
+      fontFamily: p.font || 'Noto Sans TC', fontWeight: p.weight, fontSize: Math.round(Math.min(W, H) * p.size),
       fill: p.fill || '#1d1d1d', textAlign: 'center', editable: false, kind: 'text',
+      charSpacing: p.spacing || 0,
     });
     add(t);
     ensureFont(t);
@@ -177,7 +179,9 @@ const Editor = (() => {
   }
   function ensureFont(o) {
     if (!isText(o) || !document.fonts) return;
-    document.fonts.load(`${o.fontWeight} 40px "${o.fontFamily}"`, o.text).then(() => {
+    const fam = String(o.fontFamily);
+    const decl = fam.includes('"') ? fam : `"${fam}"`;
+    Fonts.ensure(fam).then(() => document.fonts.load(`${o.fontWeight} 40px ${decl}`, o.text)).then(() => {
       fabric.util.clearFabricFontCache(o.fontFamily);
       o.initDimensions();
       o.setCoords();
@@ -212,6 +216,37 @@ const Editor = (() => {
     o.set('kind', kind);
     return add(o);
   }
+  // 素材庫（assets.js）的線條、形狀、圖示：SVG 轉成 Fabric 物件，記住哪些部分可以換色
+  function addAsset(id, color) {
+    const a = Assets.find(id);
+    if (!a) return Promise.resolve(null);
+    const c = color || a.color;
+    return new Promise(res => fabric.loadSVGFromString(Assets.svg(a, MARK), (objs, opts) => {
+      const o = objs.length === 1 && !objs[0].type?.includes('group') ? objs[0] : fabric.util.groupSVGElements(objs, opts);
+      const parts = o.type === 'group' ? o.getObjects() : [o];
+      for (const p of parts) {
+        const f = typeof p.fill === 'string' && p.fill.toLowerCase() === MARK;
+        const st = typeof p.stroke === 'string' && p.stroke.toLowerCase() === MARK;
+        p.set({ rf: f, rs: st });
+      }
+      o.set({ kind: 'asset', an: a.name, ac: c });
+      paint(o, c);
+      const { W, H } = dims();
+      const L = Math.min(W, H) * (a.icon ? 0.22 : 0.32);
+      const k = L / Math.max(o.width, o.height);
+      o.set({ scaleX: k, scaleY: k });
+      res(add(o));
+    }));
+  }
+  function paint(o, c) {
+    const parts = o.type === 'group' ? o.getObjects() : [o];
+    for (const p of parts) {
+      if (p.rf) p.set('fill', c);
+      if (p.rs) p.set('stroke', c);
+    }
+    o.set('ac', c);
+    o.dirty = true;
+  }
   function addImage(url) {
     return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
       if (!img || !img.width) return rej(new Error('圖片放不進去'));
@@ -227,12 +262,13 @@ const Editor = (() => {
   function commit(o) { canvas.requestRenderAll(); canvas.fire('object:modified', { target: o }); }
   function setColor(c) {
     const o = active(); if (!o || o.type === 'image') return;
-    if (o.type === 'line') o.set('stroke', c); else o.set('fill', c);
+    if (o.kind === 'asset') paint(o, c);
+    else if (o.type === 'line') o.set('stroke', c); else o.set('fill', c);
     commit(o);
   }
   function colorOf(o) {
     if (!o) return '#000000';
-    const v = o.type === 'line' ? o.stroke : o.fill;
+    const v = o.kind === 'asset' ? o.ac : o.type === 'line' ? o.stroke : o.fill;
     return typeof v === 'string' && v[0] === '#' ? v : '#000000';
   }
   function setText(props) {
@@ -279,7 +315,7 @@ const Editor = (() => {
 
   return {
     init, on, dims, fit, create, open, close, saveNow, undo, redo, canUndo, canRedo,
-    addText, addShape, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
+    addText, addShape, addAsset, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
     setBg, setBgGradient, isText,
     getCanvas: () => canvas, getDoc: () => doc, getZoom: () => zoom,
     getName: () => (draft ? draft.name : ''), setName: n => { if (draft) { draft.name = n; scheduleSave(); } },

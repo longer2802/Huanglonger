@@ -1,0 +1,15 @@
+# 海報小幫手
+
+手機用的簡易海報設計 App（純 HTML／JS，Fabric.js 畫布），部署在 Vercel 專案 `poster-helper`（正式網址 https://poster-helper-sigma.vercel.app/）。
+
+- 網站檔案都在 `src/`（Vercel 的 Root Directory 是 `poster-helper`、Output Directory 是 `src`，沒有建置步驟）。
+- 字體：`src/js/fonts.js`，34 款 Google Fonts（SIL OFL／Apache，可商用），選用時才下載。
+- 素材：`src/js/assets.js`（自己畫的線條、形狀、箭頭、對話框、標籤、框線、裝飾）＋ `src/js/icons.js`（Lucide 圖示，ISC 授權，由 `tools/build-icons.mjs` 依 `tools/icon-list.mjs` 產生）。
+- 授權清單：`src/LICENSES.md`。
+
+## 測試
+
+```
+cd src && python3 -m http.server 4192    # 另開一個終端機
+node tests/e2e.cjs http://localhost:4192/
+```

@@ -123,3 +123,31 @@ input[type=color] { width: 32px; height: 32px; border: 0; padding: 0; background
 .row2 .big { flex: 1; }
 #ex-go { margin-top: 8px; }
 .toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgba(40,30,25,.92); color: #fff; padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 50; max-width: 90vw; text-align: center; }
+
+/* 字體按鈕、字體清單 */
+.font-btn { flex: 1.3; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 15px; }
+.font-btn span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.font-btn i { font-style: normal; color: var(--sub); font-size: 12px; }
+.sheet.half { max-height: 55dvh; }
+.sheet.tall { max-height: 82dvh; }
+.sh-tools { padding: 0 16px 10px; display: flex; flex-direction: column; gap: 8px; }
+.font-list { display: flex; flex-direction: column; gap: 6px; }
+.font-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 2px solid transparent; text-align: left; }
+.font-list button.on { border-color: var(--brand); background: #fff4ef; }
+.font-list .fn { font-size: 12px; color: var(--sub); }
+.font-list .fs-sample { font-size: 24px; line-height: 1.3; }
+.presets.styles button { padding: 10px 12px; }
+
+/* 素材庫 */
+.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { flex: none; padding: 7px 12px; border-radius: 99px; background: var(--soft); font-size: 14px; font-weight: 700; color: var(--sub); display: flex; align-items: center; gap: 4px; }
+.chips button small { font-size: 10px; font-weight: 400; background: var(--card); padding: 1px 5px; border-radius: 6px; }
+.chips button.on { background: var(--brand); color: #fff; }
+.chips button.on small { color: var(--brand); }
+.grid.assets { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+.grid.assets button { gap: 4px; padding: 10px 4px 8px; border: 1px solid transparent; }
+.grid.assets button:active { border-color: var(--brand); }
+.grid.assets svg { width: 44px; height: 44px; overflow: visible; }
+.grid.assets span { font-size: 11px; color: var(--sub); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#as-q { -webkit-appearance: none; }

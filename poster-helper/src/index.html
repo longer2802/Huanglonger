@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Noto+Serif+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700;900&family=Noto+Serif+TC:wght@300;400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -65,8 +65,8 @@
   <div id="props" class="props" hidden>
     <div class="prow" id="p-text-row" hidden><textarea id="p-txt" rows="2" aria-label="文字內容"></textarea></div>
     <div class="prow" id="p-font-row" hidden>
-      <select id="p-ff"><option value="Noto Sans TC">黑體</option><option value="Noto Serif TC">明體</option></select>
-      <select id="p-fw"><option value="400">一般</option><option value="700">粗</option><option value="900">特粗</option></select>
+      <button id="p-ff" class="font-btn" aria-label="換字體"><span id="p-ff-name">黑體</span><i>▾</i></button>
+      <select id="p-fw" aria-label="粗細"></select>
       <label class="fs">字級<input type="range" id="p-fs" min="8" max="300"></label>
     </div>
     <div class="prow btns">
@@ -78,7 +78,7 @@
   <nav class="tools">
     <button data-sheet="photo"><b>🖼</b><span>照片去背</span></button>
     <button data-sheet="text"><b>T</b><span>文字</span></button>
-    <button data-sheet="shape"><b>◆</b><span>元素</span></button>
+    <button data-sheet="shape"><b>◆</b><span>素材</span></button>
     <button data-sheet="bg"><b>▦</b><span>背景</span></button>
     <button data-sheet="layer"><b>☰</b><span>圖層</span></button>
   </nav>
@@ -111,21 +111,28 @@
 <!-- 文字 -->
 <div id="sheet-text" class="sheet" hidden>
   <div class="sh-head"><h3>加文字</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
-  <div class="sh-body"><div id="text-presets" class="presets"></div><p class="hint">加好後，點文字可在下方改內容、字體、字級和顏色。字體為 Noto Sans TC／Noto Serif TC（SIL OFL 授權，可商用）。</p></div>
+  <div class="sh-body">
+    <h4>基本文字</h4><div id="text-presets" class="presets"></div>
+    <h4>現成風格（按一下就有，之後還能改字和顏色）</h4><div id="text-styles" class="presets styles"></div>
+    <p class="hint">加好後，點文字可在下方改內容、字體、粗細、字級和顏色。所有字體都來自 Google Fonts，SIL OFL／Apache 授權，可免費商用。</p>
+  </div>
 </div>
 
-<!-- 元素 -->
-<div id="sheet-shape" class="sheet" hidden>
-  <div class="sh-head"><h3>線條與圖形</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
-  <div class="sh-body"><div class="grid" id="shape-grid">
-    <button data-shape="line"><svg viewBox="0 0 40 40"><line x1="5" y1="20" x2="35" y2="20" stroke="#1d1d1d" stroke-width="3" stroke-linecap="round"/></svg><span>直線</span></button>
-    <button data-shape="dash"><svg viewBox="0 0 40 40"><line x1="5" y1="20" x2="35" y2="20" stroke="#1d1d1d" stroke-width="3" stroke-dasharray="6 4"/></svg><span>虛線</span></button>
-    <button data-shape="rect"><svg viewBox="0 0 40 40"><rect x="6" y="11" width="28" height="18" fill="#f4a261"/></svg><span>矩形</span></button>
-    <button data-shape="round"><svg viewBox="0 0 40 40"><rect x="6" y="11" width="28" height="18" rx="5" fill="#2a9d8f"/></svg><span>圓角矩形</span></button>
-    <button data-shape="circle"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="13" fill="#e9c46a"/></svg><span>圓形</span></button>
-    <button data-shape="star"><svg viewBox="0 0 40 40"><polygon points="20,5 24,15 35,15 26,22 29,33 20,26 11,33 14,22 5,15 16,15" fill="#e76f51"/></svg><span>星形</span></button>
-    <button data-shape="tag"><svg viewBox="0 0 40 40"><polygon points="5,13 28,13 35,20 28,27 5,27" fill="#d62828"/></svg><span>標籤</span></button>
-  </div></div>
+<!-- 素材 -->
+<div id="sheet-shape" class="sheet tall" hidden>
+  <div class="sh-head"><h3>素材</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-tools">
+    <input id="as-q" type="search" class="txt" placeholder="搜尋素材，例如：咖啡、箭頭、愛心、標籤" aria-label="搜尋素材">
+    <div id="as-tabs" class="chips"></div>
+  </div>
+  <div class="sh-body"><div class="grid assets" id="as-grid"></div><p class="hint" id="as-note"></p></div>
+</div>
+
+<!-- 字體 -->
+<div id="sheet-font" class="sheet half" hidden>
+  <div class="sh-head"><h3>選字體</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-tools"><div class="seg" id="ft-tabs"></div></div>
+  <div class="sh-body"><div id="ft-list" class="font-list"></div><p class="hint" id="ft-note"></p></div>
 </div>
 
 <!-- 背景 -->
@@ -171,6 +178,9 @@
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/ort.min.js"></script>
 <script src="js/sizes.js"></script>
+<script src="js/fonts.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/assets.js"></script>
 <script src="js/store.js"></script>
 <script src="js/cutout.js"></script>
 <script src="js/editor.js"></script>

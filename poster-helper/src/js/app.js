@@ -123,8 +123,7 @@
     $('#p-color').value = Editor.colorOf(o);
     if (txt) {
       $('#p-txt').value = o.text;
-      $('#p-ff').value = o.fontFamily;
-      $('#p-fw').value = String(o.fontWeight);
+      renderFontRow(o);
       const { W, H } = Editor.dims();
       const fs = $('#p-fs');
       fs.max = Math.round(Math.min(W, H) * 0.3);
@@ -133,7 +132,38 @@
     requestAnimationFrame(() => Editor.fit());
   }
   $('#p-txt').addEventListener('input', e => Editor.setText({ text: e.target.value || ' ' }));
-  $('#p-ff').addEventListener('change', e => Editor.setText({ fontFamily: e.target.value }));
+  // 字體按鈕＋粗細（只列出這個字體有的粗細）
+  function renderFontRow(o) {
+    const x = Fonts.byFamily(o.fontFamily);
+    const nm = $('#p-ff-name');
+    nm.textContent = x ? x.name : Fonts.primary(o.fontFamily);
+    nm.style.fontFamily = x ? `'pv-${x.f}', '${x.f}', sans-serif` : '';
+    const ws = x ? x.w : [400, 700, 900];
+    $('#p-fw').innerHTML = ws.map(w => `<option value="${w}">${Fonts.WEIGHT_NAME[w] || w}</option>`).join('');
+    $('#p-fw').value = String(Fonts.nearestWeight(o.fontFamily, Number(o.fontWeight)));
+    $('#p-fw').disabled = ws.length < 2;
+  }
+  $('#p-ff').addEventListener('click', () => openSheet('font'));
+  const ft = { g: 'zh' };
+  function renderFonts() {
+    Fonts.loadPreviews();
+    const o = Editor.getCanvas().getActiveObject();
+    const cur = o && Editor.isText(o) ? Fonts.primary(o.fontFamily) : '';
+    $('#ft-tabs').innerHTML = Fonts.GROUPS.map(g => `<button data-g="${g.g}" class="${g.g === ft.g ? 'on' : ''}">${g.name}</button>`).join('');
+    $('#ft-list').innerHTML = Fonts.LIST.filter(x => x.g === ft.g).map(x =>
+      `<button data-f="${x.f}" class="${x.f === cur ? 'on' : ''}"><span class="fn">${x.name}</span><span class="fs-sample" style="font-family:'pv-${x.f}','${x.f}',sans-serif">${Fonts.SAMPLE[x.g]}</span></button>`).join('');
+    $('#ft-note').textContent = ft.g === 'ja' ? '日系造型字體少數繁體字（例如「咖啡」「說」）沒有，缺的字會自動用黑體／明體補上。'
+      : ft.g === 'en' ? '英文字體沒有中文字；中文字會用手機內建字體顯示，建議只拿來打英文和數字。' : '這些中文字體都有完整的常用繁體字。';
+  }
+  $('#ft-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ft.g = b.dataset.g; renderFonts(); });
+  $('#ft-list').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const o = Editor.getCanvas().getActiveObject(); if (!Editor.isText(o)) return;
+    const x = Fonts.byFamily(b.dataset.f);
+    Editor.setText({ fontFamily: Fonts.css(x), fontWeight: Fonts.nearestWeight(x.f, Number(o.fontWeight)) });
+    renderFontRow(o);
+    $$('#ft-list button').forEach(y => y.classList.toggle('on', y === b));
+  });
   $('#p-fw').addEventListener('change', e => Editor.setText({ fontWeight: Number(e.target.value) }));
   $('#p-fs').addEventListener('input', e => Editor.setText({ fontSize: Number(e.target.value) }));
   $('#p-color').addEventListener('input', e => Editor.setColor(e.target.value));
@@ -149,6 +179,9 @@
     const s = $('#sheet-' + name); if (!s) return;
     s.hidden = false; $('#backdrop').hidden = false; openSheetId = name;
     if (name === 'layer') renderLayers();
+    if (name === 'font') renderFonts();
+    if (name === 'text') Fonts.loadPreviews(Object.values(TEXT_PRESETS).map(p => p.label + p.text).join(''));
+    if (name === 'shape') renderAssets();
     if (name === 'export') { $('#ex-result').hidden = true; renderExportInfo(); }
   }
   function closeSheet() {
@@ -161,16 +194,35 @@
   $('#backdrop').addEventListener('click', closeSheet);
 
   // 文字
-  $('#text-presets').innerHTML = Object.entries(TEXT_PRESETS).map(([k, p]) =>
-    `<button data-t="${k}" style="font-weight:${p.weight};font-size:${Math.max(16, Math.round(p.size * 260))}px;color:${p.fill || '#1d1d1d'}">${p.label}</button>`).join('');
-  $('#text-presets').addEventListener('click', e => {
+  const presetBtn = ([k, p]) => {
+    const f = Fonts.primary(p.font || 'Noto Sans TC');
+    return `<button data-t="${k}" style="font-family:'pv-${f}','${f}',sans-serif;font-weight:${p.weight};font-size:${Math.min(30, Math.max(16, Math.round(p.size * 260)))}px;color:${p.fill || '#1d1d1d'};letter-spacing:${(p.spacing || 0) / 1000}em">${p.label}</button>`;
+  };
+  $('#text-presets').innerHTML = Object.entries(TEXT_PRESETS).filter(([, p]) => !p.style).map(presetBtn).join('');
+  $('#text-styles').innerHTML = Object.entries(TEXT_PRESETS).filter(([, p]) => p.style).map(presetBtn).join('');
+  $$('#text-presets, #text-styles').forEach(box => box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     Editor.addText(b.dataset.t); closeSheet();
-  });
-  // 元素
-  $('#shape-grid').addEventListener('click', e => {
+  }));
+  // 素材庫
+  const as = { g: Assets.groups()[0], q: '' };
+  function renderAssets() {
+    $('#as-tabs').innerHTML = Assets.groups().map(g => `<button data-g="${g}" class="${!as.q && g === as.g ? 'on' : ''}">${g.replace('圖示・', '')}${g.startsWith('圖示・') ? '<small>圖示</small>' : ''}</button>`).join('');
+    const list = as.q ? Assets.search(as.q) : Assets.ALL.filter(a => a.group === as.g);
+    $('#as-grid').innerHTML = list.length ? list.map(a =>
+      `<button data-id="${a.id}" title="${a.name}">${Assets.svg(a, a.color)}<span>${a.name.split(' ')[0]}</span></button>`).join('')
+      : '<p class="empty">找不到，換個字試試看（例如：咖啡、箭頭、星星、框）。</p>';
+    $('#as-note').textContent = as.q ? `找到 ${list.length} 個` : `共 ${Assets.ALL.length} 個素材。加到海報後，點一下就能換顏色、放大縮小、旋轉。`;
+  }
+  $('#as-tabs').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    Editor.addShape(b.dataset.shape); closeSheet();
+    as.g = b.dataset.g; as.q = ''; $('#as-q').value = ''; renderAssets();
+    $('#as-grid').parentElement.scrollTop = 0;
+  });
+  $('#as-q').addEventListener('input', e => { as.q = e.target.value; renderAssets(); });
+  $('#as-grid').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-id]'); if (!b) return;
+    await Editor.addAsset(b.dataset.id); closeSheet();
   });
   // 背景
   const SW = ['#ffffff', '#fff8ec', '#fde2c3', '#f4a261', '#e76f51', '#d62828', '#ffd60a', '#e9c46a', '#a7c957', '#2a9d8f', '#457b9d', '#1d3557', '#6d597a', '#3d2c2e', '#1d1d1d', '#f1f1f1'];
@@ -188,7 +240,7 @@
     ls.forEach(o => {
       const row = document.createElement('div');
       row.className = 'layer';
-      const label = Editor.isText(o) ? `文字：${o.text.slice(0, 12)}` : KIND[o.kind] || '物件';
+      const label = Editor.isText(o) ? `文字：${o.text.slice(0, 12)}` : o.kind === 'asset' ? `素材：${(o.an || '').split(' ')[0]}` : KIND[o.kind] || '物件';
       row.innerHTML = `<span></span><button data-a="up">上移</button><button data-a="down">下移</button>`;
       row.querySelector('span').textContent = label;
       row.addEventListener('click', e => {
@@ -315,6 +367,6 @@
   }
 
   // 自動測試用的入口（不影響一般使用）
-  window.App = { Editor, Cutout, Exporter, Store, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
+  window.App = { Editor, Cutout, Exporter, Store, Fonts, Assets, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
   show('home');
 })();
