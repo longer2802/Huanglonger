@@ -6,9 +6,9 @@ module.exports = async (req, res) => {
   try { u = new URL(String((req.query || {}).u || '')); } catch (e) { res.statusCode = 400; return res.end('bad url'); }
   if (u.protocol !== 'https:' || !HOSTS.includes(u.hostname)) { res.statusCode = 403; return res.end('host not allowed'); }
   try {
-    const r = await fetchT(u.href, {}, 15000);
+    const r = await fetchT(u.href, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; PosterHelper/1.0)', Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' } }, 15000);
     const type = r.headers.get('content-type') || '';
-    if (!r.ok || !type.startsWith('image/')) { res.statusCode = 502; return res.end('upstream error'); }
+    if (!r.ok || !type.startsWith('image/')) { res.statusCode = 502; return res.end(`upstream error ${r.status} ${type.split(';')[0]}`); }
     const buf = Buffer.from(await r.arrayBuffer());
     if (buf.length > 4.2e6) { res.statusCode = 413; return res.end('too large'); }
     res.statusCode = 200;
