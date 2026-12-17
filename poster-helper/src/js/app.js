@@ -102,31 +102,53 @@
   });
 
   // ---------- 範本 ----------
-  const tp = { cat: 'food' };
+  const tp = { cat: 'food', level: 'basic' };
+  const PRO_CATS = [['food', '餐飲'], ['shop', '電商'], ['event', '活動'], ['card', '名片']];
   function renderTemplates() {
-    $('#tpl-tabs').innerHTML = Templates.CATS.map(c => `<button data-c="${c.key}" class="${c.key === tp.cat ? 'on' : ''}">${c.name}<small>${c.count}</small></button>`).join('');
+    const pro = tp.level === 'pro';
+    $$('#tpl-level button').forEach(b => b.classList.toggle('on', b.dataset.l === tp.level));
+    const cats = pro ? PRO_CATS.map(([key, name]) => ({ key, name, count: Pro.LIST.filter(t => t.cat === key).length })) : Templates.CATS;
+    $('#tpl-tabs').innerHTML = cats.map(c => `<button data-c="${c.key}" class="${c.key === tp.cat ? 'on' : ''}">${c.name}<small>${c.count}</small></button>`).join('');
+    const g = $('#tpl-grid');
+    if (pro) {
+      $('#tpl-note').textContent = tp.cat === 'card' ? '名片 90×54mm（含出血 3mm），PDF 可加裁切線。每款有 3 組配色；「雙面名片」會同時建立正面和背面兩份。'
+        : '預設 IG 貼文 1080×1350，套用後可在「版型」一鍵換成 IG 限動、FB 貼文、A4 海報，版面自動重排；每款 3～5 組配色，照片可從免費圖庫換。';
+      g.className = 'tpl-grid ' + (tp.cat === 'card' ? 'card' : 'pro');
+      g.innerHTML = Pro.LIST.filter(t => t.cat === tp.cat).map(t => `<button data-id="${t.id}"><img loading="lazy" alt="" src="tpl/${t.id}.jpg"><i class="pro-badge">進階</i><span>${t.name}</span></button>`).join('');
+      return;
+    }
     const sz = { food: 'A4 直式海報', shop: 'IG 貼文 1080×1080', event: 'A4 直式海報', card: '名片 90×54mm（含出血）' }[tp.cat];
     $('#tpl-note').textContent = `${sz}。點一下就用這個範本開新海報，文字、顏色、貼圖都能改；商品貼圖可以按「換照片」換成自己的照片。`;
-    const g = $('#tpl-grid');
     g.className = 'tpl-grid ' + tp.cat;
     g.innerHTML = Templates.LIST.filter(t => t.cat === tp.cat).map(t => `<button data-id="${t.id}"><img loading="lazy" alt="" src="tpl/${t.id}.jpg"><span>${t.name}</span></button>`).join('');
   }
   $('#btn-tpl').addEventListener('click', () => { renderTemplates(); show('tpl'); });
   $('#btn-tpl-back').addEventListener('click', () => show('home'));
+  $('#tpl-level').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tp.level = b.dataset.l; renderTemplates(); scrollTo(0, 0); });
   $('#tpl-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; tp.cat = b.dataset.c; renderTemplates(); scrollTo(0, 0); });
   $('#tpl-grid').addEventListener('click', async e => {
     const b = e.target.closest('button[data-id]'); if (!b) return;
     show('editor');
     $('#save-state').textContent = '範本載入中…';
     await nextFrame();
-    try { await Editor.fromTemplate(b.dataset.id); } catch (err) { toast('範本載入失敗，請檢查網路後再試一次'); }
+    const id = b.dataset.id;
+    if (id.startsWith('pro-')) {
+      let r = {};
+      try { r = await Editor.fromPro(id); } catch (err) { console.error(err); toast('範本載入失敗，請檢查網路後再試一次'); }
+      $('#ename').value = Editor.getName();
+      syncPro();
+      toast(r.backId ? '已建立正面；背面另存在「我的草稿」' : '點文字就能改；照片可按「換一張」或從圖庫換；「版型」可換尺寸和配色', 3600);
+      autoFill(true);
+      return;
+    }
+    try { await Editor.fromTemplate(id); } catch (err) { toast('範本載入失敗，請檢查網路後再試一次'); }
     $('#ename').value = Editor.getName();
     toast('點任何文字、圖案就能修改；商品圖可按「換照片」');
   });
 
   // ---------- 編輯器 ----------
   Editor.init();
-  Editor.on('history', () => { $('#btn-undo').disabled = !Editor.canUndo(); $('#btn-redo').disabled = !Editor.canRedo(); });
+  Editor.on('history', () => { $('#btn-undo').disabled = !Editor.canUndo(); $('#btn-redo').disabled = !Editor.canRedo(); syncPro(); });
   Editor.on('saving', () => ($('#save-state').textContent = '儲存中…'));
   Editor.on('saved', () => ($('#save-state').textContent = '已存'));
   Editor.on('select', renderProps);
@@ -143,7 +165,15 @@
     $('#p-text-row').hidden = !txt;
     $('#p-font-row').hidden = !txt;
     $('#p-color-wrap').hidden = o.type === 'image';
-    $('#p-swap').hidden = o.type !== 'image';
+    const isImg = o.type === 'image';
+    $('#p-swap').hidden = !isImg || o.kind === 'qr';
+    $('#p-swap').textContent = o.kind === 'logo' ? '上傳 Logo' : '換照片';
+    $('#p-next').hidden = !(o.kind === 'photo' && o.kw);
+    $('#p-stock').hidden = !(isImg && o.kind === 'photo');
+    $('#p-qr-row').hidden = o.kind !== 'qr';
+    if (o.kind === 'qr') $('#p-qr').value = o.qr || '';
+    $('#p-credit').hidden = !o.credit;
+    $('#p-credit').textContent = o.credit ? '照片來源：' + o.credit : '';
     $('#p-color').value = Editor.colorOf(o);
     if (txt) {
       $('#p-txt').value = o.text;
@@ -168,15 +198,20 @@
     $('#p-fw').disabled = ws.length < 2;
   }
   $('#p-ff').addEventListener('click', () => openSheet('font'));
-  const ft = { g: 'zh' };
+  const ft = { g: 'rec' };
+  // 推薦：進階範本用的標題字體、內文字體（都有完整繁體字）
+  const REC = { 標題: ['Noto Sans TC', 'Chiron Hei HK', 'Chiron GoRound TC', 'Huninn', 'Noto Serif TC', 'Chiron Sung HK'], 內文: ['Noto Sans TC', 'Noto Serif TC', 'LXGW WenKai TC', 'Chiron Sung HK', 'Iansui'] };
   function renderFonts() {
     Fonts.loadPreviews();
     const o = Editor.getCanvas().getActiveObject();
     const cur = o && Editor.isText(o) ? Fonts.primary(o.fontFamily) : '';
-    $('#ft-tabs').innerHTML = Fonts.GROUPS.map(g => `<button data-g="${g.g}" class="${g.g === ft.g ? 'on' : ''}">${g.name}</button>`).join('');
-    $('#ft-list').innerHTML = Fonts.LIST.filter(x => x.g === ft.g).map(x =>
-      `<button data-f="${x.f}" class="${x.f === cur ? 'on' : ''}"><span class="fn">${x.name}</span><span class="fs-sample" style="font-family:'pv-${x.f}','${x.f}',sans-serif">${Fonts.SAMPLE[x.g]}</span></button>`).join('');
-    $('#ft-note').textContent = ft.g === 'ja' ? '日系造型字體少數繁體字（例如「咖啡」「說」）沒有，缺的字會自動用黑體／明體補上。'
+    $('#ft-tabs').innerHTML = [{ g: 'rec', name: '推薦' }, ...Fonts.GROUPS].map(g => `<button data-g="${g.g}" class="${g.g === ft.g ? 'on' : ''}">${g.name}</button>`).join('');
+    const btn = x => `<button data-f="${x.f}" class="${x.f === cur ? 'on' : ''}"><span class="fn">${x.name}</span><span class="fs-sample" style="font-family:'pv-${x.f}','${x.f}',sans-serif">${Fonts.SAMPLE[x.g]}</span></button>`;
+    $('#ft-list').innerHTML = ft.g === 'rec'
+      ? Object.entries(REC).map(([h, fs]) => `<h4>${h}字體</h4>` + fs.map(f => Fonts.byFamily(f)).filter(Boolean).map(btn).join('')).join('')
+      : Fonts.LIST.filter(x => x.g === ft.g).map(btn).join('');
+    $('#ft-note').textContent = ft.g === 'rec' ? '標題用粗一點、有個性的字；內文用好讀的黑體、明體或楷書。全部可免費商用，繁體字完整。'
+      : ft.g === 'ja' ? '日系造型字體少數繁體字（例如「咖啡」「說」）沒有，缺的字會自動用黑體／明體補上。'
       : ft.g === 'en' ? '英文字體沒有中文字；中文字會用手機內建字體顯示，建議只拿來打英文和數字。' : '這些中文字體都有完整的常用繁體字。';
   }
   $('#ft-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ft.g = b.dataset.g; renderFonts(); });
@@ -194,6 +229,8 @@
   $('#props').addEventListener('click', e => {
     const b = e.target.closest('button[data-act]'); if (!b) return;
     if (b.dataset.act === 'swap') return startSwap();
+    if (b.dataset.act === 'next') return nextPhoto();
+    if (b.dataset.act === 'stock') { swap.target = Editor.getCanvas().getActiveObject(); return openStock(true); }
     ({ forward: Editor.forward, backward: Editor.backward, center: Editor.center, dup: Editor.duplicate, del: Editor.remove })[b.dataset.act]();
   });
 
@@ -209,9 +246,10 @@
     toast('選一張照片；可以直接換，也可以先一鍵去背再換');
   }
   // 換照片模式就換掉選取的圖，不然就加一張新的
-  async function putPhoto(url) {
-    if (swap.target) { const t = swap.target; await Editor.replaceImage(t, url); closeSheet(); toast('已換成你的照片，可拖曳、縮放'); return; }
-    await Editor.addImage(url); closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉');
+  async function putPhoto(url, credit = '') {
+    if (swap.target) { const t = swap.target; await Editor.replaceImage(t, url, { credit }); closeSheet(); toast(t.lid ? '已換好照片，會自動填滿相框' : '已換成你的照片，可拖曳、縮放'); return; }
+    const o = await Editor.addImage(url); if (credit) o.set('credit', credit);
+    closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉');
   }
   function openSheet(name) {
     closeSheet();
@@ -222,6 +260,7 @@
     if (name === 'text') Fonts.loadPreviews(Object.values(TEXT_PRESETS).map(p => p.label + p.text).join(''));
     if (name === 'shape') renderAssets();
     if (name === 'bg') renderBgState();
+    if (name === 'pro') renderPro();
     if (name === 'image') { $('#im-work').hidden = !im.src; }
     if (name === 'export') {
       $('#ex-result').hidden = true;
@@ -475,28 +514,143 @@
   $('#ph-put').addEventListener('click', async () => { if (!ph.result) return; await putPhoto(imgURL(ph.result)); });
   $('#ph-raw').addEventListener('click', async () => { if (!ph.src) return; await putPhoto(ph.src.toDataURL('image/jpeg', 0.9)); });
 
+  // ---------- 進階範本：版型、配色、免費圖庫 ----------
+  function syncPro() {
+    const t = Editor.getDoc() && Editor.proTpl();
+    $('#tool-pro').hidden = !t;
+  }
+  function renderPro() {
+    const t = Editor.proTpl(); if (!t) return;
+    const d = Editor.getDoc();
+    $('#pro-sizes').innerHTML = Pro.sizesFor(t).map(k => { const z = Pro.SIZES[k]; return `<button data-k="${k}" class="${k === d.pro.size ? 'on' : ''}">${z.label}<small>${z.sub}</small></button>`; }).join('');
+    $('#pro-pals').innerHTML = t.palettes.map((p, i) => `<button data-i="${i}" class="${!d.pro.custom && i === d.pro.palette ? 'on' : ''}"><i>${['bg', 'primary', 'accent', 'text'].map(k => `<b style="background:${p[k]}"></b>`).join('')}</i>${p.name}</button>`).join('')
+      + (d.pro.custom ? `<button class="on"><i>${['bg', 'primary', 'accent', 'text'].map(k => `<b style="background:${d.pro.custom[k]}"></b>`).join('')}</i>自訂</button>` : '');
+    const n = Editor.placeholders().length;
+    $('#pro-fill').hidden = !n;
+    $('#pro-note').textContent = n ? `還有 ${n} 個照片框是預設圖。可以點照片按「換照片」上傳自己的，或用免費圖庫自動配。` : '點照片可以「換一張」（同關鍵字換別張）、「換照片」上傳自己的，或「圖庫找圖」。';
+  }
+  $('#pro-sizes').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-k]'); if (!b) return;
+    $('#save-state').textContent = '重新排版中…';
+    await Editor.resizePro(b.dataset.k);
+    renderPro();
+    toast('已換成 ' + Pro.SIZES[b.dataset.k].label + '，版面已自動調整');
+  });
+  $('#pro-pals').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    await Editor.applyPalette(Number(b.dataset.i));
+    renderPro();
+  });
+  $('#pro-main-go').addEventListener('click', async () => {
+    const p = await Stock.palette($('#pro-main').value);
+    await Editor.applyPalette(Editor.getDoc().pro.palette, p);
+    renderPro();
+    toast(p.source ? '已依主色配色（The Color API）' : '已依主色配色');
+  });
+  $('#pro-fill').addEventListener('click', () => autoFill(false));
+  // 照片框自動配圖：每個框用自己的關鍵字從免費圖庫找第一張（金鑰沒設定就保留預設圖）
+  async function autoFill(silent) {
+    if (!(await Stock.anyPhoto())) { if (!silent) toast('免費圖庫還沒設定好（站長需要在 Vercel 加 API 金鑰），先用「換照片」上傳自己的照片'); return; }
+    const list = Editor.placeholders();
+    if (!list.length) return;
+    let n = 0;
+    const used = {};
+    for (const o of list) {
+      const r = await Stock.search('photo', o.kw);
+      const i = used[o.kw] = (used[o.kw] == null ? 0 : used[o.kw] + 1);
+      const it = r.items && r.items[i % Math.max(1, r.items.length)];
+      if (!it) continue;
+      try { await Editor.replaceImage(o, Stock.imgURL(it), { credit: Stock.credit(it), ki: i, quiet: true }); Stock.track(it); n++; } catch (e) { /* 這張載不到就保留預設圖 */ }
+    }
+    Editor.getCanvas().requestRenderAll();
+    if (n) toast(`已自動配好 ${n} 張照片，點照片可「換一張」`);
+    else if (!silent) toast('圖庫暫時找不到照片，先用「換照片」上傳自己的');
+    if (openSheetId === 'pro') renderPro();
+  }
+  // 換一張：同一個關鍵字換下一張
+  async function nextPhoto() {
+    const o = Editor.getCanvas().getActiveObject(); if (!o || !o.kw) return;
+    if (!(await Stock.anyPhoto())) return toast('免費圖庫還沒設定好，先用「換照片」上傳自己的照片');
+    const btn = $('#p-next'); btn.disabled = true;
+    try {
+      const k = (o.ki == null ? -1 : o.ki) + 1, page = Math.floor(k / 24) + 1;
+      const r = await Stock.search('photo', o.kw, page);
+      const it = r.items && r.items[k % 24 % Math.max(1, r.items.length)];
+      if (!it) return toast('這個關鍵字沒有更多照片了，可以按「圖庫找圖」換關鍵字');
+      await Editor.replaceImage(o, Stock.imgURL(it), { credit: Stock.credit(it), ki: k });
+      Stock.track(it);
+    } catch (e) { toast('照片載入失敗，請再按一次'); } finally { btn.disabled = false; }
+  }
+  $('#p-qr-ok').addEventListener('click', async () => {
+    const o = Editor.getCanvas().getActiveObject(); if (!o || o.kind !== 'qr') return;
+    const u = $('#p-qr').value.trim();
+    if (!u) return toast('請輸入網址，例如 https://line.me/…');
+    await Editor.setQR(o, u.slice(0, 600));
+    toast('QR Code 已更新，請用手機掃描確認');
+  });
+  // 免費圖庫面板
+  const sk = { type: 'photo', q: '', page: 1, items: [], seq: 0 };
+  function openStock(fromSwap) {
+    const t = swap.target;
+    openSheet('stock');
+    swap.target = t;
+    $('#sheet-stock h3').textContent = swap.target ? '從圖庫換照片' : '免費圖庫';
+    if (!sk.q && t && t.kw) { sk.q = t.kw; $('#sk-q').value = ''; runStock(); return; }
+    if (!sk.items.length) $('#sk-note').textContent = '輸入中文或英文關鍵字搜尋。照片來自 Pexels、Unsplash、Pixabay，可免費商用、不必在海報上標示作者。';
+  }
+  $$('[data-stock]').forEach(b => b.addEventListener('click', () => { const t = swap.target; openStock(false); swap.target = t; $('#sheet-stock h3').textContent = t ? '從圖庫換照片' : '免費圖庫'; }));
+  $('#sk-form').addEventListener('submit', e => { e.preventDefault(); sk.q = $('#sk-q').value.trim(); if (sk.q) runStock(); });
+  $('#sk-type').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#sk-type', b); sk.type = b.dataset.t; if (sk.q) runStock(); });
+  $('#sk-more').addEventListener('click', () => runStock(true));
+  async function runStock(more) {
+    const seq = ++sk.seq, grid = $('#sk-grid'), note = $('#sk-note');
+    if (!more) { sk.page = 1; sk.items = []; grid.innerHTML = '<p class="empty">搜尋中…</p>'; }
+    else sk.page++;
+    $('#sk-more').hidden = true;
+    if (!(await Stock.anyPhoto())) { grid.innerHTML = ''; note.textContent = '免費圖庫還沒設定好（站長需要在 Vercel 加 Pexels／Pixabay／Unsplash 金鑰）。可以先用「選擇照片」上傳自己的照片，或到「素材」找內建貼圖。'; return; }
+    const r = await Stock.search(sk.type, sk.q, sk.page);
+    if (seq !== sk.seq) return;
+    sk.items = sk.items.concat(r.items || []);
+    if (!sk.items.length) { grid.innerHTML = ''; note.textContent = '找不到結果，換個關鍵字試試（例如：咖啡、甜點、海邊、辦公室）。'; return; }
+    grid.innerHTML = sk.items.map((it, i) => `<button data-i="${i}" title="${esc(it.author)}"><img loading="lazy" alt="" src="${esc(Stock.thumbURL(it))}"><span>${esc(it.source)}・${esc(it.author)}</span></button>`).join('');
+    $('#sk-more').hidden = (r.items || []).length < 24 || sk.page >= 5;
+    const srcs = [...new Set(sk.items.map(x => x.source))].join('、');
+    note.innerHTML = `${r.en && r.en !== sk.q ? `用「${esc(r.en)}」搜尋。` : ''}來源：${esc(srcs)}（免費商用授權，不必標示在海報上）。作者名字在每張圖下方，選用後也會顯示在下方屬性列。`;
+  }
+  $('#sk-grid').addEventListener('click', async e => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    const it = sk.items[Number(b.dataset.i)];
+    b.disabled = true;
+    try { await putPhoto(Stock.imgURL(it), Stock.credit(it)); Stock.track(it); } catch (err) { toast('圖片載入失敗，請換一張'); } finally { b.disabled = false; }
+  });
+
   // ---------- 匯出 ----------
-  const ex = { fmt: 'jpg', dpi: 150, last: null };
+  const ex = { fmt: 'jpg', dpi: 150, scale: 2, marks: true, last: null };
   function renderExportInfo() {
     const d = Editor.dims();
     $('#ex-dpi-box').hidden = !d.mm;
-    const p = Exporter.plan(ex.dpi);
+    $('#ex-scale-box').hidden = d.mm;
+    $('#ex-marks-row').hidden = !(ex.fmt === 'pdf' && d.b > 0);
+    const p = Exporter.plan(ex.dpi, ex.scale);
     let s = `輸出 ${p.outW}×${p.outH} 像素`;
     if (d.mm) s += `，實際尺寸 ${Math.round(p.wmm * 10) / 10}×${Math.round(p.hmm * 10) / 10}mm${Editor.getDoc().bleed ? '（含出血每邊 3mm）' : ''}`;
     s += '。';
     if (p.note) s += p.note;
     if (ex.fmt === 'pdf') s += ' PDF 為 RGB 螢幕色，送印前請印刷廠轉 CMYK 並確認出血。';
+    if (ex.fmt === 'pdf' && d.b > 0 && ex.marks) s += ' 裁切線畫在出血外側的留白，不會印到成品上。';
     if (Editor.isTransparent()) s += ex.fmt === 'png' ? ' 背景是透明的，下載後可以疊在別的圖片或影片上。' : ' 注意：JPG／PDF 不能存透明，背景會變成白色；要透明請選 PNG。';
     $('#ex-info').textContent = s;
   }
   $('#ex-fmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#ex-fmt', b); ex.fmt = b.dataset.f; $('#ex-result').hidden = true; renderExportInfo(); });
+  $('#ex-scale').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#ex-scale', b); ex.scale = Number(b.dataset.s); $('#ex-result').hidden = true; renderExportInfo(); });
+  $('#ex-marks').addEventListener('change', e => { ex.marks = e.target.checked; $('#ex-result').hidden = true; renderExportInfo(); });
   $('#ex-dpi').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#ex-dpi', b); ex.dpi = Number(b.dataset.d); $('#ex-result').hidden = true; renderExportInfo(); });
   $('#ex-go').addEventListener('click', async () => {
     const btn = $('#ex-go');
     btn.disabled = true; btn.textContent = '產生中…';
     try {
       await nextFrame();
-      ex.last = await Exporter.make(ex.fmt, ex.dpi);
+      ex.last = await Exporter.make(ex.fmt, ex.dpi, { scale: ex.scale, marks: ex.marks });
       const sz = ex.last.blob.size;
       $('#ex-name').textContent = `${ex.last.name}（${sz < 1048576 ? Math.max(1, Math.round(sz / 1024)) + ' KB' : (sz / 1048576).toFixed(1) + ' MB'}）`;
       $('#ex-share').hidden = !Exporter.canShare(ex.last.blob, ex.last.name);
@@ -516,6 +670,6 @@
   }
 
   // 自動測試用的入口（不影響一般使用）
-  window.App = { Templates, Editor, Cutout, Exporter, Store, Fonts, Assets, Online, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
+  window.App = { Templates, Pro, Stock, autoFill, Editor, Cutout, Exporter, Store, Fonts, Assets, Online, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
   show('home');
 })();

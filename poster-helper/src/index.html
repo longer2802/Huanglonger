@@ -21,7 +21,7 @@
   <header class="top"><h1>海報小幫手</h1><span class="chip">暫名</span></header>
   <main class="pad">
     <button id="btn-new" class="big">＋ 開新海報</button>
-    <button id="btn-tpl" class="big ghost tpl-btn">從範本開始<small>餐飲・電商・活動・名片 105 款</small></button>
+    <button id="btn-tpl" class="big ghost tpl-btn">從範本開始<small>初階 105 款＋進階 32 款（可換尺寸、配色）</small></button>
     <h2>我的草稿</h2>
     <div id="drafts" class="drafts"></div>
     <p class="hint">草稿只存在這支手機的瀏覽器裡，不會上傳。清除瀏覽器資料或換手機，草稿會不見。</p>
@@ -56,6 +56,7 @@
 <section id="v-tpl" class="view" hidden>
   <header class="top"><button class="ic" id="btn-tpl-back" aria-label="返回">‹</button><h1>從範本開始</h1></header>
   <main class="pad">
+    <div class="seg" id="tpl-level"><button data-l="basic" class="on">初階範本</button><button data-l="pro">進階範本 ✦</button></div>
     <div class="chips" id="tpl-tabs"></div>
     <p class="hint" id="tpl-note"></p>
     <div class="tpl-grid" id="tpl-grid"></div>
@@ -80,10 +81,14 @@
       <select id="p-fw" aria-label="粗細"></select>
       <label class="fs">字級<input type="range" id="p-fs" min="8" max="300"></label>
     </div>
+    <div class="prow" id="p-qr-row" hidden><span class="lbl">QR 連結</span><input id="p-qr" class="txt" type="url" inputmode="url" placeholder="https://" aria-label="QR Code 連結"><button id="p-qr-ok" class="pill">更新</button></div>
+    <p class="credit" id="p-credit" hidden></p>
     <div class="prow btns">
       <label class="color" id="p-color-wrap"><input type="color" id="p-color"><span>顏色</span></label>
       <button data-act="forward">上移</button><button data-act="backward">下移</button>
       <button data-act="swap" id="p-swap" class="swap" hidden>換照片</button>
+      <button data-act="next" id="p-next" class="swap" hidden>換一張 ↻</button>
+      <button data-act="stock" id="p-stock" class="swap" hidden>圖庫找圖</button>
       <button data-act="center">置中</button><button data-act="dup">複製</button><button data-act="del" class="danger">刪除</button>
     </div>
   </div>
@@ -94,6 +99,7 @@
     <button data-sheet="shape"><b>◆</b><span>素材</span></button>
     <button data-sheet="bg"><b>▦</b><span>背景</span></button>
     <button data-sheet="layer"><b>☰</b><span>圖層</span></button>
+    <button data-sheet="pro" id="tool-pro" hidden><b>✦</b><span>版型</span></button>
   </nav>
 </section>
 
@@ -102,6 +108,7 @@
   <div class="sh-head"><h3>照片去背</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-body">
     <label class="big ghost file">選擇照片<input type="file" id="ph-file" accept="image/*"></label>
+    <button class="big ghost" data-stock>從免費圖庫找照片</button>
     <div id="ph-work" hidden>
       <div class="preview checker"><canvas id="ph-view"></canvas><span id="ph-badge" class="badge">原圖</span></div>
       <button id="ph-cut" class="big">一鍵去背</button>
@@ -127,6 +134,7 @@
   <div class="sh-head"><h3>加照片</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-body">
     <label class="big ghost file">選擇照片<input type="file" id="im-file" accept="image/*"></label>
+    <button class="big ghost" data-stock>從免費圖庫找照片／插畫</button>
     <div id="im-work" hidden>
       <div class="preview checker"><canvas id="im-view"></canvas></div>
       <div class="row2"><button id="im-put" class="big">放進海報</button><button id="im-bg" class="big ghost">當整張背景</button></div>
@@ -191,6 +199,10 @@
   <div class="sh-body">
     <h4>檔案格式</h4>
     <div class="seg" id="ex-fmt"><button data-f="jpg" class="on">JPG</button><button data-f="png">PNG</button><button data-f="pdf">PDF</button></div>
+    <div id="ex-scale-box" hidden><h4>倍率</h4>
+      <div class="seg" id="ex-scale"><button data-s="1">原尺寸</button><button data-s="2" class="on">2 倍（更清晰）</button></div>
+    </div>
+    <label class="row" id="ex-marks-row" hidden><span>PDF 加裁切線（名片印刷用）</span><input type="checkbox" id="ex-marks" checked></label>
     <div id="ex-dpi-box"><h4>解析度</h4>
       <div class="seg" id="ex-dpi"><button data-d="72">螢幕用</button><button data-d="150" class="on">150 dpi</button><button data-d="300">300 dpi 印刷</button></div>
     </div>
@@ -203,18 +215,46 @@
   </div>
 </div>
 
+<!-- 進階範本：尺寸、配色、自動配圖 -->
+<div id="sheet-pro" class="sheet" hidden>
+  <div class="sh-head"><h3>版型與配色</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body">
+    <h4>尺寸（換尺寸會自動重新排版，改過的文字和照片會保留）</h4>
+    <div class="size-chips" id="pro-sizes"></div>
+    <h4>配色（一鍵換色）</h4>
+    <div class="pal-list" id="pro-pals"></div>
+    <div class="prow"><label class="color"><input type="color" id="pro-main" value="#c8553d"><span>用主色自動配色</span></label><button id="pro-main-go" class="pill">套用</button></div>
+    <h4>照片</h4>
+    <button id="pro-fill" class="big ghost">用免費圖庫自動配照片</button>
+    <p class="hint" id="pro-note"></p>
+  </div>
+</div>
+
+<!-- 免費圖庫：照片、插畫 -->
+<div id="sheet-stock" class="sheet tall" hidden>
+  <div class="sh-head"><h3>免費圖庫</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-tools">
+    <form id="sk-form" class="prow"><input id="sk-q" type="search" class="txt" placeholder="輸入關鍵字，例如：咖啡、蛋餅、市集" aria-label="搜尋圖庫"><button class="pill">搜尋</button></form>
+    <div class="seg small" id="sk-type"><button data-t="photo" class="on">照片</button><button data-t="illustration">插畫</button></div>
+  </div>
+  <div class="sh-body"><div class="grid stock" id="sk-grid"></div><button id="sk-more" class="ghost wide" hidden>載入更多</button><p class="hint" id="sk-note"></p></div>
+</div>
+
 <div id="backdrop" class="backdrop" hidden></div>
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/fabric@5.3.0/dist/fabric.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.17.3/dist/ort.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="js/sizes.js"></script>
 <script src="js/fonts.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/assets.js"></script>
 <script src="js/online.js"></script>
 <script src="js/templates.js"></script>
+<script src="js/stock.js"></script>
+<script src="js/pro.js"></script>
 <script src="js/store.js"></script>
 <script src="js/cutout.js"></script>
 <script src="js/editor.js"></script>

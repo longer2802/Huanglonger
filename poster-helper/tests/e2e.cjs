@@ -13,7 +13,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   if (libs) {
     await p.route('https://cdn.jsdelivr.net/**', r => {
       const u = r.request().url();
-      const f = u.includes('fabric') ? `${libs}/fabric-5.3.0/package/dist/fabric.min.js` : u.includes('jspdf') ? `${libs}/jspdf-2.5.1/package/dist/jspdf.umd.min.js` : null;
+      const f = u.includes('fabric') ? `${libs}/fabric-5.3.0/package/dist/fabric.min.js` : u.includes('jspdf') ? `${libs}/jspdf-2.5.1/package/dist/jspdf.umd.min.js` : u.includes('qrcode-generator') ? `${libs}/qrcode-generator-1.4.4/package/qrcode.js` : null;
       return f ? r.fulfill({ path: f, contentType: 'application/javascript' }) : r.fulfill({ body: '', contentType: 'application/javascript' });
     });
   }
@@ -25,6 +25,29 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
       const x = rw.find(x => u.pathname.startsWith(x.source.replace('/:path*', '/')));
       const to = x.destination.replace('/:path*', '') + u.pathname.slice(x.source.replace('/:path*', '').length) + u.search;
       r.fulfill({ response: await r.fetch({ url: to }) });
+    });
+  }
+  // 本機沒有 Vercel 伺服器函式：/api/… 用假資料（金鑰只在 Vercel 上，測試不需要）
+  const apiCalls = [];
+  if (/localhost|127\.0\.0\.1/.test(base) && !process.env.NOAPI) {
+    const jpg = fs.readFileSync(__dirname + '/../src/tpl/food-02.jpg');
+    const jpg2 = fs.readFileSync(__dirname + '/../src/tpl/shop-05.jpg');
+    await p.route(u => u.pathname.startsWith('/api/'), r => {
+      const u = new URL(r.request().url());
+      apiCalls.push(u.pathname + u.search);
+      const json = o => r.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
+      if (u.pathname === '/api/status') return json({ pexels: true, unsplash: true, pixabay: false });
+      if (u.pathname === '/api/search') {
+        const q = u.searchParams.get('q'), page = +u.searchParams.get('page') || 1;
+        const items = Array.from({ length: 24 }, (_, i) => i % 2
+          ? { id: 'unsplash-' + i, source: 'Unsplash', author: '測試作者' + i, thumb: base + 'tpl/shop-05.jpg', full: base + 'tpl/shop-05.jpg?' + page + '-' + i, proxy: false, dl: 'https://api.unsplash.com/photos/x' + i + '/download' }
+          : { id: 'pexels-' + i, source: 'Pexels', author: '攝影師' + i, thumb: 'https://images.pexels.com/t' + i + '.jpg', full: 'https://images.pexels.com/f' + page + '-' + i + '.jpg', proxy: true });
+        return json({ items, en: /[\u4e00-\u9fff]/.test(q) ? 'coffee' : q, q });
+      }
+      if (u.pathname === '/api/img') return r.fulfill({ contentType: 'image/jpeg', body: /f\d+-[02468]|t[02468]/.test(u.searchParams.get('u')) ? jpg : jpg2 });
+      if (u.pathname === '/api/unsplash-download') return json({ ok: true });
+      if (u.pathname === '/api/colors') return json({ colors: ['#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#e76f51'] });
+      return r.fulfill({ status: 404, body: '' });
     });
   }
   // BLOCK=1：模擬手機網路擋掉外部素材網站（直連 api.iconify.design / api.dicebear.com 都失敗）
@@ -298,6 +321,139 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   // 左邊色塊延伸到出血
   ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getObjects().find(o => o.kind === 'rect'); return o.getBoundingRect(true).left <= 0.5; }), '貼邊色塊延伸到出血');
   await shot('22-card');
+  // ---------- 進階範本 ----------
+  await p.click('#btn-home');
+  await p.waitForTimeout(800);
+  await p.click('#btn-tpl');
+  await p.click('#tpl-level [data-l="pro"]');
+  const ptabs = await p.$$eval('#tpl-tabs button', bs => bs.map(b => b.textContent));
+  ok(ptabs.join(',') === '餐飲8,電商8,活動8,名片8', '進階範本分類與數量：' + ptabs.join(','));
+  await p.click('#tpl-tabs [data-c="food"]');
+  await p.waitForTimeout(1200);
+  ok(await p.$$eval('#tpl-grid button', bs => bs.length === 8 && bs.every(b => b.querySelector('.pro-badge') && b.querySelector('.pro-badge').textContent === '進階')), '進階範本卡片有「進階」標籤');
+  ok(await p.$$eval('#tpl-grid img', xs => xs.every(i => i.complete && i.naturalWidth > 0)), '進階範本縮圖有載入');
+  await shot('30-pro-list');
+  await p.click('#tpl-grid [data-id="pro-food-01"]');
+  await p.waitForFunction(() => App.Editor.getDoc() && App.Editor.getDoc().pro && App.Editor.getCanvas().getObjects().length > 10, null, { timeout: 30000 });
+  await p.waitForFunction(() => App.Editor.placeholders().length === 0, null, { timeout: 20000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  const pf = await p.evaluate(() => {
+    const d = App.Editor.getDoc(), c = App.Editor.getCanvas(), os = c.getObjects();
+    const ph = os.find(o => o.kind === 'photo' && o.lid);
+    return { w: d.w, h: d.h, size: d.pro.size, texts: os.filter(App.Editor.isText).map(o => o.text), ph: ph && ph.ph, credit: ph && ph.credit, tool: !document.querySelector('#tool-pro').hidden, qr: os.some(o => o.kind === 'qr') };
+  });
+  ok(pf.w === 1080 && pf.h === 1350 && pf.size === 'ig45', '進階範本預設 IG 1080×1350');
+  ok(pf.texts.includes('芒果綿綿冰') && pf.texts.includes('$129'), '範例文字是真的繁中內容');
+  ok(pf.tool, '進階範本會出現「版型」工具');
+  ok(pf.ph === false && /Pexels|Unsplash/.test(pf.credit || ''), '圖庫有金鑰時自動配照片，並記下出處：' + pf.credit);
+  ok(pf.qr, '有 QR Code');
+  await shot('31-pro-editor');
+  // 換一張
+  const nx = await p.evaluate(async () => {
+    const c = App.Editor.getCanvas(); const o = c.getObjects().find(o => o.kind === 'photo' && o.lid);
+    App.Editor.select(o);
+    return { src: o.getSrc(), ki: o.ki, i: c.getObjects().indexOf(o), w: o.getScaledWidth(), h: o.getScaledHeight() };
+  });
+  ok(await p.isVisible('#p-next') && await p.isVisible('#p-stock'), '選照片時有「換一張」「圖庫找圖」');
+  ok(await p.isVisible('#p-credit') && /照片來源/.test(await p.textContent('#p-credit')), '屬性列顯示照片出處（不放在海報上）');
+  await p.click('#p-next');
+  await p.waitForTimeout(1200);
+  const nx2 = await p.evaluate(() => { const c = App.Editor.getCanvas(); const o = c.getActiveObject(); return { src: o.getSrc(), ki: o.ki, i: c.getObjects().indexOf(o), w: o.getScaledWidth(), h: o.getScaledHeight(), lid: o.lid }; });
+  ok(nx2.src !== nx.src && nx2.ki === nx.ki + 1 && nx2.i === nx.i && nx2.lid, '換一張：同關鍵字換下一張，圖層不變');
+  ok(Math.abs(nx2.w - nx.w) < 1 && Math.abs(nx2.h - nx.h) < 1, '換一張後照片仍填滿同一個相框');
+  ok(apiCalls.some(c => c.startsWith('/api/unsplash-download')), 'Unsplash 照片使用時有通知下載（官方規定）');
+  // 配色
+  await p.click('#tool-pro');
+  ok(await p.$$eval('#pro-pals button', bs => bs.length) >= 3, '每款至少 3 組配色');
+  ok(await p.$$eval('#pro-sizes button', bs => bs.map(b => b.dataset.k).join()) === 'ig45,story,fb,a4', '可換 IG／限動／FB／A4');
+  await p.click('#pro-pals [data-i="1"]');
+  await p.waitForTimeout(500);
+  const pc = await p.evaluate(() => {
+    const t = App.Pro.find('pro-food-01'), pal = t.palettes[1], c = App.Editor.getCanvas(), os = c.getObjects();
+    const title = os.find(o => o.text === '芒果綿綿冰');
+    return { bg: os[0].fill === pal.bg, title: title.fill === pal.primary, n: os.filter(o => o.ct && pal[o.ct] && typeof o.fill === 'string' && o.fill !== pal[o.ct] && o.kind !== 'asset' && o.type !== 'image' && !o.fade).length };
+  });
+  ok(pc.bg && pc.title && pc.n === 0, '一鍵換配色：背景、標題、色塊都換了');
+  await p.fill('#pro-main', '#2a9d8f');
+  await p.click('#pro-main-go');
+  await p.waitForTimeout(500);
+  ok(await p.evaluate(() => { const d = App.Editor.getDoc(); return d.pro.custom && d.pro.custom.primary === '#2a9d8f'; }), '用主色自動配色（The Color API）');
+  // 先改標題，再換尺寸：改過的文字和照片要保留
+  await p.evaluate(() => { const c = App.Editor.getCanvas(); App.Editor.select(c.getObjects().find(o => o.text === '芒果綿綿冰')); App.Editor.setText({ text: '草莓綿綿冰' }); });
+  const keepSrc = await p.evaluate(() => App.Editor.getCanvas().getObjects().find(o => o.kind === 'photo' && o.lid).getSrc());
+  for (const [k, w, h] of [['story', 1080, 1920], ['fb', 1200, 630], ['a4', 210, 297], ['ig45', 1080, 1350]]) {
+    await p.click(`#pro-sizes [data-k="${k}"]`);
+    await p.waitForFunction(k => App.Editor.getDoc().pro.size === k, k, { timeout: 20000 });
+    await p.waitForTimeout(700);
+    const r = await p.evaluate(() => {
+      const c = App.Editor.getCanvas(), os = c.getObjects(), d = App.Editor.dims();
+      const out = os.filter(o => o.id !== 'bg' && o.kind !== 'rect' && o.kind !== 'photo').filter(o => { const b = o.getBoundingRect(true, true); return b.left < -2 || b.top < -2 || b.left + b.width > d.W + 2 || b.top + b.height > d.H + 2; }).map(o => o.text || o.kind);
+      return { w: App.Editor.getDoc().w, h: App.Editor.getDoc().h, t: os.some(o => o.text === '草莓綿綿冰'), src: (os.find(o => o.kind === 'photo' && o.lid) || {}).getSrc?.(), out, pal: App.Editor.getDoc().pro.custom && os[0].fill === App.Editor.getDoc().pro.custom.bg };
+    });
+    ok(r.w === w && r.h === h && r.t && r.src === keepSrc && r.pal, `換成 ${k}（${w}×${h}）：保留改過的文字、照片、配色`);
+    ok(r.out.length === 0, `${k} 版面沒有東西超出畫面` + (r.out.length ? '：' + r.out.join('、') : ''));
+    await shot('32-pro-' + k);
+  }
+  await p.click('#sheet-pro [data-close]');
+  // 匯出 PNG 2 倍
+  await p.click('#btn-export');
+  ok(await p.isVisible('#ex-scale-box'), 'IG 尺寸可選匯出倍率');
+  await p.click('#ex-fmt [data-f=png]');
+  await p.click('#ex-scale [data-s="2"]');
+  await p.click('#ex-go');
+  await p.waitForSelector('#ex-result:not([hidden])', { timeout: 30000 });
+  const e2 = await p.evaluate(() => ({ w: App.ex.last.outW, h: App.ex.last.outH, name: App.ex.last.name }));
+  ok(e2.w === 2160 && e2.h === 2700 && /@2x\.png$/.test(e2.name), 'PNG 2 倍：2160×2700 ' + e2.name);
+  if (shots) fs.writeFileSync(`${shots}/33-pro-export.png`, Buffer.from(await p.evaluate(async () => { const u = new Uint8Array(await App.ex.last.blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }), 'base64'));
+  await p.click('#sheet-export [data-close]');
+  // 圖庫面板：搜尋 → 選一張換掉選取的照片
+  await p.evaluate(() => { const c = App.Editor.getCanvas(); App.Editor.select(c.getObjects().find(o => o.kind === 'photo' && o.lid)); });
+  await p.click('#p-stock');
+  ok(await p.isVisible('#sheet-stock') && (await p.textContent('#sheet-stock h3')) === '從圖庫換照片', '打開圖庫換照片');
+  await p.fill('#sk-q', '咖啡');
+  await p.click('#sk-form button');
+  await p.waitForSelector('#sk-grid button', { timeout: 10000 });
+  ok(await p.$$eval('#sk-grid button', bs => bs.length === 24 && /Pexels・攝影師0/.test(bs[0].textContent)), '圖庫結果每張都有來源與作者');
+  ok(/coffee/.test(await p.textContent('#sk-note')), '中文關鍵字自動翻成英文搜尋');
+  await p.click('#sk-grid button[data-i="3"]');
+  await p.waitForTimeout(1000);
+  ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); return !!(o && o.lid && o.credit === 'Unsplash・測試作者3'); }), '從圖庫選的照片放進相框、記下出處');
+  // QR Code、Logo、雙面名片、名片 PDF 裁切線
+  await p.click('#btn-home'); await p.waitForTimeout(800);
+  await p.click('#btn-tpl'); await p.click('#tpl-level [data-l="pro"]'); await p.click('#tpl-tabs [data-c="card"]');
+  await p.click('#tpl-grid [data-id="pro-card-08"]');
+  await p.waitForFunction(() => App.Editor.getDoc() && App.Editor.getDoc().pro && App.Editor.getDoc().pro.side === 'front' && App.Editor.getCanvas().getObjects().length > 2, null, { timeout: 30000 });
+  await p.waitForTimeout(800);
+  const drafts = await p.evaluate(async () => (await App.Store.list()).map(d => d.name));
+  ok(drafts.includes('雙面名片・正面') && drafts.includes('雙面名片・背面'), '雙面名片：正面、背面各存一份');
+  const logo = await p.evaluate(() => { const o = App.Editor.getCanvas().getObjects().find(o => o.kind === 'logo'); App.Editor.select(o); return !!o; });
+  ok(logo && (await p.textContent('#p-swap')) === '上傳 Logo', '名片有 Logo 位置，可「上傳 Logo」');
+  await shot('34-pro-card');
+  await p.click('#btn-export');
+  await p.click('#ex-fmt [data-f=pdf]');
+  ok(await p.isVisible('#ex-marks-row'), '名片 PDF 可加裁切線');
+  await p.click('#ex-go');
+  await p.waitForSelector('#ex-result:not([hidden])', { timeout: 30000 });
+  const pdf = await p.evaluate(async () => { const t = await App.ex.last.blob.text(); const m = t.match(/MediaBox \[([^\]]+)\]/); return { marks: App.ex.last.marks, box: m && m[1] }; });
+  const bx = pdf.box ? pdf.box.trim().split(/\s+/).map(Number) : [];
+  ok(pdf.marks && Math.abs(bx[2] / 72 * 25.4 - 112) < 0.5 && Math.abs(bx[3] / 72 * 25.4 - 76) < 0.5, `名片 PDF：含出血 96×60mm＋裁切線留白，頁面 ${(bx[2] / 72 * 25.4).toFixed(1)}×${(bx[3] / 72 * 25.4).toFixed(1)}mm`);
+  await p.click('#sheet-export [data-close]');
+  await p.click('#btn-home'); await p.waitForTimeout(800);
+  await p.click('#btn-tpl'); await p.click('#tpl-level [data-l="pro"]'); await p.click('#tpl-tabs [data-c="event"]');
+  await p.click('#tpl-grid [data-id="pro-event-01"]');
+  await p.waitForFunction(() => App.Editor.getDoc() && App.Editor.getDoc().pro && App.Editor.getCanvas().getObjects().some(o => o.kind === 'qr'), null, { timeout: 30000 });
+  await p.waitForTimeout(1500); // 等範本載完（載完會取消選取）
+  await p.evaluate(() => App.Editor.select(App.Editor.getCanvas().getObjects().find(o => o.kind === 'qr')));
+  ok(await p.isVisible('#p-qr-row') && !(await p.isVisible('#p-swap')), '選 QR Code 時可以改連結');
+  await p.fill('#p-qr', 'https://example.com/signup');
+  await p.click('#p-qr-ok');
+  await p.waitForTimeout(400);
+  ok(await p.evaluate(() => App.Editor.getCanvas().getActiveObject().qr === 'https://example.com/signup'), 'QR Code 連結已更新');
+  // 手機按鈕至少 44px
+  const small = await p.$$eval('.tools button:not([hidden]), #props .prow.btns button:not([hidden]), #btn-undo, #btn-export', bs => bs.filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.textContent.trim()));
+  ok(small.length === 0, '手機按鈕高度都至少 44px' + (small.length ? '：' + small.join('、') : ''));
+  await shot('35-pro-event');
+
   ok(errs.length === 0, '沒有錯誤訊息' + (errs.length ? '：' + errs.join(' | ') : ''));
   console.log(`\n${pass} 通過，${fail} 失敗`);
   await b.close();

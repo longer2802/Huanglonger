@@ -2,7 +2,7 @@
 const Exporter = (() => {
   const MAX_PX = 16e6; // iPhone Safari 單張畫布上限約 16.7M 像素
 
-  function plan(dpi) {
+  function plan(dpi, scale = 1) {
     const d = Editor.dims();
     let outW, outH, realDpi = null, note = '';
     if (d.mm) {
@@ -15,7 +15,12 @@ const Exporter = (() => {
         realDpi = Math.floor(dpi * r);
         note = `這個尺寸用 ${dpi} dpi 太大，手機記憶體可能不夠，已自動降到約 ${realDpi} dpi。`;
       }
-    } else { outW = d.W; outH = d.H; }
+    } else {
+      // 社群尺寸：可選 2 倍輸出（更清晰），太大會自動降
+      const sc = Math.min(scale, Math.sqrt(MAX_PX / (d.W * d.H)));
+      outW = d.W * sc; outH = d.H * sc;
+      if (sc < scale) note = '這個尺寸 2 倍太大，已自動調整。';
+    }
     return { outW: Math.round(outW), outH: Math.round(outH), dpi: realDpi, note, wmm: d.mm ? d.W / MM2PX : null, hmm: d.mm ? d.H / MM2PX : null };
   }
 
@@ -33,11 +38,20 @@ const Exporter = (() => {
     }));
   }
 
-  async function make(fmt, dpi) {
+  // 裁切線：畫在出血外面的留白（四周各多 margin mm），對齊完成尺寸的四個邊，不會碰到印刷內容
+  // 圖片（含出血）放在 (m, m)，大小 w×h；完成尺寸 = 往內縮 bleed
+  function cropMarks(pdf, m, w, h, bleed) {
+    pdf.setDrawColor(0); pdf.setLineWidth(0.2);
+    const L = Math.min(5, m - 2), g = 1;
+    const xs = [m + bleed, m + w - bleed], ys = [m + bleed, m + h - bleed];
+    for (const x of xs) { pdf.line(x, m - g, x, m - g - L); pdf.line(x, m + h + g, x, m + h + g + L); }
+    for (const y of ys) { pdf.line(m - g, y, m - g - L, y); pdf.line(m + w + g, y, m + w + g + L, y); }
+  }
+  async function make(fmt, dpi, opts = {}) {
     const c = Editor.getCanvas();
     c.discardActiveObject();
     c.renderAll();
-    const p = plan(dpi);
+    const p = plan(dpi, opts.scale || 1);
     const el = await renderExact(c, p.outW, p.outH, fmt === 'png');
     let blob, ext;
     if (fmt === 'pdf') {
@@ -46,8 +60,13 @@ const Exporter = (() => {
       let pdf;
       if (p.wmm) {
         const w = Math.round(p.wmm * 100) / 100, h = Math.round(p.hmm * 100) / 100;
-        pdf = new jsPDF({ orientation: w > h ? 'landscape' : 'portrait', unit: 'mm', format: [w, h], compress: true });
-        pdf.addImage(jpg, 'JPEG', 0, 0, w, h);
+        const bleed = Editor.getDoc().bleed || 0;
+        const m = bleed && opts.marks ? 8 : 0; // 有出血才加裁切線
+        const pw = w + 2 * m, phh = h + 2 * m;
+        pdf = new jsPDF({ orientation: pw > phh ? 'landscape' : 'portrait', unit: 'mm', format: [pw, phh], compress: true });
+        pdf.addImage(jpg, 'JPEG', m, m, w, h);
+        if (m) cropMarks(pdf, m, w, h, bleed);
+        p.marks = !!m;
       } else {
         pdf = new jsPDF({ orientation: p.outW > p.outH ? 'landscape' : 'portrait', unit: 'px', format: [p.outW, p.outH], hotfixes: ['px_scaling'], compress: true });
         pdf.addImage(jpg, 'JPEG', 0, 0, p.outW, p.outH);
@@ -62,7 +81,8 @@ const Exporter = (() => {
     if (!blob) throw new Error('檔案產生失敗，請改用較低的 dpi 再試一次');
     const doc = Editor.getDoc();
     const nm = (Editor.getName() || '海報').replace(/[\\/:*?"<>|]/g, '_');
-    const name = `${nm}_${sizeText(doc)}${p.dpi ? `_${p.dpi}dpi` : ''}.${ext}`;
+    const sc = !p.wmm && opts.scale > 1 && p.outW > Editor.dims().W ? '@2x' : '';
+    const name = `${nm}_${sizeText(doc)}${p.dpi ? `_${p.dpi}dpi` : ''}${sc}.${ext}`;
     return Object.assign({ blob, name }, p);
   }
 

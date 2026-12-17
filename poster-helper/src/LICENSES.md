@@ -47,3 +47,13 @@
 ## 範本（templates.js、tpl/ 縮圖）
 
 105 款範本（餐飲 30、電商商品 30、活動 30、名片 15）由本專案自行排版，只用上面列出的字體、自繪素材、Lucide 圖示與 Fluent Emoji 貼圖組成，沒有使用其他網站的範本或圖片。縮圖由 `tools/build-tpl-thumbs.cjs` 產生。
+
+## 進階範本與免費圖庫
+
+- QR Code：qrcode-generator 1.4.4（Kazuhiko Arase，MIT 授權），從 jsDelivr 載入。
+- Pexels 照片：Pexels License，可免費商用、不必標示作者（App 仍在素材面板顯示作者）。https://www.pexels.com/license/
+- Unsplash 照片：Unsplash License，可免費商用；依 API 規定直接使用官方圖片網址並通知下載。https://unsplash.com/license
+- Pixabay 照片／插畫：Pixabay Content License，可免費商用；圖片經本站伺服器取用，不直接連結。https://pixabay.com/service/license-summary/
+- 配色：The Color API（免費、不需金鑰）。https://www.thecolorapi.com/
+- 中文關鍵字翻譯：內建字典，查不到時用 MyMemory 免費翻譯 API（只送出搜尋關鍵字）。
+- 注意：圖庫照片若含可辨識人物、商標或建築，用於商業用途時請自行確認是否需要肖像／商標授權。

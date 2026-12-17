@@ -1,6 +1,8 @@
 // 畫布編輯器（Fabric.js 5，MIT 授權）
 const Editor = (() => {
-  const PROPS = ['id', 'selectable', 'evented', 'hoverCursor', 'kind', 'ac', 'an', 'rf', 'rs'];
+  const PROPS = ['id', 'selectable', 'evented', 'hoverCursor', 'kind', 'ac', 'an', 'rf', 'rs',
+    // 進階範本：圖層編號、配色代號（填色／描邊）、文字角色、照片關鍵字、遮罩、是否預設圖、QR 網址、出處
+    'lid', 'ct', 'cst', 'sa', 'cg', 'role', 'kw', 'mask', 'ph', 'qr', 'fb', 'fade', 'credit', 'mw', 'ki'];
   const MARK = '#010203'; // 素材裡「可以換色」的部分先畫成這個顏色，載入後做記號再換成真正的顏色
   const HIST_MAX = 20;
   let canvas, doc = null, draft = null, bgRect = null, zoom = 1;
@@ -26,12 +28,13 @@ const Editor = (() => {
     window.addEventListener('resize', () => { if (doc) fit(); });
   }
 
-  function dims() {
-    const mm = doc.unit === 'mm';
+  function specDims(d) {
+    const mm = d.unit === 'mm';
     const k = mm ? MM2PX : 1;
-    const b = mm ? doc.bleed || 0 : 0;
-    return { W: (doc.w + 2 * b) * k, H: (doc.h + 2 * b) * k, b: b * k, k, mm };
+    const b = mm ? d.bleed || 0 : 0;
+    return { W: (d.w + 2 * b) * k, H: (d.h + 2 * b) * k, b: b * k, k, mm };
   }
+  const dims = () => specDims(doc);
 
   function fit() {
     const st = document.getElementById('stage');
@@ -293,19 +296,36 @@ const Editor = (() => {
   }
 
   // 換照片：保留位置、角度和大小（照片放進原本的範圍裡）
-  function replaceImage(o, url) {
+  // 進階範本的照片框（有 lid）：等比例填滿框、多的裁掉，保留圓角／圓形／拱形遮罩；Logo 則完整放進框內
+  function replaceImage(o, url, opts = {}) {
+    const { quiet, ...extra } = opts;
     return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
       if (!img || !img.width) return rej(new Error('照片放不進去'));
       const bw = o.getScaledWidth(), bh = o.getScaledHeight();
-      const s = Math.min(bw / img.width, bh / img.height);
-      img.set({ left: o.left, top: o.top, originX: o.originX, originY: o.originY, angle: o.angle, opacity: o.opacity, scaleX: s, scaleY: s, kind: 'photo' });
+      const keep = { lid: o.lid, kw: o.kw, fb: o.fb, mask: o.mask, ki: o.ki, shadow: o.shadow, credit: '' };
+      if (o.lid && o.kind === 'photo') {
+        const el = img.getElement();
+        const s = Math.max(bw / el.width, bh / el.height), cw = bw / s, ch = bh / s;
+        img.set({ cropX: (el.width - cw) / 2, cropY: (el.height - ch) / 2, width: cw, height: ch });
+        let clip = null;
+        const oc = o.clipPath;
+        if (oc) {
+          const r = oc.type === 'rect' ? (oc.rx || 0) * o.scaleX : 0;
+          clip = Pro.maskPath(o.mask || (oc.type === 'circle' ? 'circle' : 'round'), cw, ch, r / s);
+        }
+        img.set({ left: o.left, top: o.top, originX: 'center', originY: 'center', angle: o.angle, opacity: o.opacity, scaleX: s, scaleY: s, kind: 'photo', ph: false, clipPath: clip, ...keep, ...extra });
+      } else {
+        const s = Math.min(bw / img.width, bh / img.height);
+        img.set({ left: o.left, top: o.top, originX: o.originX, originY: o.originY, angle: o.angle, opacity: o.opacity, scaleX: s, scaleY: s, kind: o.kind === 'logo' ? 'logo' : 'photo', ...(o.lid ? { ...keep, ph: false } : {}), ...extra });
+      }
+      if (!o.lid) img.set({ shadow: null });
       const i = canvas.getObjects().indexOf(o);
       canvas.remove(o);
       canvas.insertAt(img, i);
-      select(img);
+      if (!quiet) select(img);
       commit(img);
       res(img);
-    }));
+    }, { crossOrigin: 'anonymous' }));
   }
 
   // ---- 範本（templates.js）：照比例擺好每個物件，之後每樣都能改 ----
@@ -375,6 +395,116 @@ const Editor = (() => {
     return canvas.toDataURL({ format: fmt, quality: 0.82, left: b * z, top: b * z, width: (W - 2 * b) * z, height: (H - 2 * b) * z, multiplier: maxW / ((W - 2 * b) * z) });
   }
 
+  // ---- 進階範本（pro.js）：圖層結構＋配色＋尺寸切換 ----
+  const proSpec = key => { const z = Pro.SIZES[key]; return { unit: z.unit, w: z.w, h: z.h, bleed: z.bleed || 0, safe: true, sizeKey: key }; };
+  function bgFillFor(bg, pal) {
+    const H = dims().H;
+    if (bg.grad) return new fabric.Gradient({ type: 'linear', gradientUnits: 'pixels', coords: { x1: 0, y1: 0, x2: 0, y2: H }, colorStops: [{ offset: 0, color: Pro.tok(pal, bg.fill) }, { offset: 1, color: Pro.tok(pal, bg.grad) }] });
+    return Pro.tok(pal, bg.fill);
+  }
+  // 文字太長就縮小字級，不超出設計寬度
+  function shrinkText(o) {
+    if (!o.mw) return;
+    o.initDimensions();
+    const w = o.width * (o.scaleX || 1);
+    if (w > o.mw) { o.set('fontSize', Math.max(4, Math.floor((o.fontSize * o.mw * 10) / w) / 10)); o.initDimensions(); o.setCoords(); }
+  }
+  async function drawPro(tpl, layers, bg, sizeKey, pal, ov) {
+    const built = await Pro.build(tpl, JSON.parse(JSON.stringify(layers)), bg, sizeKey, pal, ov);
+    restoring = true;
+    try {
+      bgRect.set({ fill: bgFillFor(bg, pal), ct: bg.fill, cg: bg.grad || '' });
+      built.objs.forEach(o => canvas.add(o));
+      canvas.renderAll();
+      await Promise.all(built.objs.filter(isText).map(ensureFont));
+      built.objs.filter(isText).forEach(shrinkText);
+    } finally { restoring = false; }
+    canvas.discardActiveObject();
+    canvas.renderAll();
+    return built.objs;
+  }
+  // 從進階範本開新作品；雙面名片會先另存一份「背面」
+  async function fromPro(id, sizeKey, palIdx = 0) {
+    const tpl = Pro.find(id);
+    const key = sizeKey || tpl.size;
+    const pal = tpl.palettes[palIdx] || tpl.palettes[0];
+    let backId = null;
+    if (tpl.back) {
+      await create(proSpec(key), `${tpl.name.replace(/（.*）/, '')}・背面`);
+      doc.pro = { id, size: key, palette: palIdx, side: 'back' };
+      await drawPro(tpl, tpl.back.layers, tpl.back.bg, key, pal, {});
+      emit('bg'); history = []; hIdx = -1; pushHistory(); await saveNow();
+      backId = draft.id;
+    }
+    await create(proSpec(key), tpl.back ? `${tpl.name.replace(/（.*）/, '')}・正面` : tpl.name);
+    doc.pro = { id, size: key, palette: palIdx, side: tpl.back ? 'front' : '' };
+    await drawPro(tpl, tpl.layers, tpl.bg, key, pal, {});
+    emit('bg'); emit('pro');
+    history = []; hIdx = -1;
+    pushHistory();
+    await saveNow();
+    return { backId };
+  }
+  const proTpl = () => (doc && doc.pro ? Pro.find(doc.pro.id) : null);
+  const proPal = () => { const t = proTpl(); if (!t) return null; return doc.pro.custom || t.palettes[doc.pro.palette] || t.palettes[0]; };
+  async function applyPalette(idx, custom) {
+    const t = proTpl(); if (!t) return;
+    doc.pro.palette = idx; doc.pro.custom = custom || null;
+    const pal = proPal();
+    restoring = true;
+    try {
+      await Pro.recolor(canvas, pal);
+      if (bgRect.ct) bgRect.set('fill', bgFillFor({ fill: bgRect.ct, grad: bgRect.cg }, pal));
+    } finally { restoring = false; }
+    canvas.renderAll();
+    emit('bg');
+    pushHistory();
+  }
+  // 換尺寸：保留使用者改過的文字、照片、Logo、QR 網址，照新尺寸重新排版
+  async function resizePro(sizeKey) {
+    const t = proTpl(); if (!t || doc.pro.size === sizeKey) return;
+    const ov = {}, extras = [];
+    const old = dims();
+    for (const o of canvas.getObjects()) {
+      if (o.id === 'bg') continue;
+      if (!o.lid) { extras.push(o); continue; }
+      if (isText(o)) ov[o.lid] = { text: o.text, fontFamily: o.fontFamily, fontWeight: o.fontWeight };
+      else if ((o.kind === 'photo' || o.kind === 'logo') && !o.ph) ov[o.lid] = { src: o.getSrc(), credit: o.credit };
+      else if (o.kind === 'qr') ov[o.lid] = { qr: o.qr };
+    }
+    const side = doc.pro.side === 'back' ? t.back : t;
+    doc = { ...doc, ...proSpec(sizeKey), pro: { ...doc.pro, size: sizeKey } };
+    canvas.discardActiveObject();
+    restoring = true;
+    canvas.getObjects().slice().forEach(o => { if (o.id !== 'bg') canvas.remove(o); });
+    const { W, H } = dims();
+    bgRect.set({ width: W, height: H });
+    restoring = false;
+    fit();
+    await drawPro(t, side.layers, side.bg, sizeKey, proPal(), ov);
+    // 自己加的東西：照比例放到新尺寸的相同相對位置
+    const k = Math.min(W / old.W, H / old.H);
+    restoring = true;
+    extras.forEach(o => {
+      const c = o.getCenterPoint();
+      o.set({ scaleX: o.scaleX * k, scaleY: o.scaleY * k });
+      if (o.id === 'bgphoto') { const s = Math.max(W / o.width, H / o.height); o.set({ scaleX: s, scaleY: s }); o.setPositionByOrigin(new fabric.Point(W / 2, H / 2), 'center', 'center'); canvas.insertAt(o, 1); }
+      else { o.setPositionByOrigin(new fabric.Point((c.x / old.W) * W, (c.y / old.H) * H), 'center', 'center'); canvas.add(o); }
+      o.setCoords();
+    });
+    restoring = false;
+    canvas.renderAll();
+    emit('bg'); emit('pro');
+    pushHistory();
+  }
+  async function setQR(o, url) {
+    const el = await Pro.loadEl(Pro.svgURL(Pro.qrSVG(url, Pro.tok(proPal() || {}, 'text'))));
+    o.setElement(el);
+    o.set('qr', url);
+    commit(o);
+  }
+  const placeholders = () => canvas.getObjects().filter(o => o.kind === 'photo' && o.ph && o.kw);
+
   // ---- 選取物件的操作 ----
   const active = () => canvas.getActiveObject();
   function commit(o) { canvas.requestRenderAll(); canvas.fire('object:modified', { target: o }); }
@@ -441,7 +571,7 @@ const Editor = (() => {
 
   return {
     init, on, dims, fit, create, open, close, saveNow, undo, redo, canUndo, canRedo,
-    addText, addShape, addAsset, replaceImage, fromTemplate, previewURL, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
+    addText, addShape, addAsset, makeAsset, paint, specDims, fromPro, applyPalette, resizePro, setQR, placeholders, proTpl, proPal, replaceImage, fromTemplate, previewURL, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
     setBg, setBgGradient, setTransparent, isTransparent, setBgImage, removeBgImage, hasBgImage: () => !!bgPhoto(), addSticker, isText,
     getCanvas: () => canvas, getDoc: () => doc, getZoom: () => zoom,
     getName: () => (draft ? draft.name : ''), setName: n => { if (draft) { draft.name = n; scheduleSave(); } },
