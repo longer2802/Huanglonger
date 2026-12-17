@@ -618,6 +618,11 @@ const Pro = (() => {
       } },
   ];
 
+  // 其他檔案（pro-food.js 等）加的範本，同一類放在一起
+  for (const f of window.PRO_MORE || []) W.push(...f({ F, T, R, O, P, I, S, Q, L, pal, SH, SOFT, row }));
+  const ORDER = { food: 0, shop: 1, event: 2, card: 3 };
+  W.sort((a, b) => ORDER[a.cat] - ORDER[b.cat] || a.id.localeCompare(b.id));
+
   // ---------------- 排版：設計座標 → 畫布座標 ----------------
   const DESIGN = { poster: [1080, 1350], card: [900, 540] };
   const DEF_ZONES = { head: [0, 0, 1080, 260], hero: [0, 260, 1080, 640], body: [0, 900, 1080, 300], foot: [0, 1200, 1080, 150] };

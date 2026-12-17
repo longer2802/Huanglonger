@@ -1,0 +1,383 @@
+// 進階範本（活動 09～30）。圖層寫法同 pro.js：x、y 是中心，設計尺寸 1080×1350。
+window.PRO_MORE = window.PRO_MORE || [];
+window.PRO_MORE.push(({ F, T, R, O, P, I, S, Q, L, pal, SH, SOFT, row }) => {
+  const btn = (zone, x, y, w, text, color = 'primary', tcolor = 'light', size = 42, h = 104) => [
+    R(zone, x, y, w, h, color, { radius: h / 2 }), T(zone, text, x, y, size, { weight: 900, color: tcolor, role: 'button', maxW: w - 40 }),
+  ];
+  const bar = (text, color = 'primary', tcolor = 'light', size = 34) => [
+    R('foot', 540, 1290, 1080, 120, color), T('foot', text, 540, 1290, size, { color: tcolor, weight: 700, maxW: 980 }),
+  ];
+  const info = (zone, y0, items, color = 'text', icolor = 'primary', size = 38, gap = 66) => items.flatMap(([ic, s], i) => row(zone, ic, s, 95, y0 + i * gap, size, color, icolor, { maxW: 900 }));
+  return [
+    { id: 'pro-event-09', cat: 'event', name: '演唱會', size: 'ig45',
+      palettes: [pal('舞台紫', '#12002b', '#7b2cbf', '#ff4d9d', '#07000f', '#2b0a55'), pal('霓虹藍', '#020c1b', '#0077ff', '#00f5d4', '#000510', '#0b2545'), pal('烈焰', '#1a0500', '#ff4800', '#ffd000', '#0a0200', '#3a1200')],
+      bg: { fill: 'bg' },
+      layers: [
+        P('hero', 540, 470, 1080, 940, 'concert stage lights crowd', 'microphone', { grow: true }),
+        R('hero', 540, 760, 1080, 400, 'bg', { fade: true }),
+        T('head', 'LIVE CONCERT 2027', 540, 110, 40, { font: F.mont, weight: 700, color: 'accent', sp: 400, shadow: SH }),
+        T('hero', '夏夜搖滾祭', 540, 820, 140, { font: F.chei, weight: 900, color: 'light', shadow: SH, role: 'title' }),
+        T('body', '7.19 SAT', 300, 1010, 90, { font: F.bebas, color: 'accent' }),
+        T('body', '7.20 SUN', 780, 1010, 90, { font: F.bebas, color: 'accent' }),
+        T('body', '大港碼頭 戶外舞台｜12 組樂團', 540, 1105, 40, { weight: 700, color: 'light' }),
+        ...btn('foot', 380, 1250, 560, '早鳥票 $1,800 開賣', 'primary'),
+        Q('foot', 900, 1250, 160),
+      ],
+      zones: { head: [0, 0, 1080, 220], hero: [0, 0, 1080, 940], body: [0, 940, 1080, 220], foot: [0, 1160, 1080, 190] } },
+
+    { id: 'pro-event-10', cat: 'event', name: '路跑賽事', size: 'ig45',
+      palettes: [pal('活力綠', '#effaf2', '#06a77d', '#f5a700', '#052b20', '#cdeee0'), pal('天際藍', '#edf6ff', '#005fcc', '#ff6b35', '#03203f', '#cfe4ff'), pal('熱血紅', '#fff2f0', '#e01e37', '#2b2d42', '#2b060b', '#ffd3cd')],
+      bg: { fill: 'bg' },
+      layers: [
+        R('full', 540, 380, 1500, 260, 'primary', { angle: -8, land: false }),
+        T('head', 'RUN 2027', 540, 110, 120, { font: F.anton, color: 'primary', sp: 100 }),
+        T('hero', '城市半程馬拉松', 540, 370, 92, { font: F.chei, weight: 900, color: 'light', landColor: 'primary', angle: -8, role: 'title' }),
+        P('hero', 540, 680, 900, 380, 'marathon runners city', 'person-running', { mask: 'round', radius: 30 }),
+        ...[['21K', '半程'], ['10K', '挑戰'], ['5K', '健康']].flatMap(([a, b], i) => {
+          const x = 200 + i * 340;
+          return [O('body', x, 960, 200, i ? 'soft' : 'accent'), T('body', a, x, 945, 64, { font: F.anton, color: 'text' }), T('body', b, x, 1005, 30, { weight: 700, color: 'text' })];
+        }),
+        T('foot', '2027.11.7（日）06:00 市政府廣場起跑', 540, 1180, 40, { weight: 900, color: 'text' }),
+        ...bar('報名至 9/30・完賽獎牌＋紀念衣', 'primary'),
+      ],
+      zones: { head: [0, 0, 1080, 220], hero: [0, 220, 1080, 680], body: [0, 900, 1080, 200], foot: [0, 1120, 1080, 230] } },
+
+    { id: 'pro-event-11', cat: 'event', name: '展覽', size: 'ig45',
+      palettes: [pal('藝廊白', '#f4f2ee', '#111111', '#c8553d', '#111111', '#e3dfd7'), pal('墨黑', '#111111', '#f4f2ee', '#e0b354', '#f4f2ee', '#222222', '#111111'), pal('灰綠', '#e8ece6', '#1f2a24', '#b85c38', '#1f2a24', '#d3dbd0')],
+      bg: { fill: 'bg' },
+      layers: [
+        P('hero', 640, 560, 760, 900, 'abstract art painting', 'framed-picture', { mask: 'rect' }),
+        T('head', 'EXHIBITION', 70, 120, 34, { align: 'left', font: F.mont, weight: 700, color: 'accent', sp: 600 }),
+        T('head', '光\n與\n影', 120, 520, 120, { font: F.serif, weight: 900, color: 'primary', lh: 1.2, role: 'title' }),
+        T('body', '當代攝影聯展', 70, 1110, 64, { align: 'left', font: F.serif, weight: 900, color: 'primary' }),
+        T('body', '2027.3.1 — 4.30', 70, 1185, 40, { align: 'left', font: F.playfair, weight: 700, color: 'primary' }),
+        T('foot', '範例美術館 2F｜週一休館｜免費參觀', 70, 1280, 30, { align: 'left', color: 'primary', op: 0.7 }),
+      ],
+      zones: { head: [0, 0, 260, 1040], hero: [260, 110, 820, 900], body: [0, 1050, 1080, 180], foot: [0, 1230, 1080, 120] } },
+
+    { id: 'pro-event-12', cat: 'event', name: '親子活動', size: 'ig45',
+      palettes: [pal('彩虹', '#fff9e6', '#ff6f61', '#3fa7d6', '#3a2a10', '#ffe9b3'), pal('糖果', '#fff0f7', '#f15bb5', '#00bbf9', '#3a1028', '#ffd6ec'), pal('森林', '#f0f8ec', '#4caf50', '#ff9800', '#1b3a1c', '#d9efce')],
+      bg: { fill: 'bg' },
+      layers: [
+        I('full', 'd-rainbow', 540, 160, 520, 'accent', { op: 0.25 }),
+        T('head', '親子同樂會', 540, 140, 112, { font: F.cute, weight: 400, color: 'primary', role: 'title', stroke: { color: 'light', width: 8 } }),
+        T('head', '大手牽小手，一起玩一整天！', 540, 245, 44, { font: F.cute, color: 'text' }),
+        ...[['balloon', '氣球達人', 200, 460], ['artist-palette', '親子彩繪', 540, 460], ['kite', '戶外風箏', 880, 460], ['teddy-bear', '故事劇場', 370, 730], ['cupcake', '點心時間', 710, 730]].flatMap(([st, s, x, y]) => [
+          O('hero', x, y - 20, 210, 'light', { shadow: SOFT }), S('hero', st, x, y - 30, 140), T('hero', s, x, y + 120, 38, { font: F.cute, color: 'text' }),
+        ]),
+        T('body', '4/4（六）兒童節 10:00－16:00', 540, 990, 52, { font: F.cute, color: 'primary' }),
+        T('body', '適合 3－10 歲・免費入場・部分活動需報名', 540, 1060, 34, { font: F.cute, color: 'text' }),
+        ...bar('地點：河濱公園大草坪', 'accent', 'light', 38),
+      ],
+      zones: { head: [0, 0, 1080, 300], hero: [0, 300, 1080, 600], body: [0, 920, 1080, 230], foot: [0, 1230, 1080, 120] } },
+
+    { id: 'pro-event-13', cat: 'event', name: '讀書會', size: 'ig45',
+      palettes: [pal('紙本', '#f6f0e4', '#5c4033', '#a3b18a', '#2b1f17', '#e9dfcb'), pal('深藍', '#eef1f6', '#283c63', '#e09f3e', '#141f33', '#dbe2ee'), pal('鼠尾草', '#f0f3ec', '#4a5d43', '#d08c60', '#1d2619', '#dde4d5')],
+      bg: { fill: 'bg' },
+      layers: [
+        T('head', 'BOOK CLUB', 540, 100, 36, { font: F.playfair, weight: 700, color: 'accent', sp: 500 }),
+        T('head', '週四夜讀書會', 540, 195, 92, { font: F.kai, weight: 700, color: 'primary', role: 'title' }),
+        P('hero', 330, 590, 420, 560, 'book cover reading', 'books', { mask: 'rect', shadow: SH }),
+        T('hero', '本月共讀', 600, 380, 34, { align: 'left', font: F.kai, color: 'accent' }),
+        T('hero', '《原子習慣》', 600, 450, 56, { align: 'left', font: F.kai, weight: 700, color: 'text', maxW: 420 }),
+        T('hero', '一起聊聊：\n・你最想改掉的習慣\n・兩分鐘法則好用嗎\n・怎麼設計環境', 600, 640, 34, { align: 'left', font: F.kai, color: 'text', lh: 1.6, maxW: 420 }),
+        ...info('body', 940, [['i-calendar', '每週四 19:30－21:00'], ['i-map-pin', '轉角書店 2 樓'], ['i-coffee', '$150 含一杯飲料']], 'text', 'primary', 38, 64),
+        T('foot', '沒讀完也歡迎來聽！', 540, 1270, 40, { font: F.kai, weight: 700, color: 'primary' }),
+      ],
+      zones: { head: [0, 0, 1080, 260], hero: [0, 260, 1080, 620], body: [0, 880, 1080, 300], foot: [0, 1200, 1080, 150] } },
+
+    { id: 'pro-event-14', cat: 'event', name: '婚禮邀請', size: 'ig45',
+      palettes: [pal('象牙', '#faf6ef', '#8c6a4f', '#c9a227', '#3b2e24', '#efe6d6'), pal('鼠尾草', '#f3f5f0', '#5e7161', '#c9a66b', '#2a332b', '#e1e7dc'), pal('乾燥玫瑰', '#fbf3f2', '#a8646b', '#d4a373', '#3d2427', '#f1dedc')],
+      bg: { fill: 'bg' },
+      layers: [
+        I('head', 'd-branch', 110, 230, 170, 'primary', { op: 0.5, angle: -30 }),
+        I('head', 'd-branch', 970, 230, 170, 'primary', { op: 0.5, angle: 120 }),
+        T('head', 'WEDDING INVITATION', 540, 110, 28, { font: F.playfair, weight: 700, color: 'accent', sp: 500 }),
+        T('head', '志明 ＆ 春嬌', 540, 210, 84, { font: F.serif, weight: 900, color: 'text', role: 'title' }),
+        P('hero', 540, 600, 600, 640, 'wedding couple', 'two-hearts', { mask: 'arch', stroke: { color: 'accent', width: 4 } }),
+        T('body', '誠摯邀請您見證我們的幸福', 540, 990, 40, { font: F.serif, color: 'text' }),
+        T('body', '2027.10.10（日）中午 12:00', 540, 1070, 52, { font: F.serif, weight: 900, color: 'primary' }),
+        T('foot', '範例飯店 3F 宴會廳｜台北市範例路 1 號', 540, 1210, 34, { font: F.serif, color: 'text' }),
+        T('foot', '敬請於 9/10 前回覆出席', 540, 1280, 30, { font: F.serif, color: 'text', op: 0.6 }),
+      ],
+      zones: { head: [0, 0, 1080, 270], hero: [0, 270, 1080, 660], body: [0, 930, 1080, 220], foot: [0, 1150, 1080, 200] } },
+
+    { id: 'pro-event-15', cat: 'event', name: '生日派對', size: 'ig45',
+      palettes: [pal('派對粉', '#ffeef5', '#ff4f8b', '#ffc93c', '#3a0d20', '#ffd3e3'), pal('海洋藍', '#e8f6ff', '#2186eb', '#ffb400', '#0a2340', '#cce9ff'), pal('薄荷', '#e9fff6', '#00b386', '#ff7a59', '#06302a', '#c4f5e3')],
+      bg: { fill: 'bg' },
+      layers: [
+        S('full', 'balloon', 140, 300, 200, { angle: -10 }),
+        S('full', 'balloon', 950, 260, 170, { angle: 12 }),
+        I('full', 'd-confetti', 540, 300, 900, 'accent', { op: 0.25 }),
+        T('head', "LET'S PARTY", 540, 120, 44, { font: F.mont, weight: 700, color: 'accent', sp: 400 }),
+        T('hero', '小米 7 歲', 540, 360, 130, { font: F.cute, color: 'primary', role: 'title' }),
+        T('hero', '生日派對', 540, 520, 110, { font: F.cute, color: 'text' }),
+        S('hero', 'birthday-cake', 540, 760, 280),
+        ...info('body', 960, [['i-calendar-heart', '5/20（六）下午 2:00'], ['i-house', '小米家（範例社區 A 棟 10 樓）'], ['i-gift', '不用帶禮物，帶笑容就好！']], 'text', 'primary', 40, 70),
+        T('foot', '請在 5/15 前回覆媽咪 0900-000-000', 540, 1270, 34, { font: F.cute, color: 'primary' }),
+      ],
+      zones: { head: [0, 0, 1080, 220], hero: [0, 220, 1080, 680], body: [0, 900, 1080, 300], foot: [0, 1200, 1080, 150] } },
+
+    { id: 'pro-event-16', cat: 'event', name: '尾牙春酒', size: 'ig45',
+      palettes: [pal('喜慶紅', '#b5001f', '#b5001f', '#ffd166', '#3a0009', '#d4002a'), pal('鎏金黑', '#141414', '#141414', '#e6b450', '#000000', '#2a2a2a'), pal('寶藍', '#0b2a6b', '#0b2a6b', '#ffcc4d', '#030f2b', '#163c8c')],
+      bg: { fill: 'primary', grad: 'text' },
+      layers: [
+        S('head', 'red-paper-lantern', 130, 130, 170),
+        S('head', 'red-paper-lantern', 950, 130, 170),
+        T('head', '2027 年終尾牙', 540, 110, 52, { font: F.sung, weight: 900, color: 'accent' }),
+        T('head', '感恩有你', 540, 230, 130, { font: F.sung, weight: 900, color: 'light', role: 'title' }),
+        R('hero', 540, 600, 900, 520, 'light', { op: 0.08, radius: 30 }),
+        R('hero', 540, 600, 860, 480, 'bg', { op: 0, stroke: { color: 'accent', width: 3 }, opStroke: 1, radius: 20 }),
+        ...[['18:00', '入場・簽到'], ['18:30', '老闆致詞・頒獎'], ['19:00', '晚宴開動'], ['20:00', '抽獎＆表演']].flatMap(([t, s], i) => {
+          const y = 450 + i * 100;
+          return [T('hero', t, 300, y, 54, { font: F.bebas, color: 'accent' }), T('hero', s, 390, y, 44, { align: 'left', font: F.sung, weight: 900, color: 'light' })];
+        }),
+        T('body', '頭獎 iPhone 一支・人人有獎', 540, 960, 56, { font: F.sung, weight: 900, color: 'accent' }),
+        T('foot', '1/24（五）晚上 6 點｜範例餐廳 宴會廳', 540, 1230, 40, { font: F.sung, weight: 900, color: 'light', maxW: 980 }),
+        T('foot', '服裝主題：紅色系', 540, 1300, 30, { color: 'light', op: 0.8 }),
+      ],
+      zones: { head: [0, 0, 1080, 320], hero: [0, 320, 1080, 570], body: [0, 890, 1080, 200], foot: [0, 1170, 1080, 180] } },
+
+    { id: 'pro-event-17', cat: 'event', name: '志工招募', size: 'ig45',
+      palettes: [pal('暖心橘', '#fff6ec', '#f3722c', '#43aa8b', '#331a05', '#ffe2c4'), pal('海洋藍', '#eef7fb', '#277da1', '#f9c74f', '#0b2433', '#d3eaf3'), pal('嫩綠', '#f2f9ef', '#4d9a3a', '#f8961e', '#18300f', '#dbefd0')],
+      bg: { fill: 'bg' },
+      layers: [
+        T('head', 'VOLUNTEERS WANTED', 70, 95, 32, { align: 'left', font: F.mont, weight: 700, color: 'accent', sp: 300 }),
+        T('head', '一起來當志工', 70, 195, 100, { align: 'left', font: F.ground, weight: 900, color: 'primary', role: 'title' }),
+        P('hero', 540, 540, 940, 500, 'volunteers smiling group', 'folded-hands', { mask: 'round', radius: 40 }),
+        I('hero', 'i-hand-heart', 900, 330, 160, 'primary'),
+        T('body', '我們需要你的幫忙：', 70, 870, 42, { align: 'left', font: F.ground, weight: 900, color: 'text' }),
+        ...info('body', 940, [['i-circle-check', '週末淨灘活動（每月第二週六）'], ['i-circle-check', '社區長輩送餐（平日中午）'], ['i-circle-check', '活動攝影與文宣協助']], 'text', 'accent', 36, 62),
+        T('foot', '提供志工時數證明・保險・便當', 70, 1170, 34, { align: 'left', color: 'text', op: 0.8 }),
+        ...btn('foot', 380, 1270, 560, '填表報名', 'primary', 'light', 42, 100),
+        Q('foot', 900, 1250, 150),
+      ],
+      zones: { head: [0, 0, 1080, 270], hero: [0, 270, 1080, 540], body: [0, 810, 1080, 330], foot: [0, 1140, 1080, 210] } },
+
+    { id: 'pro-event-18', cat: 'event', name: '健康講座', size: 'ig45',
+      palettes: [pal('醫療藍', '#f0f7fc', '#0072bc', '#00a99d', '#082a40', '#d6eaf7'), pal('安心綠', '#f0faf6', '#00875a', '#ff8b00', '#05301f', '#d1f0e2'), pal('溫暖橘', '#fff7f0', '#d9480f', '#1971c2', '#2b1105', '#ffe3cf')],
+      bg: { fill: 'bg' },
+      layers: [
+        R('head', 540, 140, 1080, 280, 'primary'),
+        I('head', 'i-heart-pulse', 950, 140, 150, 'light', { op: 0.35 }),
+        T('head', '免費健康講座', 70, 110, 96, { align: 'left', font: F.chei, weight: 900, color: 'light', role: 'title' }),
+        T('head', '銀髮族的護膝保養術', 70, 210, 48, { align: 'left', weight: 700, color: 'light', op: 0.95 }),
+        P('hero', 300, 560, 380, 380, 'doctor portrait', 'stethoscope', { mask: 'circle', stroke: { color: 'accent', width: 8 } }),
+        T('hero', '主講', 550, 440, 32, { align: 'left', weight: 700, color: 'accent' }),
+        T('hero', '王建國 醫師', 550, 510, 60, { align: 'left', font: F.chei, weight: 900, color: 'text' }),
+        T('hero', '骨科專科醫師\n範例醫院 骨科主任', 550, 620, 34, { align: 'left', color: 'text', op: 0.8, lh: 1.45 }),
+        ...info('body', 850, [['i-calendar', '6/8（六）上午 9:30－11:30'], ['i-map-pin', '範例里民活動中心'], ['i-users', '現場量血壓・免費骨密度檢測']], 'text', 'primary', 40, 72),
+        ...bar('洽詢電話 02-0000-0000（名額 80 位）', 'primary'),
+      ],
+      zones: { head: [0, 0, 1080, 280], hero: [0, 280, 1080, 500], body: [0, 780, 1080, 400], foot: [0, 1230, 1080, 120] } },
+
+    { id: 'pro-event-19', cat: 'event', name: '瑜伽課表', size: 'ig45',
+      palettes: [pal('大地', '#f5efe6', '#8a6f5a', '#b5c99a', '#2b2119', '#e8ddcd'), pal('薰衣草', '#f6f3fa', '#7b6d9e', '#f2c6b4', '#28213a', '#e6e0f0'), pal('海霧', '#eff5f5', '#4f7c7a', '#e8b4a0', '#1c2e2d', '#d9e7e6')],
+      bg: { fill: 'bg' },
+      layers: [
+        P('hero', 540, 320, 1080, 640, 'yoga studio', 'person-running', { grow: true }),
+        R('head', 260, 90, 360, 84, 'light', { radius: 42 }),
+        T('head', 'YOGA CLASS', 260, 90, 32, { font: F.mont, weight: 700, color: 'primary', sp: 300 }),
+        T('body', '瑜伽課表', 70, 730, 88, { align: 'left', font: F.serif, weight: 900, color: 'text', role: 'title' }),
+        T('body', '每堂 60 分鐘・單堂 $400・10 堂 $3,500', 1010, 745, 30, { align: 'right', color: 'text', op: 0.75, maxW: 520 }),
+        ...[['週一', '19:00', '舒緩伸展'], ['週二', '07:00', '晨間流動'], ['週三', '19:30', '核心強化'], ['週五', '20:00', '陰瑜伽'], ['週六', '10:00', '親子瑜伽']].flatMap(([d, t, n], i) => {
+          const y = 840 + i * 74;
+          return [
+            ...(i % 2 ? [] : [R('body', 540, y, 940, 70, 'soft', { radius: 14 })]),
+            T('body', d, 130, y, 38, { align: 'left', font: F.serif, weight: 900, color: 'primary' }),
+            T('body', t, 330, y, 42, { align: 'left', font: F.bebas, color: 'text' }),
+            T('body', n, 950, y, 38, { align: 'right', font: F.serif, weight: 700, color: 'text' }),
+          ];
+        }),
+        T('foot', '首堂體驗 $200・預約 LINE @example', 540, 1290, 32, { color: 'primary', weight: 700 }),
+      ],
+      zones: { head: [0, 0, 1080, 200], hero: [0, 0, 1080, 650], body: [0, 650, 1080, 580], foot: [0, 1230, 1080, 120] } },
+
+    { id: 'pro-event-20', cat: 'event', name: '線上講座', size: 'ig45',
+      palettes: [pal('科技藍', '#0b1e3f', '#1f6feb', '#3fb950', '#050f21', '#14305c'), pal('漸層紫', '#1b1036', '#8957e5', '#f778ba', '#0d071c', '#2e1d58'), pal('暗綠', '#0d2420', '#238636', '#f2cc60', '#061210', '#173b34')],
+      bg: { fill: 'bg', grad: 'primary' },
+      layers: [
+        R('head', 220, 90, 300, 76, 'accent', { radius: 38 }),
+        O('head', 110, 90, 18, 'light'),
+        T('head', 'WEBINAR', 235, 90, 32, { font: F.mont, weight: 700, color: 'light', sp: 300 }),
+        T('head', '線上直播講座', 70, 205, 96, { align: 'left', font: F.chei, weight: 900, color: 'light', role: 'title' }),
+        R('hero', 540, 560, 940, 520, 'light', { radius: 24, shadow: SH }),
+        R('hero', 540, 325, 940, 50, 'soft', { radius: 24 }),
+        ...[0, 1, 2].map(i => O('hero', 110 + i * 34, 325, 18, i === 0 ? 'accent' : 'primary', { op: 0.7 })),
+        T('hero', '用 AI 做出\n會賣的社群貼文', 540, 520, 64, { font: F.chei, weight: 900, color: 'bg', lh: 1.2, maxW: 860 }),
+        T('hero', '講師｜陳志明（數位行銷顧問）', 540, 700, 34, { weight: 700, color: 'primary' }),
+        ...info('body', 920, [['i-calendar', '3/12（四）晚上 8:00－9:30'], ['i-monitor', 'Google Meet 線上直播，會後提供重播'], ['i-ticket', '免費報名・限額 300 人']], 'light', 'accent', 38, 66),
+        ...btn('foot', 380, 1250, 560, '立即免費報名', 'accent', 'bg'),
+        Q('foot', 900, 1250, 160),
+      ],
+      zones: { head: [0, 0, 1080, 270], hero: [0, 270, 1080, 570], body: [0, 860, 1080, 300], foot: [0, 1160, 1080, 190] } },
+
+    { id: 'pro-event-21', cat: 'event', name: '社區活動', size: 'ig45',
+      palettes: [pal('鄰里綠', '#f4f9ee', '#3f7d20', '#f4a259', '#1a3010', '#dfefd0'), pal('磚紅', '#fbf2ec', '#b5462e', '#3d7c8c', '#331208', '#f2dccf'), pal('天藍', '#eef7fd', '#2a7ab0', '#f6ae2d', '#0c2738', '#d4eaf8')],
+      bg: { fill: 'bg' },
+      layers: [
+        I('head', 'i-megaphone', 140, 150, 160, 'primary'),
+        T('head', '里民通知', 260, 110, 44, { align: 'left', weight: 900, color: 'accent' }),
+        T('head', '社區環境日', 260, 200, 104, { align: 'left', font: F.chei, weight: 900, color: 'text', role: 'title' }),
+        P('hero', 540, 560, 940, 480, 'community park cleanup', 'seedling', { mask: 'round', radius: 30 }),
+        R('body', 540, 960, 940, 300, 'light', { radius: 30, shadow: SOFT }),
+        ...info('body', 870, [['i-calendar', '3/30（日）上午 8:00 集合'], ['i-map-pin', '範例公園 涼亭前'], ['i-gift', '參加送環保袋＋早餐']], 'text', 'primary', 40, 80),
+        T('foot', '工具由里辦公處準備，歡迎全家一起來！', 540, 1200, 36, { weight: 700, color: 'text' }),
+        T('foot', '範例里辦公處 敬邀｜02-0000-0000', 540, 1275, 30, { color: 'text', op: 0.7 }),
+      ],
+      zones: { head: [0, 0, 1080, 290], hero: [0, 290, 1080, 520], body: [0, 810, 1080, 330], foot: [0, 1150, 1080, 200] } },
+
+    { id: 'pro-event-22', cat: 'event', name: '電影放映會', size: 'ig45',
+      palettes: [pal('戲院紅', '#140a0a', '#b3001e', '#ffcc33', '#080404', '#2a1414'), pal('復古藍', '#0b1622', '#1d4e89', '#f4d35e', '#050a10', '#162638'), pal('黑白', '#0f0f0f', '#3a3a3a', '#f2f2f2', '#000000', '#222222')],
+      bg: { fill: 'bg' },
+      layers: [
+        ...Array.from({ length: 9 }, (_, i) => R('full', 60 + i * 120, 40, 70, 40, 'light', { op: 0.15, radius: 8 })),
+        ...Array.from({ length: 9 }, (_, i) => R('full', 60 + i * 120, 1310, 70, 40, 'light', { op: 0.15, radius: 8 })),
+        T('head', 'MOVIE NIGHT', 540, 140, 96, { font: F.anton, color: 'accent', sp: 200 }),
+        T('head', '露天電影院', 540, 240, 56, { font: F.chei, weight: 900, color: 'light', role: 'title' }),
+        P('hero', 540, 600, 940, 520, 'outdoor cinema night', 'film-projector', { mask: 'rect' }),
+        R('hero', 540, 600, 960, 540, 'bg', { op: 0, stroke: { color: 'primary', width: 10 }, opStroke: 1 }),
+        T('body', '本週片單：《範例電影》', 540, 940, 52, { font: F.chei, weight: 900, color: 'light' }),
+        T('body', '8/16（六）19:30｜河堤草地｜免費入場', 540, 1020, 38, { weight: 700, color: 'accent', maxW: 980 }),
+        T('foot', '自備野餐墊・現場有爆米花攤', 540, 1210, 34, { color: 'light', op: 0.8 }),
+      ],
+      zones: { head: [0, 0, 1080, 300], hero: [0, 300, 1080, 590], body: [0, 890, 1080, 220], foot: [0, 1140, 1080, 210] } },
+
+    { id: 'pro-event-23', cat: 'event', name: '攝影比賽徵件', size: 'ig45',
+      palettes: [pal('暗房', '#121212', '#e63946', '#f1faee', '#000000', '#262626'), pal('膠卷黃', '#fdf3d0', '#1d1d1d', '#e76f51', '#111111', '#f6e3a0'), pal('海藍', '#0e2a47', '#4cc9f0', '#f72585', '#061526', '#1a3d63')],
+      bg: { fill: 'bg' },
+      layers: [
+        I('head', 'i-camera', 540, 110, 120, 'primary'),
+        T('head', 'PHOTO CONTEST', 540, 210, 44, { font: F.mont, weight: 700, color: 'accent', sp: 400 }),
+        T('hero', '我的城市', 540, 350, 120, { font: F.chei, weight: 900, color: 'accent', role: 'title' }),
+        T('hero', '攝影比賽 徵件中', 540, 465, 56, { font: F.chei, weight: 900, color: 'primary' }),
+        ...[0, 1, 2].map(i => P('hero', 220 + i * 320, 680, 290, 290, ['city street photography', 'city night', 'people street'][i], ['camera', 'framed-picture', 'house'][i], { mask: 'rect', angle: [-5, 2, 6][i], stroke: { color: 'light', width: 10 } })),
+        ...[['首獎', '$30,000'], ['貳獎', '$10,000'], ['佳作', '$3,000 × 5']].flatMap(([a, b], i) => {
+          const x = 200 + i * 340;
+          return [T('body', a, x, 920, 36, { weight: 700, color: 'accent', op: 0.8 }), T('body', b, x, 985, 50, { font: F.bebas, color: 'primary' })];
+        }),
+        T('foot', '收件至 9/30・手機拍攝也可以', 540, 1180, 40, { weight: 900, color: 'accent' }),
+        T('foot', '詳細辦法 example.com/contest', 540, 1260, 32, { font: F.mont, color: 'accent', op: 0.7 }),
+      ],
+      zones: { head: [0, 0, 1080, 260], hero: [0, 260, 1080, 600], body: [0, 860, 1080, 200], foot: [0, 1120, 1080, 230] } },
+
+    { id: 'pro-event-24', cat: 'event', name: '畢業展', size: 'ig45',
+      palettes: [pal('螢光', '#f2f2f2', '#111111', '#c6ff00', '#111111', '#e0e0e0'), pal('電光藍', '#0a0aff', '#ffffff', '#ff3cac', '#0a0a2a', '#3a3aff', '#0a0aff'), pal('橘黑', '#ff5a1f', '#111111', '#ffffff', '#111111', '#ff8150')],
+      bg: { fill: 'bg' },
+      layers: [
+        R('full', 540, 675, 940, 1210, 'bg', { op: 0, stroke: { color: 'primary', width: 4 }, opStroke: 1 }),
+        T('head', 'GRADUATION\nEXHIBITION', 110, 200, 96, { align: 'left', font: F.anton, color: 'primary', lh: 1.0, role: 'title' }),
+        R('head', 830, 150, 220, 220, 'accent'),
+        T('head', '2027', 830, 150, 80, { font: F.anton, color: 'primary' }),
+        P('hero', 540, 620, 860, 440, 'art student exhibition', 'artist-palette', { mask: 'rect' }),
+        T('body', '視覺傳達設計系 第 20 屆畢業展', 110, 920, 46, { align: 'left', font: F.chei, weight: 900, color: 'primary', maxW: 860 }),
+        T('body', '「未完成」', 110, 1010, 80, { align: 'left', font: F.chei, weight: 900, color: 'primary' }),
+        T('foot', '5.10 — 5.15｜範例文創園區 C 館', 110, 1180, 38, { align: 'left', weight: 700, color: 'primary', maxW: 860 }),
+        T('foot', '開幕茶會 5.10 14:00', 110, 1240, 32, { align: 'left', color: 'primary', op: 0.7 }),
+      ],
+      zones: { head: [0, 0, 1080, 360], hero: [0, 360, 1080, 500], body: [0, 860, 1080, 240], foot: [0, 1120, 1080, 230] } },
+
+    { id: 'pro-event-25', cat: 'event', name: '露營活動', size: 'ig45',
+      palettes: [pal('森林', '#1f3b2c', '#1f3b2c', '#f4a259', '#0d1d15', '#2f5640'), pal('夕陽', '#3d1f2b', '#3d1f2b', '#ffb26b', '#1d0d14', '#5c2f40'), pal('夜空', '#141e38', '#141e38', '#ffd166', '#070d1d', '#243256')],
+      bg: { fill: 'bg' },
+      layers: [
+        P('hero', 540, 460, 1080, 920, 'camping tent forest', 'tent', { grow: true }),
+        R('hero', 540, 760, 1080, 380, 'bg', { fade: true }),
+        T('head', 'CAMPING WEEKEND', 540, 110, 40, { font: F.mont, weight: 700, color: 'accent', sp: 400, shadow: SH }),
+        T('hero', '星空露營趣', 540, 820, 130, { font: F.chei, weight: 900, color: 'light', shadow: SH, role: 'title' }),
+        ...[['i-tent', '帳篷全備'], ['i-flame', '營火晚會'], ['i-moon', '觀星導覽']].flatMap(([ic, s], i) => {
+          const x = 200 + i * 340;
+          return [I('body', ic, x, 975, 64, 'accent'), T('body', s, x, 1050, 36, { weight: 700, color: 'light' })];
+        }),
+        T('foot', '10/18－10/19｜南投範例營地｜每人 $2,200', 540, 1200, 36, { weight: 700, color: 'light', maxW: 980 }),
+        T('foot', '含晚餐、早餐、保險・限 20 帳', 540, 1270, 30, { color: 'accent' }),
+      ],
+      zones: { head: [0, 0, 1080, 220], hero: [0, 0, 1080, 920], body: [0, 920, 1080, 200], foot: [0, 1140, 1080, 210] } },
+
+    { id: 'pro-event-26', cat: 'event', name: '聖誕活動', size: 'ig45',
+      palettes: [pal('聖誕紅', '#a4161a', '#a4161a', '#ffffff', '#3b0507', '#c42a2f', '#ffffff'), pal('松綠', '#1b4332', '#1b4332', '#f4d35e', '#081c15', '#2d6a4f'), pal('雪夜藍', '#0f2847', '#0f2847', '#e9f1ff', '#061426', '#1d3c66')],
+      bg: { fill: 'primary', grad: 'text' },
+      layers: [
+        ...[[100, 120], [260, 60], [880, 90], [990, 230], [60, 330], [1000, 560], [80, 760]].map(([x, y], i) => I('full', 'i-snowflake', x, y, 40 + (i % 3) * 20, 'light', { op: 0.35 })),
+        T('head', 'Merry Christmas', 540, 140, 84, { font: F.pacifico, color: 'accent' }),
+        T('head', '聖誕交換禮物派對', 540, 250, 76, { font: F.chei, weight: 900, color: 'light', role: 'title' }),
+        S('hero', 'christmas-tree', 540, 560, 420),
+        S('hero', 'wrapped-gift', 300, 720, 150),
+        S('hero', 'santa-claus', 800, 700, 170),
+        R('body', 540, 1000, 900, 220, 'light', { op: 0.12, radius: 30 }),
+        T('body', '12/24（四）晚上 7:00', 540, 960, 56, { font: F.chei, weight: 900, color: 'accent' }),
+        T('body', '每人準備 $300 小禮物・穿紅綠色加分！', 540, 1040, 36, { weight: 700, color: 'light' }),
+        T('foot', '地點：範例咖啡 2 樓｜報名找小美', 540, 1260, 34, { color: 'light', op: 0.9 }),
+      ],
+      zones: { head: [0, 0, 1080, 310], hero: [0, 310, 1080, 560], body: [0, 870, 1080, 290], foot: [0, 1180, 1080, 170] } },
+
+    { id: 'pro-event-27', cat: 'event', name: '跨年倒數', size: 'ig45',
+      palettes: [pal('午夜', '#0b0b2b', '#0b0b2b', '#ffd700', '#02020f', '#1a1a4a'), pal('香檳', '#1c1410', '#1c1410', '#f3d9a4', '#0a0705', '#33261d'), pal('霓虹', '#120024', '#120024', '#00f0ff', '#060010', '#2a0050')],
+      bg: { fill: 'bg', grad: 'soft' },
+      layers: [
+        S('full', 'fireworks', 140, 600, 200, { op: 0.9 }),
+        S('full', 'fireworks', 950, 330, 200, { op: 0.8 }),
+        S('full', 'sparkler', 990, 820, 130),
+        T('head', 'COUNTDOWN', 540, 140, 48, { font: F.mont, weight: 700, color: 'accent', sp: 600 }),
+        T('hero', '2028', 540, 500, 300, { font: F.anton, color: 'accent', shadow: { color: 'rgba(255,215,0,0.6)', blur: 50, x: 0, y: 0 }, role: 'title' }),
+        T('hero', '跨年倒數派對', 540, 740, 84, { font: F.chei, weight: 900, color: 'light' }),
+        T('body', '12/31 21:00 — 01:00', 540, 950, 60, { font: F.mont, weight: 700, color: 'accent' }),
+        T('body', 'DJ 現場・調酒暢飲・午夜香檳乾杯', 540, 1035, 38, { weight: 700, color: 'light' }),
+        ...btn('foot', 380, 1230, 560, '預售票 $1,200', 'accent', 'text'),
+        Q('foot', 900, 1230, 160),
+      ],
+      zones: { head: [0, 0, 1080, 260], hero: [0, 260, 1080, 580], body: [0, 880, 1080, 230], foot: [0, 1140, 1080, 210] } },
+
+    { id: 'pro-event-28', cat: 'event', name: '公益義賣', size: 'ig45',
+      palettes: [pal('暖陽', '#fff7e8', '#e76f51', '#2a9d8f', '#3a1d10', '#ffe6c2'), pal('愛心粉', '#fff2f4', '#e5486b', '#3d84a8', '#3a1019', '#ffd9e1'), pal('清新綠', '#f1faf3', '#2d9b5c', '#f29e4c', '#0f2e1b', '#d5f0de')],
+      bg: { fill: 'bg' },
+      layers: [
+        I('head', 'i-hand-heart', 540, 100, 110, 'primary'),
+        T('head', '愛心義賣市集', 540, 215, 100, { font: F.ground, weight: 900, color: 'primary', role: 'title' }),
+        P('hero', 540, 540, 900, 460, 'charity bazaar', 'red-heart', { mask: 'round', radius: 40 }),
+        R('hero', 540, 780, 640, 90, 'accent', { radius: 45 }),
+        T('hero', '所得全數捐給偏鄉小學', 540, 780, 40, { font: F.ground, weight: 900, color: 'light' }),
+        ...[['二手好書', 'i-book-open'], ['手作甜點', 'i-cake-slice'], ['小農蔬果', 'i-carrot'], ['親子遊戲', 'i-puzzle']].flatMap(([s, ic], i) => {
+          const x = 165 + i * 250;
+          return [O('body', x, 940, 130, 'soft'), I('body', ic, x, 940, 64, 'primary'), T('body', s, x, 1040, 34, { font: F.ground, weight: 900, color: 'text' })];
+        }),
+        ...bar('9/21（六）10:00－16:00｜範例教會廣場', 'primary'),
+      ],
+      zones: { head: [0, 0, 1080, 280], hero: [0, 280, 1080, 560], body: [0, 840, 1080, 260], foot: [0, 1230, 1080, 120] } },
+
+    { id: 'pro-event-29', cat: 'event', name: '週課表', size: 'ig45',
+      palettes: [pal('清爽藍', '#f4f8fc', '#2563eb', '#f59e0b', '#0f1b33', '#dbe7fb'), pal('活力橘', '#fff8f1', '#ea580c', '#0891b2', '#2b1405', '#ffe4cc'), pal('莫蘭迪', '#f5f3f0', '#6b705c', '#cb997e', '#2b2b22', '#e6e1d8')],
+      bg: { fill: 'bg' },
+      layers: [
+        T('head', 'WEEKLY SCHEDULE', 70, 95, 32, { align: 'left', font: F.mont, weight: 700, color: 'accent', sp: 300 }),
+        T('head', '兒童才藝班 課表', 70, 190, 88, { align: 'left', font: F.chei, weight: 900, color: 'text', role: 'title' }),
+        ...['一', '二', '三', '四', '五', '六'].map((d, i) => [R('hero', 165 + i * 150, 330, 140, 70, 'primary', { radius: 14 }), T('hero', '週' + d, 165 + i * 150, 330, 34, { weight: 900, color: 'light' })]).flat(),
+        ...[['美術', '珠算', '美術', '珠算', '英文', '樂高'], ['英文', '圍棋', '舞蹈', '英文', '圍棋', '舞蹈'], ['作文', '舞蹈', '作文', '樂高', '美術', '圍棋']].flatMap((r, j) => r.flatMap((c, i) => [
+          R('hero', 165 + i * 150, 440 + j * 150, 140, 136, j % 2 ? 'soft' : 'light', { radius: 14 }),
+          T('hero', c, 165 + i * 150, 440 + j * 150, 38, { font: F.chei, weight: 900, color: 'text' }),
+        ])),
+        ...[['16:00', 440], ['17:30', 590], ['19:00', 740]].map(([t, y]) => T('hero', t, 60, y, 30, { align: 'left', font: F.bebas, color: 'primary', angle: -90 })),
+        T('body', '每堂 90 分鐘・小班制 8 人・可免費試上一堂', 540, 900, 38, { weight: 700, color: 'text', maxW: 980 }),
+        ...btn('foot', 380, 1210, 560, '預約試上', 'primary'),
+        Q('foot', 900, 1210, 160),
+        T('foot', '範例才藝教室｜02-0000-0000', 540, 1310, 28, { color: 'text', op: 0.7 }),
+      ],
+      zones: { head: [0, 0, 1080, 260], hero: [0, 260, 1080, 580], body: [0, 840, 1080, 140], foot: [0, 1100, 1080, 250] } },
+
+    { id: 'pro-event-30', cat: 'event', name: '活動回顧', size: 'ig45',
+      palettes: [pal('溫暖', '#fbf6ef', '#c8553d', '#f2a541', '#2b1d14', '#f1e3cf'), pal('清新', '#f1f8f6', '#2a9d8f', '#e9c46a', '#11302b', '#d4ece7'), pal('質感黑', '#161616', '#f2f2f2', '#e0b354', '#f2f2f2', '#2a2a2a', '#161616')],
+      bg: { fill: 'bg' },
+      layers: [
+        T('head', 'THANK YOU', 70, 100, 40, { align: 'left', font: F.mont, weight: 700, color: 'accent', sp: 400 }),
+        T('head', '活動圓滿落幕！', 70, 195, 92, { align: 'left', font: F.chei, weight: 900, color: 'primary', role: 'title' }),
+        P('hero', 380, 540, 620, 460, 'event crowd happy', 'clapping-hands', { mask: 'rect' }),
+        P('hero', 850, 425, 280, 230, 'workshop participants', 'raising-hands', { mask: 'rect' }),
+        P('hero', 850, 655, 280, 230, 'group photo smiling', 'camera', { mask: 'rect' }),
+        P('hero', 245, 905, 350, 250, 'event venue', 'sparkles', { mask: 'rect' }),
+        P('hero', 700, 905, 540, 250, 'speaker on stage', 'microphone', { mask: 'rect' }),
+        T('body', '謝謝 300 位朋友一起參與，\n我們明年見！', 70, 1120, 44, { align: 'left', font: F.chei, weight: 900, color: 'primary', lh: 1.35, maxW: 940 }),
+        T('foot', '活動照片下載：example.com/photos', 70, 1285, 30, { align: 'left', font: F.mont, color: 'primary', op: 0.7 }),
+      ],
+      zones: { head: [0, 0, 1080, 280], hero: [0, 280, 1080, 760], body: [0, 1040, 1080, 170], foot: [0, 1220, 1080, 130] } },
+  ];
+});
