@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, Upload, Copy, Trash2, GitCompare, History, Plus, Pencil, Printer, Image, Link2, Download, Moon, Sun } from "lucide-react";
-import { analyze, compareRows, demoProperty, healthScore, CALC_VERSION } from "./finance.js";
+import { analyze, compareRows, demoProperty, healthScore, CALC_VERSION, MODE_INFO } from "./finance.js";
 import { COUNTIES, SOURCES, MIN_SAMPLES, fetchLatestCounty, seasonLabel, COUNTY_CODE, parseMoiRecords, statsFromRecords } from "./market.js";
 import { fetchCountyRange, validateRange, RANGE_MAX_MONTHS } from "./marketRange.js";
 import { SNAPSHOT, SNAPSHOT_PERIOD } from "./marketData.js";
@@ -8,7 +8,7 @@ import { MarketMap, MapLegend } from "./map.jsx";
 import { useStore, createProperty, updateProperty, deleteProperty, duplicateProperty, toggleCompare, saveVersion, restoreVersion, setSettings, exportBackup, importBackup, wipeAll, setCurrent, STATUSES } from "./store.js";
 import { Card, Metric, Note, Select, NumField, Table, Chart, download, toCSV } from "./ui.jsx";
 import { money, pct, wan, signClass, num0 } from "./fmt.js";
-import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView, YEAR_CF_COLS } from "./results.jsx";
+import { Overview, BreakEvenView, MaxPriceView, StressView, HealthView, YEAR_CF_COLS, ModeVerdict } from "./results.jsx";
 import { fixColorsForCanvas, toRgba } from "./pngfix.js";
 
 const LIVE_KEY = "hr-live-moi";
@@ -407,9 +407,10 @@ export function Report({ p, weights, readOnly, sharedAt }) {
       <div ref={ref} className="hr-report">
         <div className="hr-report-brand"><b>房產投資雷達 House ROI</b><span>AI 數位森林｜投資分析報告｜{date.toLocaleDateString("zh-TW")}</span></div>
         <Page n={1} t="投資物件摘要">
+          <ModeVerdict a={a} />
           <h2>{p.name || "未命名物件"}</h2>
-          <p>{p.county}{p.district} {p.address}｜{p.type}｜{p.area ? p.area + " 坪" : ""} {p.age ? "屋齡 " + p.age + " 年" : ""} {p.layout}｜投資模式 {p.mode}</p>
-          <div className="hr-metrics"><Metric label="購入價格" value={money(m.price)} /><Metric label="初期投入" value={money(m.equity0)} /><Metric label={m.prepayImpact ? "一般營運月現金流" : "每月淨現金流"} value={money(m.monthlyCF)} cls={signClass(m.monthlyCF)} />{m.prepayImpact && <Metric label="第 1 年實際現金流" value={money(m.cfPre1)} cls={signClass(m.cfPre1)} sub={`含提前還款 ${money(m.prepay1)}`} />}{m.prepayImpact && m.afterPrepayYear && <Metric label={`第 ${m.afterPrepayYear} 年起月現金流`} value={money(m.monthlyCFAfterPrepay)} cls={signClass(m.monthlyCFAfterPrepay)} />}<Metric label="淨租金投報率" value={pct(m.netYield)} /><Metric label={`IRR（${m.H} 年）`} value={m.irr === null ? m.irrReason : pct(m.irr)} /></div>
+          <p>{p.county}{p.district} {p.address}｜{p.type}｜{p.area ? p.area + " 坪" : ""} {p.age ? "屋齡 " + p.age + " 年" : ""} {p.layout}｜投資模式 {MODE_INFO[p.mode] ? `${p.mode} ${MODE_INFO[p.mode].name}` : p.mode}</p>
+          <div className="hr-metrics"><Metric label="購入價格" value={money(m.price)} /><Metric label="初期投入" value={money(m.equity0)} /><Metric label={m.prepayImpact ? "一般營運月現金流" : "每月淨現金流"} value={money(m.monthlyCF)} cls={signClass(m.monthlyCF)} />{m.prepayImpact && <Metric label="第 1 年實際現金流" value={money(m.cfPre1)} cls={signClass(m.cfPre1)} sub={`含提前還款 ${money(m.prepay1)}`} />}{m.prepayImpact && m.afterPrepayYear && <Metric label={`第 ${m.afterPrepayYear} 年起月現金流`} value={money(m.monthlyCFAfterPrepay)} cls={signClass(m.monthlyCFAfterPrepay)} />}<Metric label="淨租金投報率" value={pct(m.netYield)} /><Metric label={`IRR（${m.H} 年）`} value={m.irr === null ? m.irrReason : pct(m.irr)} />{p.mode === "A" && <Metric label={`第 ${m.H} 年出售淨利`} value={money(m.profitH)} cls={signClass(m.profitH)} />}{p.mode === "A" && <Metric label="年化報酬率" value={pct(m.annualizedH)} />}{p.mode === "B" && <Metric label="不含增值 IRR" value={m.irrNoAppr === null ? m.irrNoApprReason : pct(m.irrNoAppr)} />}</div>
         </Page>
         <Page n={2} t="區域房價及租金行情">
           {p.market?.unitP50 ? <p>每坪成交單價中位數 {wan(p.market.unitP50)}{p.market.unitP25 ? `（P25 ${wan(p.market.unitP25)}～P75 ${wan(p.market.unitP75)}）` : ""}；樣本 {p.market.samples || "未填"} 筆；{p.market.period}；來源類型：{{ official: "官方統計", licensed: "授權平台", user: "使用者輸入" }[p.market.sourceType] || "未設定"}。{p.market.samples > 0 && p.market.samples < MIN_SAMPLES ? "資料不足，僅供參考。" : ""}</p> : <p>未提供市場行情資料（本版不使用虛構行情）。</p>}
@@ -423,7 +424,7 @@ export function Report({ p, weights, readOnly, sharedAt }) {
           <div className="hr-metrics six"><Metric label="毛租金投報率" value={pct(m.grossYield)} /><Metric label="淨租金投報率" value={pct(m.netYield)} sub={"全成本 " + pct(m.fullCostNetYield)} /><Metric label="現金報酬率" value={pct(m.coc)} sub={m.prepayImpact ? "一般營運年" : null} /><Metric label="權益報酬率" value={pct(m.equityRoi)} sub={m.prepayImpact ? "一般營運年" : null} /><Metric label="資本增值率" value={pct(m.appreciationRate)} /><Metric label="IRR" value={m.irr === null ? m.irrReason : pct(m.irr)} /></div>
         </Page>
         <Page n={5} t="現金流、本金累積及房屋增值">
-          <Overview a={a} p={{ ...p, demo: false }} pro={false} />
+          <Overview a={a} p={{ ...p, demo: false, hideVerdict: true }} pro={false} />
         </Page>
         <Page n={6} t="合理買入價格及議價空間"><MaxPriceView p={p} set={() => {}} /></Page>
         <Page n={7} t="長期資產模擬">

@@ -3,7 +3,7 @@ import { Plus, Trash2, Camera, Save } from "lucide-react";
 import { NumField, TextField, Select, Seg, Card, Note, Metric, Sheet } from "./ui.jsx";
 import { COUNTIES, TYPES } from "./market.js";
 import { STATUSES, saveProperty } from "./store.js";
-import { analyze } from "./finance.js";
+import { analyze, MODE_INFO } from "./finance.js";
 import { money, pct, wan } from "./fmt.js";
 
 export const STEPS = [
@@ -109,6 +109,11 @@ export function Editor({ p, set, step, setStep, pro, goHome }) {
           <div className="hr-grid">
             <TextField label="物件名稱" value={p.name} placeholder="例如：中山區兩房" onChange={(v) => set({ name: v })} />
             <Select label="物件狀態" value={p.status} onChange={(v) => set({ status: v })} options={STATUSES} />
+            <div className="hr-mode-pick">
+              <span className="hr-field-l">投資模式</span>
+              <Seg options={MODES} value={p.mode || "C"} onChange={(v) => set({ mode: v })} />
+              <p className="hr-small">{MODE_INFO[p.mode || "C"].name}：{MODE_INFO[p.mode || "C"].short}。投資模式會改變「投資評估」的判斷方式，結果顯示在現金流分析與報告的最上方。</p>
+            </div>
             <Select label="縣市" value={p.county} onChange={(v) => set({ county: v, district: "" })} options={["", ...Object.keys(COUNTIES)]} />
             <Select label="行政區" value={p.district} onChange={(v) => set({ district: v })} options={["", ...(COUNTIES[p.county] || [])]} />
             <TextField label="地址或路段" value={p.address} onChange={(v) => set({ address: v })} />
@@ -122,8 +127,6 @@ export function Editor({ p, set, step, setStep, pro, goHome }) {
             <TextField label="車位" value={p.parking} onChange={(v) => set({ parking: v })} placeholder="例如 坡道平面" />
             <TextField label="物件來源網址" value={p.url} onChange={(v) => set({ url: v })} />
           </div>
-          <label className="hr-field"><span className="hr-field-l">投資模式</span></label>
-          <Seg options={MODES} value={p.mode} onChange={(v) => set({ mode: v })} />
           <label className="hr-field"><span className="hr-field-l">備註</span><textarea rows={3} value={p.notes || ""} onChange={(e) => set({ notes: e.target.value })} /></label>
           <div className="hr-photos">
             {(p.photos || []).map((src, i) => (
@@ -253,18 +256,22 @@ export function Editor({ p, set, step, setStep, pro, goHome }) {
             <Seg small options={[1, 3, 5, 10, 15, 20, 30].map((y) => ({ value: y, label: y + "年" }))} value={+p.holdYears} onChange={(v) => set({ holdYears: v })} />
             <div className="hr-grid">
               <NumField label="自訂持有年數" unit="年" value={p.holdYears} min={1} max={40} onChange={(v) => set({ holdYears: Math.round(v) || 1 })} />
-              <NumField label="假設房價年漲跌率" help="appreciation" unit="%" value={p.appreciation} onChange={(v) => set({ appreciation: v })} hint="假設值，不是預測" />
+              <NumField label="假設房價年漲跌率" help="appreciation" unit="%" value={p.appreciation} onChange={(v) => set({ appreciation: v })} hint={p.salePrice > 0 ? "已輸入預估出售總價，此欄暫不使用" : "假設值，不是預測"} />
+              <NumField label="預估出售總價（選填，價差型）" wan unit="萬" value={p.salePrice || 0} min={0} onChange={(v) => set({ salePrice: v })} hint={p.salePrice > 0 && m ? `第 ${m.H} 年以此價格出售，相當於年漲 ${pct(m.impliedGrowth)}` : "有填時取代房價年漲跌假設"} />
               <NumField label="出售成本（仲介等）" unit="% 售價" value={p.sellCostPct} min={0} max={99} onChange={(v) => set({ sellCostPct: v })} />
               <NumField label="出售相關稅負估計" unit="元" value={p.sellTax} min={0} onChange={(v) => set({ sellTax: v })} hint="房地合一稅、土增稅等請手動估計（未完整計稅）" />
               <NumField label="NPV 折現率" help="npv" unit="%" value={p.discountRate} onChange={(v) => set({ discountRate: v })} />
             </div>
           </Card>
-          <Card title="投資目標（用於反推買價與健康度）">
+          <Card title="投資目標（用於投資評估、反推買價與健康度）">
             <div className="hr-grid">
               <NumField label="目標淨租金投報率" unit="%" value={p.targets?.netYield} onChange={(v) => set({ targets: { ...p.targets, netYield: v } })} />
               <NumField label="目標每月現金流" unit="元" value={p.targets?.monthlyCF} onChange={(v) => set({ targets: { ...p.targets, monthlyCF: v } })} />
               <NumField label="目標現金報酬率" unit="%" value={p.targets?.coc} onChange={(v) => set({ targets: { ...p.targets, coc: v } })} />
+              <NumField label="價差型目標出售淨利" wan unit="萬" value={p.targets?.flipProfit ?? 500000} onChange={(v) => set({ targets: { ...p.targets, flipProfit: v } })} />
+              <NumField label="價差型目標年化報酬率" unit="%" value={p.targets?.flipYield ?? 10} onChange={(v) => set({ targets: { ...p.targets, flipYield: v } })} />
             </div>
+            <p className="hr-small">這些目標用於「投資評估」結語、合理買價反推與健康度，可依自己的標準修改。</p>
           </Card>
           <Card title="市場行情參考（選填）">
             <div className="hr-grid">

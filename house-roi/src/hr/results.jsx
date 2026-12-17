@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
-import { analyze, maxPrice, breakEven, stressTest, singleTests, healthScore, SCENARIOS, DEFAULT_WEIGHTS } from "./finance.js";
+import { analyze, maxPrice, breakEven, stressTest, singleTests, healthScore, modeVerdict, SCENARIOS, DEFAULT_WEIGHTS } from "./finance.js";
 import { Card, Metric, Chart, Table, Seg, Note, NumField, Help, download, toCSV } from "./ui.jsx";
 import { money, pct, wan, signClass, NA } from "./fmt.js";
 import { setSettings } from "./store.js";
@@ -33,7 +33,42 @@ function payoffDate(months) {
   return `約 ${d.getFullYear()} 年 ${d.getMonth() + 1} 月（第 ${months} 期）`;
 }
 
-export function Overview({ a, p, pro }) {
+const fmtCheck = (v, f) => (v === null || v === undefined ? NA : f === "money" ? money(v) : f === "pct" ? pct(v) : v.toFixed(2));
+
+// 投資評估方框：依投資模式給出結語、逐項目標比對與提醒
+export function ModeVerdict({ a, onEditMode }) {
+  const v = modeVerdict(a);
+  if (!v) return null;
+  const b = a.m.breakdown;
+  const parts = [["收租現金流", b.cashflow], ["本金償還", b.principal], ["房價增值", b.appreciation], ["買賣成本與稅費", b.costs]];
+  const max = Math.max(1, ...parts.map(([, x]) => Math.abs(x)));
+  return (
+    <section className={"hr-verdict " + v.level} aria-label="投資評估">
+      <div className="hr-verdict-h"><span>投資評估｜{v.mode} {v.name}</span>{onEditMode && <button className="hr-link" onClick={onEditMode}>變更投資模式</button>}</div>
+      <b className="hr-verdict-t">{v.title}</b>
+      <p className="hr-small">{v.short}。{v.summary}</p>
+      <div className="hr-checks">
+        {v.checks.map((c) => (
+          <div key={c.label} className={"hr-check-row " + (c.pass ? "ok" : "no")}>
+            <span>{c.pass ? "✓" : "✗"}</span><span>{c.label}</span><b>{fmtCheck(c.value, c.fmt)}</b><small>目標 ≥ {fmtCheck(c.target, c.fmt)}</small>
+          </div>
+        ))}
+      </div>
+      {v.mode === "C" && (
+        <div className="hr-breakdown">
+          <div className="hr-small">累計淨利 {money(a.m.profitH)} 的來源（持有 {a.m.H} 年）</div>
+          {parts.map(([t, x]) => (
+            <div key={t} className="hr-bd-row"><span>{t}</span><i className={x >= 0 ? "pos" : "neg"} style={{ width: (Math.abs(x) / max) * 100 + "%" }} /><b className={signClass(x)}>{money(x)}</b></div>
+          ))}
+        </div>
+      )}
+      {v.notes.length > 0 && <ul className="hr-verdict-n">{v.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      <p className="hr-small">依你設定的目標與假設判斷，不是投資建議。目標可在「5 出售」的投資目標修改。</p>
+    </section>
+  );
+}
+
+export function Overview({ a, p, pro, onEditMode }) {
   const { m, years } = a;
   const [beginnerTip, setTip] = useState(false);
   const imp = m.prepayImpact, hasPre = !!imp;
@@ -83,6 +118,7 @@ export function Overview({ a, p, pro }) {
   return (
     <div>
       {p.demo && <Note>這是「示範資料｜標準測試案例」，數字僅供驗收與教學。</Note>}
+      {!p.hideVerdict && <ModeVerdict a={a} onEditMode={onEditMode} />}
       <Card title="六大投資報酬率">
         <div className="hr-metrics six">
           <Metric label="① 毛租金投報率" help="grossYield" value={pct(m.grossYield)} />
@@ -222,26 +258,29 @@ export function LoanView({ a }) {
 }
 
 export function MaxPriceView({ p, set }) {
-  const [mode, setMode] = useState("netYield");
+  const [mode, setMode] = useState(p.mode === "A" ? "flipProfit" : "netYield");
   const [fullCost, setFull] = useState(false);
   const [scaleCosts, setScale] = useState(true);
   const t = p.targets || {};
-  const target = mode === "netYield" ? t.netYield : mode === "monthlyCF" ? t.monthlyCF : t.coc;
+  const target = { netYield: t.netYield, monthlyCF: t.monthlyCF, coc: t.coc, flipProfit: t.flipProfit ?? 500000, flipYield: t.flipYield ?? 10 }[mode];
   const r = useMemo(() => maxPrice(p, mode, target, { fullCost, scaleCosts }), [p, mode, target, fullCost, scaleCosts]);
   const mk = p.market || {};
   const range = mk.unitP25 > 0 && mk.unitP75 > 0 && p.area > 0 ? `${wan(mk.unitP25 * p.area)} ～ ${wan(mk.unitP75 * p.area)}` : mk.unitP50 > 0 && p.area > 0 ? `中位數約 ${wan(mk.unitP50 * p.area)}` : "尚未提供市場行情";
   return (
     <div>
       <Card title="反推條件" help="maxPrice">
-        <Seg small options={[{ value: "netYield", label: "目標淨投報" }, { value: "monthlyCF", label: "目標月現金流" }, { value: "coc", label: "目標現金報酬" }]} value={mode} onChange={setMode} />
+        <Seg small options={[{ value: "netYield", label: "目標淨投報" }, { value: "monthlyCF", label: "目標月現金流" }, { value: "coc", label: "目標現金報酬" }, { value: "flipProfit", label: "價差：出售淨利" }, { value: "flipYield", label: "價差：年化報酬" }]} value={mode} onChange={setMode} />
         <div className="hr-grid">
           {mode === "netYield" && <NumField label="目標淨租金投報率" unit="%" value={t.netYield} onChange={(v) => set({ targets: { ...t, netYield: v } })} />}
           {mode === "monthlyCF" && <NumField label="每月希望剩餘現金" unit="元" value={t.monthlyCF} onChange={(v) => set({ targets: { ...t, monthlyCF: v } })} />}
           {mode === "coc" && <NumField label="目標現金報酬率" unit="%" value={t.coc} onChange={(v) => set({ targets: { ...t, coc: v } })} />}
+          {mode === "flipProfit" && <NumField label="目標出售淨利" wan unit="萬" value={target} onChange={(v) => set({ targets: { ...t, flipProfit: v } })} />}
+          {mode === "flipYield" && <NumField label="目標年化報酬率" unit="%" value={target} onChange={(v) => set({ targets: { ...t, flipYield: v } })} />}
         </div>
         {mode === "coc" && <div className="hr-chips">{[2, 3, 4, 5, 6].map((v) => <button key={v} className={"hr-chip" + (+t.coc === v ? " on" : "")} onClick={() => set({ targets: { ...t, coc: v } })}>{v}%</button>)}</div>}
         {mode === "netYield" && <label className="hr-check"><input type="checkbox" checked={fullCost} onChange={(e) => setFull(e.target.checked)} />採全成本投報率（含購入成本，數值求解）</label>}
         <label className="hr-check"><input type="checkbox" checked={scaleCosts} onChange={(e) => setScale(e.target.checked)} />購入交易成本隨價格等比例調整</label>
+        {(mode === "flipProfit" || mode === "flipYield") && <p className="hr-small">價差型：以預估出售總價 {p.salePrice > 0 ? money(p.salePrice) : "（尚未輸入）"} 在第 {p.holdYears} 年出售，扣除持有期間現金流、買賣成本與稅負後反推。年化報酬率＝(1＋累計 ROI)^(1／持有年數)－1。</p>}
         <p className="hr-small">使用目前輸入的貸款成數 {pct(p.price > 0 ? (p.price - p.downPayment) / p.price : 0)}、利率 {p.loanRate}%、{p.loanYears} 年、租金、空租及持有成本。</p>
       </Card>
       {r.ok ? (
@@ -256,6 +295,8 @@ export function MaxPriceView({ p, set }) {
             <Metric label="預估頭期款" value={money(r.down)} />
             <Metric label="預估每月房貸" value={money(r.monthlyPayment)} />
             <Metric label="預估每月現金流" value={money(r.monthlyCF)} cls={signClass(r.monthlyCF)} />
+            {(mode === "flipProfit" || mode === "flipYield") && <Metric label={`第 ${r.H} 年出售淨利`} value={money(r.profitH)} cls={signClass(r.profitH)} />}
+            {(mode === "flipProfit" || mode === "flipYield") && <Metric label="年化報酬率" value={pct(r.annualizedH)} />}
           </div>
           {r.gap <= 0 ? <Note kind="good">目前開價已低於目標價格，符合你設定的投資目標。</Note> : <Note kind="warn">需議價 {pct(r.cutPct)}（{money(r.cut)}）才符合目標。</Note>}
           <p className="hr-small">收益模型反推價格不是正式不動產鑑價；市場成交行情與投資目標價格分開呈現。</p>

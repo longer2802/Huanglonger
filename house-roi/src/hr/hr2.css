@@ -34,3 +34,19 @@
 .hr-save-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
 .hr-save-bar .hr-small{flex:1;min-width:180px;margin:0}
 .hr-save-bar .hr-btn.save{min-width:120px}
+/* 投資模式選擇與投資評估方框 */
+.hr-mode-pick{grid-column:1/-1;display:flex;flex-direction:column;gap:6px}
+.hr-mode-pick .hr-seg{margin:0}
+.hr-verdict{border:2px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 12px;background:var(--card)}
+.hr-verdict.good{border-color:var(--pos)}.hr-verdict.mid{border-color:var(--amber)}.hr-verdict.bad{border-color:var(--neg)}
+.hr-verdict-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.hr-verdict-t{display:block;font-size:20px;margin:4px 0}
+.hr-verdict.good .hr-verdict-t{color:var(--pos)}.hr-verdict.mid .hr-verdict-t{color:var(--amber)}.hr-verdict.bad .hr-verdict-t{color:var(--neg)}
+.hr-checks{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.hr-check-row{display:grid;grid-template-columns:18px 1fr auto;gap:2px 6px;align-items:baseline;font-size:14px}
+.hr-check-row small{grid-column:2/-1;color:var(--mute);font-size:12px}
+.hr-check-row.ok>span:first-child{color:var(--pos);font-weight:700}.hr-check-row.no>span:first-child{color:var(--neg);font-weight:700}
+.hr-breakdown{margin:8px 0;display:flex;flex-direction:column;gap:4px}
+.hr-bd-row{display:grid;grid-template-columns:7.5em 1fr auto;gap:6px;align-items:center;font-size:13px}
+.hr-bd-row i{display:block;height:10px;border-radius:5px;min-width:2px}.hr-bd-row i.pos{background:var(--pos)}.hr-bd-row i.neg{background:var(--neg)}
+.hr-verdict-n{margin:6px 0;padding-left:18px;font-size:13px}

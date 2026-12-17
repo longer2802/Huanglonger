@@ -429,6 +429,83 @@ const ok = (c, m) => { if (c) { pass++; console.log("✓", m); } else { fail++; 
     await ctx3.close();
   }
 
+  // 投資模式：選項位置、投資評估方框、價差型反推、步驟列位置（匿名測試案例）
+  {
+    const ctx4 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    const q = await ctx4.newPage();
+    q.on("pageerror", (e) => errors.push("mode: " + e.message));
+    const prop = { id: "e2e-mode", name: "投資模式測試物件", status: "評估中", mode: "C", price: 10000000, askingPrice: 10000000, downPayment: 3000000, loanRate: 2.2, loanYears: 30, graceYears: 0, repayType: "annuity",
+      rent: 40000, vacancyMonths: 1, opex: { other: 30000 }, capex: 0, rentalTax: 0, rentGrowth: 0, expenseGrowth: 0, appreciation: 2, holdYears: 10, buyCosts: { other: 300000 }, initCosts: {},
+      targets: { netYield: 3, monthlyCF: 0, coc: 3, flipProfit: 500000, flipYield: 10 } };
+    await q.addInitScript((d) => { if (!localStorage.getItem("house-roi:v1")) localStorage.setItem("house-roi:v1", JSON.stringify({ properties: [d], markets: [], settings: {}, currentId: d.id })); }, prop);
+    const qt = () => q.locator("body").innerText();
+    await q.goto(BASE + "/#/calc/input/basic"); await q.waitForSelector(".hr-mode-pick");
+    const prevLabel = await q.evaluate(() => document.querySelector(".hr-mode-pick").previousElementSibling.innerText);
+    ok(prevLabel.includes("物件狀態"), "投資模式按鈕位於「物件狀態」正下方");
+    await q.locator(".hr-mode-pick button", { hasText: "價差型" }).click();
+    ok((await q.locator(".hr-mode-pick").innerText()).includes("低買高賣"), "選價差型顯示說明");
+    await q.goto(BASE + "/#/calc/overview"); await q.waitForSelector(".hr-verdict");
+    let v = await q.locator(".hr-verdict").innerText();
+    ok(v.includes("投資評估｜A 價差型") && v.includes("出售淨利") && v.includes("年化報酬"), "價差型評估方框：出售淨利、年化報酬");
+    ok(v.includes("房地合一稅"), "價差型提醒房地合一稅");
+    ok(await q.evaluate(() => { const c = document.querySelector(".hr-verdict"); const cards = [...document.querySelectorAll(".hr-card")]; return cards.every((x) => c.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING); }), "評估方框在現金流分析最上方");
+    ok(await q.locator(".hr-mode").count() === 0, "總覽頂端的舊模式切換列已移除");
+    await q.locator(".hr-verdict button.hr-link", { hasText: "變更投資模式" }).click();
+    await q.waitForSelector(".hr-mode-pick");
+    ok(q.url().endsWith("#/calc/input/basic"), "「變更投資模式」回到物件基本資料");
+    await q.locator(".hr-mode-pick button", { hasText: "收租型" }).click();
+    await q.goto(BASE + "/#/calc/overview"); await q.waitForSelector(".hr-verdict");
+    v = await q.locator(".hr-verdict").innerText();
+    ok(v.includes("B 收租型") && v.includes("DSCR") && v.includes("每月營運現金流"), "收租型評估方框：月現金流、DSCR");
+    ok(v.includes("不含增值"), "收租型提示不計增值的 IRR");
+    await q.goto(BASE + "/#/calc/input/basic"); await q.locator(".hr-mode-pick button", { hasText: "雙收益" }).click();
+    await q.goto(BASE + "/#/calc/overview"); await q.waitForSelector(".hr-verdict");
+    v = await q.locator(".hr-verdict").innerText();
+    ok(v.includes("C 雙收益") && v.includes("IRR") && v.includes("房價增值") && v.includes("本金償還"), "雙收益評估方框：IRR 與獲利來源");
+    ok(/適合|需再評估|不適合/.test(v), "評估方框有結語");
+    await q.screenshot({ path: path.join(SHOTS, "10-mode-overview.png"), fullPage: true });
+    let w = await q.evaluate(() => document.documentElement.scrollWidth);
+    ok(w <= 391, `投資評估：手機寬度無水平捲動 (${w})`);
+    // 步驟列：點「產生投資評估」「損益兩平」後保持在目前按鈕附近，不跳回最前面
+    const flowOk = () => q.evaluate(() => { const f = document.querySelector(".hr-flow"), b = f.querySelector("button.on"); if (!b) return "no-on"; const fr = f.getBoundingClientRect(), br = b.getBoundingClientRect(); return br.left >= fr.left - 1 && br.right <= fr.right + 1 ? "ok" : `out ${f.scrollLeft}`; });
+    await q.locator(".hr-flow button", { hasText: "產生投資評估" }).click();
+    await q.waitForSelector("text=投資物件摘要");
+    ok(await flowOk() === "ok", "點「產生投資評估」後步驟列停在該按鈕（未跳回最前面）");
+    ok(await q.evaluate(() => document.querySelector(".hr-flow").scrollLeft) > 0, "報告頁步驟列保持捲動位置");
+    await q.locator(".hr-flow button", { hasText: "損益兩平" }).click();
+    await q.waitForSelector("text=損益兩平");
+    ok(await flowOk() === "ok", "點「損益兩平」後步驟列停在該按鈕");
+    await q.locator(".hr-flow button", { hasText: "產生投資評估" }).click();
+    await q.waitForSelector("text=投資物件摘要");
+    ok(await flowOk() === "ok", "由損益兩平回報告，步驟列仍停在該按鈕");
+    let t = await qt();
+    ok(t.includes("投資模式 C 雙收益"), "報告標示完整投資模式名稱");
+    ok(await q.evaluate(() => { const pg = document.querySelector(".hr-page"); const vb = pg && pg.querySelector(".hr-verdict"); return !!vb && vb.compareDocumentPosition(pg.querySelector("h2")) & Node.DOCUMENT_POSITION_FOLLOWING; }), "報告第 1 頁「投資物件摘要」最上方是投資評估方框");
+    ok(await q.locator(".hr-verdict").count() === 1, "報告只顯示一個投資評估方框");
+    ok(!/NaN|Infinity|undefined/.test(t), "投資模式報告：沒有 NaN / Infinity / undefined");
+    // 價差型：輸入預估出售總價、兩種反推目標
+    await q.goto(BASE + "/#/calc/input/basic"); await q.locator(".hr-mode-pick button", { hasText: "價差型" }).click();
+    await q.goto(BASE + "/#/calc/input/exit"); await q.waitForSelector("text=預估出售總價");
+    const sp = q.getByLabel("預估出售總價（選填，價差型）");
+    await sp.fill("1150"); await sp.blur();
+    ok((await qt()).includes("相當於年漲"), "輸入預估出售總價後顯示隱含年漲幅");
+    ok((await qt()).includes("價差型目標出售淨利") && (await qt()).includes("價差型目標年化報酬率"), "出售步驟有價差型兩項目標");
+    await q.goto(BASE + "/#/calc/maxprice"); await q.waitForSelector("text=符合目標的最高買入價格");
+    ok(await q.getByRole("tab", { name: "價差：出售淨利" }).getAttribute("aria-selected") === "true", "價差型預設以出售淨利反推");
+    t = await qt();
+    ok(/第 10 年出售淨利\n\$/.test(t) && t.includes("年化報酬率"), "反推結果顯示出售淨利與年化報酬");
+    await q.getByRole("tab", { name: "價差：年化報酬" }).click();
+    ok((await qt()).includes("目標年化報酬率"), "可改以年化報酬率反推");
+    ok(!/NaN|Infinity|undefined/.test(await qt()), "價差反推：沒有 NaN / Infinity / undefined");
+    await q.goto(BASE + "/#/report"); await q.waitForSelector("text=投資物件摘要");
+    t = await qt();
+    ok(t.includes("投資模式 A 價差型") && /第 10 年出售淨利/.test(t), "報告第 1 頁指標隨價差型調整");
+    await q.screenshot({ path: path.join(SHOTS, "10-mode-report.png"), fullPage: false });
+    w = await q.evaluate(() => document.documentElement.scrollWidth);
+    ok(w <= 391, `投資模式報告：手機寬度無水平捲動 (${w})`);
+    await ctx4.close();
+  }
+
   // 深色模式與重新整理保留資料
   await page.getByRole("button", { name: "切換深色模式" }).click();
   ok(await page.evaluate(() => document.documentElement.dataset.theme) === "dark", "深色模式");

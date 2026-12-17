@@ -1,5 +1,5 @@
 // House ROI 財務引擎（確定性計算，不使用 AI）。金額單位：新台幣元；利率/成長率輸入為「百分比數字」(2.5 = 2.5%)。
-export const CALC_VERSION = "1.1.0";
+export const CALC_VERSION = "1.2.0";
 const PING = 3.305785;
 export const sqm2ping = (m2) => m2 / PING;
 const num = (v, d = 0) => (Number.isFinite(+v) && v !== "" && v !== null ? +v : d);
@@ -20,9 +20,9 @@ export function blankProperty() {
     rent: 0, rentLow: 0, rentHigh: 0, useRooms: false, rooms: [], vacancyMonths: 1, rentGrowth: 0, depositMonths: 2,
     opex: { houseTax: 0, landTax: 0, mgmt: 0, insurance: 0, repair: 0, agency: 0, utilities: 0, other: 0 },
     capex: 0, rentalTax: 0, expenseGrowth: 0,
-    holdYears: 10, appreciation: 0, sellCostPct: 2, sellTax: 0, discountRate: 3,
+    holdYears: 10, appreciation: 0, salePrice: 0, sellCostPct: 2, sellTax: 0, discountRate: 3, // salePrice：預估出售總價（選填，價差型用）；有填時以此推算隱含年漲跌
     market: null, // {unitP50, unitP25, unitP75, rentP50, samples, source, period, sourceType}
-    targets: { netYield: 3, monthlyCF: 0, coc: 3 },
+    targets: { netYield: 3, monthlyCF: 0, coc: 3, flipProfit: 500000, flipYield: 10 },
   };
 }
 
@@ -228,7 +228,9 @@ export function analyze(p0, opts = {}) {
   });
   const ri = rentInfo(p);
   const opex0 = sum(p.opex) + ri.roomCost, capex0 = num(p.capex), tax0 = num(p.rentalTax);
-  const rg = num(p.rentGrowth) / 100, eg = num(p.expenseGrowth) / 100, g = num(p.appreciation) / 100;
+  const salePrice = num(p.salePrice);
+  const rg = num(p.rentGrowth) / 100, eg = num(p.expenseGrowth) / 100;
+  const g = salePrice > 0 ? Math.pow(salePrice / price, 1 / H) - 1 : num(p.appreciation) / 100; // 有預估出售價時，以「第 H 年賣到該價」推算隱含年漲跌
   const sc = num(p.sellCostPct) / 100, sellTax = num(p.sellTax), shock = num(opts.priceShock) / 100;
   const extraCapex = opts.extraCapex || {};
   const years = [];
@@ -268,6 +270,13 @@ export function analyze(p0, opts = {}) {
   const irrH = opts.lite ? { ok: false, reason: "未計算" } : irr(flowsH);
   const d = num(p.discountRate) / 100;
   const impact = prepayImpact(p, loan, sched, extraScheds, H);
+  // 不含增值：房價維持購入價（仍套用價格衝擊），用來看「只靠收租」的報酬
+  const value0 = price * (1 - shock), saleNet0 = value0 - value0 * sc - sellTax - yH.balance;
+  const profitNoAppr = yH.cum + saleNet0 - equity0;
+  const irrNoAppr = opts.lite ? { ok: false, reason: "未計算" } : irr([-equity0, ...years.slice(0, H).map((r, i) => r.cf + (i === H - 1 ? saleNet0 : 0))]);
+  const roiH = equity0 > 0 ? yH.profit / equity0 : null;
+  // 累計淨利拆解：現金流＋本金償還＋房價增值－交易成本（買進＋出售＋稅）－房貸壽險保費
+  const breakdown = { cashflow: yH.cum, principal: yH.cumPrincipal, appreciation: yH.value - price, costs: -(txCosts + initCosts + yH.sellCost + sellTax + (lifeAmt > 0 ? lifeAmt : 0)) };
   const yA = impact && impact.firstYear < years.length ? years[impact.firstYear] : null; // 提前還款後的下一年
   const m = {
     price, loan, down, ltv: price > 0 ? loan / price : 0, txCosts, initCosts, equity0, reserve: num(p.reserve), totalCashNeed: equity0 + num(p.reserve),
@@ -286,7 +295,8 @@ export function analyze(p0, opts = {}) {
     deposit: ri.monthly * num(p.depositMonths),
     H, valueH: yH.value, appreciationAmt: yH.value - price, appreciationRate: (yH.value - price) / price,
     sellCostH: yH.sellCost, sellTax, balanceH: yH.balance, saleNetH: yH.saleNet, cumCF: yH.cum, cumPrincipalH: yH.cumPrincipal,
-    profitH: yH.profit, roiH: equity0 > 0 ? yH.profit / equity0 : null,
+    profitH: yH.profit, roiH, annualizedH: roiH !== null && roiH > -1 ? Math.pow(1 + roiH, 1 / H) - 1 : null,
+    salePrice, impliedGrowth: g, profitNoAppr, irrNoAppr: irrNoAppr.ok ? irrNoAppr.value : null, irrNoApprReason: irrNoAppr.ok ? "" : irrNoAppr.reason, breakdown,
     irr: irrH.ok ? irrH.value : null, irrReason: irrH.ok ? "" : irrH.reason,
     npv: npv(d, flowsH), discountRate: d, payoffMonth: sched.payoffMonth, loanMonths: sched.n,
   };
@@ -334,6 +344,11 @@ export function maxPrice(p0, mode, target, { fullCost = false, scaleCosts = true
     price = bisectMax((pr) => A(pr).monthlyCF >= t, hi0);
   } else if (mode === "coc") {
     price = bisectMax((pr) => { const m = A(pr); return m.coc !== null && m.coc >= t / 100; }, hi0);
+  } else if (mode === "flipProfit" || mode === "flipYield") {
+    if (!(num(p.salePrice) > 0)) return { ok: false, reason: "價差型反推需先在「5 出售」輸入預估出售總價" };
+    price = mode === "flipProfit"
+      ? bisectMax((pr) => A(pr).profitH >= t, hi0)
+      : bisectMax((pr) => { const m = A(pr); return m.annualizedH !== null && m.annualizedH >= t / 100; }, hi0);
   }
   if (price === null || !ok(price)) return { ok: false, reason: "在目前租金與持有成本下，任何價格都無法達成此目標" };
   const m = A(price);
@@ -341,7 +356,7 @@ export function maxPrice(p0, mode, target, { fullCost = false, scaleCosts = true
   const gap = asking - price;
   return {
     ok: true, price, asking, gap, cut: Math.max(0, gap), cutPct: asking > 0 ? Math.max(0, gap) / asking : null,
-    down: m.down, monthlyPayment: m.monthlyPayment, monthlyCF: m.monthlyCF, netYield: m.netYield, coc: m.coc,
+    down: m.down, monthlyPayment: m.monthlyPayment, monthlyCF: m.monthlyCF, netYield: m.netYield, coc: m.coc, profitH: m.profitH, annualizedH: m.annualizedH, H: m.H,
   };
 }
 
@@ -493,4 +508,56 @@ export function compareRows(list) {
       unitPrice: num(p.market?.unitP50) || null, dataSource: p.market?.sourceType || null,
     };
   });
+}
+
+// 投資模式評估：依使用者設定的目標與假設，判斷此物件是否適合所選投資模式（透明規則，非投資建議）
+export const MODE_INFO = {
+  A: { name: "價差型", short: "低買高賣，重點看出售淨利與年化報酬" },
+  B: { name: "收租型", short: "長期收租，重點看每月現金流、投報率與償債能力" },
+  C: { name: "雙收益", short: "收租＋增值，重點看 IRR 與獲利來源組成" },
+};
+export const DSCR_OK = 1.2;
+
+export function modeVerdict(a) {
+  if (!a || a.errors?.length) return null;
+  const { m, p } = a;
+  const mode = MODE_INFO[p.mode] ? p.mode : "C";
+  const t = { ...blankProperty().targets, ...(p.targets || {}) };
+  const checks = [], notes = [];
+  const add = (label, value, target, pass, fmt) => checks.push({ label, value, target, pass, fmt });
+  const stableCF = m.monthlyCFAfterPrepay ?? m.monthlyCF; // 有提前還款時以還款後的穩定期判斷
+  const stableDscr = m.dscrAfterPrepay ?? m.dscr;
+  const stableCoc = m.cocAfterPrepay ?? m.coc;
+  const stableTag = m.prepayImpact && m.afterPrepayYear ? `（提前還款後第 ${m.afterPrepayYear} 年起）` : "";
+  let level;
+  if (mode === "A") {
+    add(`第 ${m.H} 年出售淨利`, m.profitH, num(t.flipProfit), m.profitH >= num(t.flipProfit), "money");
+    add("年化報酬率", m.annualizedH, num(t.flipYield) / 100, m.annualizedH !== null && m.annualizedH >= num(t.flipYield) / 100, "pct");
+    if (!(m.salePrice > 0)) notes.push(`尚未輸入預估出售總價，出售價依房價年漲跌 ${num(p.appreciation)}% 推估；價差型建議在「5 出售」輸入預估出售總價。`);
+    else notes.push(`預估出售總價 ${Math.round(m.salePrice).toLocaleString("zh-TW")} 元，相當於年漲 ${(m.impliedGrowth * 100).toFixed(2)}%。`);
+    if (m.H > 5) notes.push(`目前持有 ${m.H} 年；價差型通常持有 1～3 年，持有越久利息與持有成本越高。`);
+    if (!(num(p.sellTax) > 0)) notes.push("尚未輸入出售稅負估計。短期出售的房地合一稅可能較高，請手動估計後輸入（本系統不自動計稅）。");
+    level = m.profitH <= 0 ? "bad" : checks.every((c) => c.pass) ? "good" : "mid";
+  } else if (mode === "B") {
+    add(`每月營運現金流${stableTag}`, stableCF, num(t.monthlyCF), stableCF >= num(t.monthlyCF), "money");
+    add("淨租金投報率", m.netYield, num(t.netYield) / 100, m.netYield >= num(t.netYield) / 100, "pct");
+    add(`現金報酬率${stableTag}`, stableCoc, num(t.coc) / 100, stableCoc !== null && stableCoc >= num(t.coc) / 100, "pct");
+    add(`DSCR${stableTag}`, stableDscr, DSCR_OK, stableDscr === null || stableDscr >= DSCR_OK, "ratio");
+    if (num(p.appreciation) > 0 || m.salePrice > 0) notes.push(`收租型不建議把房價上漲當成收益：含增值 IRR ${m.irr === null ? "無法計算" : (m.irr * 100).toFixed(2) + "%"}，不含增值 IRR ${m.irrNoAppr === null ? m.irrNoApprReason || "無法計算" : (m.irrNoAppr * 100).toFixed(2) + "%"}。`);
+    if (m.prepayImpact) notes.push(`第 1 年含主動提前還款 ${Math.round(m.prepayImpact.total).toLocaleString("zh-TW")} 元，不列為營運虧損。`);
+    level = stableCF < 0 && stableDscr !== null && stableDscr < 1 ? "bad" : checks.every((c) => c.pass) ? "good" : "mid";
+  } else {
+    add(`IRR（持有 ${m.H} 年）`, m.irr, m.discountRate, m.irr !== null && m.irr >= m.discountRate, "pct");
+    add(`累計投資淨利（${m.H} 年）`, m.profitH, 0, m.profitH > 0, "money");
+    add(`每月營運現金流${stableTag}`, stableCF, num(t.monthlyCF), stableCF >= num(t.monthlyCF), "money");
+    const b = m.breakdown, gain = b.cashflow + b.principal + Math.max(0, b.appreciation);
+    if (b.appreciation > 0 && gain > 0 && b.appreciation / gain > 0.7) notes.push(`獲利有 ${Math.round((b.appreciation / gain) * 100)}% 來自房價增值假設，若房價不漲，不含增值 IRR 為 ${m.irrNoAppr === null ? m.irrNoApprReason || "無法計算" : (m.irrNoAppr * 100).toFixed(2) + "%"}。`);
+    if (m.irr === null) notes.push("IRR " + (m.irrReason || "無法可靠計算") + "。");
+    level = m.profitH <= 0 || m.irr === null || m.irr < 0 ? "bad" : checks.every((c) => c.pass) ? "good" : "mid";
+  }
+  const name = MODE_INFO[mode].name;
+  const title = level === "good" ? `適合以${name}投資` : level === "mid" ? `以${name}投資需再評估` : `不適合以${name}投資`;
+  const passN = checks.filter((c) => c.pass).length;
+  const summary = level === "good" ? `${checks.length} 項目標全部達成。` : `${checks.length} 項目標達成 ${passN} 項：未達成「${checks.filter((c) => !c.pass).map((c) => c.label).join("」「")}」。`;
+  return { mode, name, short: MODE_INFO[mode].short, level, title, summary, checks, notes };
 }

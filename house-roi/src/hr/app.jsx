@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LayoutDashboard, Radar, Landmark, Calculator, Columns3, Settings as SettingsI, Moon, Sun, GraduationCap, Briefcase, Plus } from "lucide-react";
 import { useStore, updateProperty, createProperty, setCurrent, setSettings } from "./store.js";
 import { analyze, demoProperty } from "./finance.js";
-import { Editor, STEPS, MODES } from "./calc.jsx";
+import { Editor, STEPS } from "./calc.jsx";
 import { SECTIONS, Overview, LoanView, MaxPriceView, BreakEvenView, SimView, StressView, HealthView } from "./results.jsx";
 import { Dashboard, Settings, Market, Compare, Report, decodeShare } from "./pages.jsx";
 import { LoanCalc } from "./mortgage.jsx";
 import "./hr2.css";
-import { Seg, Note, Select } from "./ui.jsx";
+import { Note, Select } from "./ui.jsx";
 import { MARK } from "./icons.js";
 
 // 初學者：中間分頁為「房貸試算」；投資者：中間分頁為「投資試算」（完整投資評估流程）
@@ -31,9 +31,23 @@ export const FLOW = [
 ];
 const EXTRA = [{ k: "calc/breakeven", m: "breakeven", t: "損益兩平" }, { k: "calc/health", m: "health", t: "投資健康度" }];
 
+// 換頁時步驟列會重新建立、捲回最左邊；這裡記住上次位置，並把目前步驟捲到可見範圍
+let flowScroll = 0;
 function FlowBar({ view, nav }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollLeft = flowScroll;
+    const on = el.querySelector("button.on");
+    if (on) {
+      const l = on.offsetLeft - el.offsetLeft, r = l + on.offsetWidth;
+      if (l < el.scrollLeft || r > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.max(0, l - (el.clientWidth - on.offsetWidth) / 2);
+    }
+    flowScroll = el.scrollLeft;
+  }, [view]);
   return (
-    <div className="hr-flow noprint" role="navigation" aria-label="投資試算步驟">
+    <div ref={ref} className="hr-flow noprint" role="navigation" aria-label="投資試算步驟" onScroll={(e) => { flowScroll = e.currentTarget.scrollLeft; }}>
       {FLOW.map((x, i) => <button key={x.k} className={view === x.m ? "on" : ""} onClick={() => nav(x.k)}><i>{i + 1}</i>{x.t}</button>)}
       {EXTRA.map((x) => <button key={x.k} className={"sub" + (view === x.m ? " on" : "")} onClick={() => nav(x.k)}>{x.t}</button>)}
     </div>
@@ -86,8 +100,7 @@ function Calc({ route, nav }) {
         <div><Note kind="warn">尚無法分析：{a.errors.join("；")}</Note><button className="hr-btn" onClick={() => nav("calc/input/cost")}>前往輸入</button></div>
       ) : (
         <div>
-          <div className="hr-mode"><span>投資模式</span><Seg small options={MODES} value={p.mode} onChange={(v) => set({ mode: v })} /></div>
-          {view === "overview" && <Overview a={a} p={p} pro={pro} />}
+          {view === "overview" && <Overview a={a} p={p} pro={pro} onEditMode={() => nav("calc/input/basic")} />}
           {view === "loan" && <LoanView a={a} />}
           {view === "maxprice" && <MaxPriceView p={p} set={set} />}
           {view === "breakeven" && <BreakEvenView p={p} />}
