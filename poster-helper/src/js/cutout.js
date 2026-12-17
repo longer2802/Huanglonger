@@ -175,6 +175,7 @@ const Cutout = (() => {
     return new Promise((res, rej) => {
       const url = typeof fileOrUrl === 'string' ? fileOrUrl : URL.createObjectURL(fileOrUrl);
       const im = new Image();
+      if (typeof fileOrUrl === 'string' && !url.startsWith('data:')) im.crossOrigin = 'anonymous';
       im.onload = () => {
         const s = Math.min(1, maxSide / Math.max(im.naturalWidth, im.naturalHeight));
         const c = document.createElement('canvas');

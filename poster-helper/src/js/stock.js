@@ -5,12 +5,12 @@ const Stock = (() => {
   const status = () => (statusP ||= fetch('api/status').then(r => (r.ok ? r.json() : {})).catch(() => ({})));
   const anyPhoto = async () => { const s = await status(); return !!(s.pexels || s.unsplash || s.pixabay); };
   const cache = new Map();
-  async function search(type, q, page = 1) {
-    const k = `${type}|${q}|${page}`;
+  async function search(type, q, page = 1, cat = '') {
+    const k = `${type}|${q}|${page}|${cat}`;
     if (cache.has(k)) return cache.get(k);
     let out = { items: [], en: '' };
     try {
-      const r = await fetch(`api/search?type=${type}&q=${encodeURIComponent(q)}&page=${page}`);
+      const r = await fetch(`api/search?type=${type}&q=${encodeURIComponent(q)}&page=${page}${cat ? '&cat=' + cat : ''}`);
       if (r.ok) out = await r.json();
     } catch (e) { /* 沒網路 */ }
     if (out.items && out.items.length) cache.set(k, out);

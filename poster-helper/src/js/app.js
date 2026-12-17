@@ -230,7 +230,7 @@
     const b = e.target.closest('button[data-act]'); if (!b) return;
     if (b.dataset.act === 'swap') return startSwap();
     if (b.dataset.act === 'next') return nextPhoto();
-    if (b.dataset.act === 'stock') { swap.target = Editor.getCanvas().getActiveObject(); return openStock(true); }
+    if (b.dataset.act === 'stock') { swap.target = Editor.getCanvas().getActiveObject(); return openStock(); }
     ({ forward: Editor.forward, backward: Editor.backward, center: Editor.center, dup: Editor.duplicate, del: Editor.remove })[b.dataset.act]();
   });
 
@@ -588,41 +588,96 @@
     await Editor.setQR(o, u.slice(0, 600));
     toast('QR Code 已更新，請用手機掃描確認');
   });
-  // 免費圖庫面板
-  const sk = { type: 'photo', q: '', page: 1, items: [], seq: 0 };
-  function openStock(fromSwap) {
+  // 照片庫：分類（人物、動物、食物、風景…）→ 細項 → 照片；也可以直接搜尋
+  const sk = { type: 'photo', q: '', label: '', cat: '', pcat: '', page: 1, items: [], seq: 0, sel: -1 };
+  const ALL_Q = { people: 'people', animals: 'animals', food: 'food', scenery: 'landscape', city: 'city', life: 'lifestyle', product: 'product', festival: 'celebration', texture: 'texture background' };
+  function openStock() {
     const t = swap.target;
     openSheet('stock');
     swap.target = t;
-    $('#sheet-stock h3').textContent = swap.target ? '從圖庫換照片' : '免費圖庫';
-    if (!sk.q && t && t.kw) { sk.q = t.kw; $('#sk-q').value = ''; runStock(); return; }
-    if (!sk.items.length) $('#sk-note').textContent = '輸入中文或英文關鍵字搜尋。照片來自 Pixabay、Unsplash，可免費商用、不必在海報上標示作者。';
+    $('#sheet-stock h3').textContent = t ? '從照片庫換照片' : '照片庫';
+    renderCats();
+    // 換相框裡的照片：直接用範本建議的關鍵字
+    if (t && t.kw && !sk.items.length) { sk.q = t.kw; sk.label = ''; sk.pcat = ''; $('#sk-q').value = ''; runStock(); return; }
+    if (!sk.items.length) pickCat(sk.cat || PhotoLib.CATS[0].id);
+    else selPhoto(-1);
   }
-  $$('[data-stock]').forEach(b => b.addEventListener('click', () => { const t = swap.target; openStock(false); swap.target = t; $('#sheet-stock h3').textContent = t ? '從圖庫換照片' : '免費圖庫'; }));
-  $('#sk-form').addEventListener('submit', e => { e.preventDefault(); sk.q = $('#sk-q').value.trim(); if (sk.q) runStock(); });
+  function renderCats() {
+    $('#sk-cats').innerHTML = PhotoLib.CATS.map(c => `<button data-c="${c.id}" class="${c.id === sk.cat ? 'on' : ''}">${c.icon} ${esc(c.name)}</button>`).join('');
+  }
+  // 選大分類：列出細項
+  function pickCat(id) {
+    const c = PhotoLib.find(id); if (!c) return;
+    sk.cat = id; sk.seq++; sk.items = []; sk.q = ''; selPhoto(-1);
+    renderCats();
+    $('#sk-subs').hidden = false;
+    $('#sk-subs').innerHTML = `<button data-s="-1" class="all"><b>${c.icon}</b><span>全部${esc(c.name)}</span></button>` +
+      c.subs.map((x, i) => `<button data-s="${i}"><b>${x.emoji}</b><span>${esc(x.name)}</span></button>`).join('');
+    $('#sk-grid').innerHTML = ''; $('#sk-more').hidden = true; $('#sk-back').hidden = true; $('#sk-crumb').hidden = true;
+    $('#sk-note').textContent = '點一個分類看照片，或在上面輸入關鍵字搜尋。照片來自 Pixabay、Unsplash，可免費商用、不必在海報上標示作者。';
+  }
+  // 選細項：搜尋該分類的照片
+  function pickSub(i) {
+    const c = PhotoLib.find(sk.cat); if (!c) return;
+    const x = c.subs[i];
+    sk.q = x ? x.q : ALL_Q[c.id];
+    sk.label = `${c.name}／${x ? x.name : '全部'}`; sk.pcat = c.cat;
+    $('#sk-q').value = '';
+    runStock();
+  }
+  $('#sk-cats').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) pickCat(b.dataset.c); });
+  $('#sk-subs').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (b) pickSub(Number(b.dataset.s)); });
+  $('#sk-back').addEventListener('click', () => pickCat(sk.cat || PhotoLib.CATS[0].id));
+  $$('[data-stock]').forEach(b => b.addEventListener('click', () => { const t = b.id === 'tool-lib' ? null : swap.target; swap.target = t; openStock(); }));
+  $('#sk-form').addEventListener('submit', e => { e.preventDefault(); const q = $('#sk-q').value.trim(); if (!q) return; sk.q = q; sk.label = ''; sk.pcat = ''; $('#sk-q').blur(); runStock(); });
   $('#sk-type').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#sk-type', b); sk.type = b.dataset.t; if (sk.q) runStock(); });
   $('#sk-more').addEventListener('click', () => runStock(true));
   async function runStock(more) {
     const seq = ++sk.seq, grid = $('#sk-grid'), note = $('#sk-note');
-    if (!more) { sk.page = 1; sk.items = []; grid.innerHTML = '<p class="empty">搜尋中…</p>'; }
+    $('#sk-subs').hidden = true; $('#sk-back').hidden = false;
+    $('#sk-crumb').hidden = false; $('#sk-crumb').textContent = sk.label ? `分類：${sk.label}` : `搜尋：${sk.q}`;
+    if (!sk.label && sk.cat) { sk.cat = ''; renderCats(); }
+    if (!more) { sk.page = 1; sk.items = []; selPhoto(-1); grid.innerHTML = '<p class="empty">搜尋中…</p>'; }
     else sk.page++;
     $('#sk-more').hidden = true;
-    if (!(await Stock.anyPhoto())) { grid.innerHTML = ''; note.textContent = '免費圖庫還沒設定好（站長需要在 Vercel 加 Pixabay／Unsplash 金鑰）。可以先用「選擇照片」上傳自己的照片，或到「素材」找內建貼圖。'; return; }
-    const r = await Stock.search(sk.type, sk.q, sk.page);
+    if (!(await Stock.anyPhoto())) { grid.innerHTML = ''; note.textContent = '照片庫還沒設定好（站長需要在 Vercel 加 Pixabay／Unsplash 金鑰）。可以先用「選擇照片」上傳自己的照片，或到「素材」找內建貼圖。'; return; }
+    const r = await Stock.search(sk.type, sk.q, sk.page, sk.pcat);
     if (seq !== sk.seq) return;
     sk.items = sk.items.concat(r.items || []);
     if (!sk.items.length) { grid.innerHTML = ''; note.textContent = '找不到結果，換個關鍵字試試（例如：咖啡、甜點、海邊、辦公室）。'; return; }
-    grid.innerHTML = sk.items.map((it, i) => `<button data-i="${i}" title="${esc(it.author)}"><img loading="lazy" alt="" src="${esc(Stock.thumbURL(it))}"><span>${esc(it.source)}・${esc(it.author)}</span></button>`).join('');
+    grid.innerHTML = sk.items.map((it, i) => `<button data-i="${i}" title="${esc(it.author)}" class="${i === sk.sel ? 'on' : ''}"><img loading="lazy" alt="" src="${esc(Stock.thumbURL(it))}"><span>${esc(it.source)}・${esc(it.author)}</span></button>`).join('');
     $('#sk-more').hidden = (r.items || []).length < 24 || sk.page >= 5;
     const srcs = [...new Set(sk.items.map(x => x.source))].join('、');
-    note.innerHTML = `${r.en && r.en !== sk.q ? `用「${esc(r.en)}」搜尋。` : ''}來源：${esc(srcs)}（免費商用授權，不必標示在海報上）。作者名字在每張圖下方，選用後也會顯示在下方屬性列。`;
+    note.innerHTML = `${!sk.label && r.en && r.en !== sk.q ? `用「${esc(r.en)}」搜尋。` : ''}來源：${esc(srcs)}（免費商用授權，不必標示在海報上）。作者名字在每張圖下方，選用後也會顯示在下方屬性列。`;
   }
-  $('#sk-grid').addEventListener('click', async e => {
-    const b = e.target.closest('button[data-i]'); if (!b) return;
-    const it = sk.items[Number(b.dataset.i)];
-    b.disabled = true;
-    try { await putPhoto(Stock.imgURL(it), Stock.credit(it)); Stock.track(it); } catch (err) { toast('圖片載入失敗，請換一張'); } finally { b.disabled = false; }
-  });
+  // 點照片先選起來，再決定：放進海報、去背再放、當背景
+  function selPhoto(i) {
+    sk.sel = i;
+    $$('#sk-grid button[data-i]').forEach(b => b.classList.toggle('on', Number(b.dataset.i) === i));
+    $('#sk-foot').hidden = i < 0;
+    $('#sk-put').textContent = swap.target ? '換上這張' : '放進海報';
+    $('#sk-cut').textContent = '✂ 去背';
+    $('#sk-bg').hidden = !!swap.target;
+  }
+  $('#sk-grid').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) selPhoto(Number(b.dataset.i)); });
+  async function skAct(btn, fn) {
+    const it = sk.items[sk.sel]; if (!it) return;
+    btn.disabled = true;
+    try { await fn(it); Stock.track(it); } catch (err) { toast('圖片載入失敗，請換一張'); } finally { btn.disabled = false; }
+  }
+  $('#sk-put').addEventListener('click', e => skAct(e.currentTarget, it => putPhoto(Stock.imgURL(it), Stock.credit(it))));
+  $('#sk-bg').addEventListener('click', e => skAct(e.currentTarget, async it => {
+    await Editor.setBgImage(Stock.imgURL(it)); closeSheet(); toast('已設成整張背景；要拿掉請到「背景」');
+  }));
+  // 去背：把照片裡的主體（人物、動物、商品…）拆出來，變成可以單獨擺放的素材
+  $('#sk-cut').addEventListener('click', e => skAct(e.currentTarget, async it => {
+    const t = swap.target, url = Stock.imgURL(it);
+    await Cutout.loadImage(url); // 先確認載得到
+    openSheet('photo'); swap.target = t;
+    $('#sheet-photo h3').textContent = t ? '換照片' : '照片去背';
+    await loadPhoto(url);
+    runCut();
+  }));
 
   // ---------- 匯出 ----------
   const ex = { fmt: 'jpg', dpi: 150, scale: 2, marks: true, last: null };

@@ -212,3 +212,15 @@ input[type=color] { width: 32px; height: 32px; border: 0; padding: 0; background
 .seg button, .chips button, .prow.btns button, .prow select, .pill, .tools button { min-height: 44px; }
 .prow .color { min-height: 44px; }
 .font-list h4 { margin: 8px 2px 0; font-size: 13px; color: var(--sub); }
+/* 照片庫 */
+#sheet-stock .sh-head h3 { flex: 1; }
+.grid.subcats { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.grid.subcats button { min-height: 76px; justify-content: center; gap: 4px; border: 1px solid var(--line); background: var(--card); }
+.grid.subcats button b { font-size: 28px; line-height: 1.1; }
+.grid.subcats button span { font-size: 13px; color: var(--ink); }
+.grid.subcats button.all { background: var(--soft); }
+.grid.subcats button:active { border-color: var(--brand); }
+.crumb { margin: 0 0 8px; font-size: 13px; color: var(--sub); }
+.grid.stock button.on { outline: 3px solid var(--brand); outline-offset: -3px; }
+.grid.stock button.on::after { content: '✓'; position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 14px; display: grid; place-items: center; }
+#sk-foot button { min-height: 44px; }

@@ -94,7 +94,8 @@
   </div>
   <nav class="tools">
     <button data-sheet="image"><b>＋</b><span>加照片</span></button>
-    <button data-sheet="photo"><b>🖼</b><span>照片去背</span></button>
+    <button data-stock id="tool-lib"><b>📷</b><span>照片庫</span></button>
+    <button data-sheet="photo"><b>✂</b><span>去背</span></button>
     <button data-sheet="text"><b>T</b><span>文字</span></button>
     <button data-sheet="shape"><b>◆</b><span>素材</span></button>
     <button data-sheet="bg"><b>▦</b><span>背景</span></button>
@@ -108,7 +109,7 @@
   <div class="sh-head"><h3>照片去背</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-body">
     <label class="big ghost file">選擇照片<input type="file" id="ph-file" accept="image/*"></label>
-    <button class="big ghost" data-stock>從免費圖庫找照片</button>
+    <button class="big ghost" data-stock>📷 從照片庫找照片</button>
     <div id="ph-work" hidden>
       <div class="preview checker"><canvas id="ph-view"></canvas><span id="ph-badge" class="badge">原圖</span></div>
       <button id="ph-cut" class="big">一鍵去背</button>
@@ -134,7 +135,7 @@
   <div class="sh-head"><h3>加照片</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-body">
     <label class="big ghost file">選擇照片<input type="file" id="im-file" accept="image/*"></label>
-    <button class="big ghost" data-stock>從免費圖庫找照片／插畫</button>
+    <button class="big ghost" data-stock>📷 從照片庫找（人物、動物、食物、風景…）</button>
     <div id="im-work" hidden>
       <div class="preview checker"><canvas id="im-view"></canvas></div>
       <div class="row2"><button id="im-put" class="big">放進海報</button><button id="im-bg" class="big ghost">當整張背景</button></div>
@@ -232,12 +233,18 @@
 
 <!-- 免費圖庫：照片、插畫 -->
 <div id="sheet-stock" class="sheet tall" hidden>
-  <div class="sh-head"><h3>免費圖庫</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-head"><button class="ic" id="sk-back" aria-label="回分類" hidden>‹</button><h3>照片庫</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-tools">
-    <form id="sk-form" class="prow"><input id="sk-q" type="search" class="txt" placeholder="輸入關鍵字，例如：咖啡、蛋餅、市集" aria-label="搜尋圖庫"><button class="pill">搜尋</button></form>
+    <form id="sk-form" class="prow"><input id="sk-q" type="search" class="txt" placeholder="搜尋照片，例如：咖啡、柴犬、海邊" aria-label="搜尋照片"><button class="pill">搜尋</button></form>
     <div class="seg small" id="sk-type"><button data-t="photo" class="on">照片</button><button data-t="illustration">插畫</button></div>
+    <div class="chips" id="sk-cats"></div>
   </div>
-  <div class="sh-body"><div class="grid stock" id="sk-grid"></div><button id="sk-more" class="ghost wide" hidden>載入更多</button><p class="hint" id="sk-note"></p></div>
+  <div class="sh-body">
+    <p class="crumb" id="sk-crumb" hidden></p>
+    <div class="grid subcats" id="sk-subs"></div>
+    <div class="grid stock" id="sk-grid"></div><button id="sk-more" class="ghost wide" hidden>載入更多</button><p class="hint" id="sk-note"></p>
+  </div>
+  <div class="sh-foot" id="sk-foot" hidden><button id="sk-cut" class="ghost">✂ 去背</button><button id="sk-bg" class="ghost">當背景</button><button id="sk-put" class="big">放進海報</button></div>
 </div>
 
 <div id="backdrop" class="backdrop" hidden></div>
@@ -254,6 +261,7 @@
 <script src="js/online.js"></script>
 <script src="js/templates.js"></script>
 <script src="js/stock.js"></script>
+<script src="js/photolib.js"></script>
 <script src="js/pro.js"></script>
 <script src="js/store.js"></script>
 <script src="js/cutout.js"></script>

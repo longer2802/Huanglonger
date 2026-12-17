@@ -41,6 +41,12 @@ const run = (fn, query) => new Promise(res => {
   ok(j.source === 'pixabay' && j.en === 'coffee' && j.items[0].proxy === true && calls.some(c => /image_type=photo/.test(c.url)), '照片優先用 Pixabay，中文「咖啡」→ coffee');
   ok(/s-maxage=86400/.test(r.headers['cache-control']), '搜尋結果快取 24 小時');
   ok(!r.body.includes('test-pixabay') && !calls.some(c => /pexels/.test(c.url)), 'Pixabay 金鑰不出現在回應；沒有 Pexels 金鑰就不呼叫 Pexels');
+  calls.length = 0;
+  r = await run(search, { q: 'cat', type: 'photo', cat: 'animals' });
+  ok(calls.some(c => /category=animals/.test(c.url) && /q=cat/.test(c.url)), '照片庫分類：Pixabay 帶 category=animals');
+  calls.length = 0;
+  r = await run(search, { q: 'cat', type: 'photo', cat: 'evil&key=x' });
+  ok(!calls.some(c => /category=/.test(c.url)), '照片庫分類只接受 Pixabay 的分類名稱');
   empty = new Set(['pixabay']); calls.length = 0;
   r = await run(search, { q: '咖啡' });
   ok(r.json().source === 'unsplash' && r.json().items[0].proxy === false && /images\.unsplash\.com/.test(r.json().items[0].full) && r.json().items[0].dl, 'Pixabay 沒結果自動換 Unsplash（官方網址＋下載通知網址）');
