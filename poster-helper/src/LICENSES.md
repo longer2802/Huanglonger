@@ -20,6 +20,21 @@
 
 授權來源：Google Fonts 官方資料庫 github.com/google/fonts（ofl／apache 資料夾）。OFL 字體可免費商用，唯一限制是不能單獨把字體檔拿去販售。
 
+## 線上素材（需要網路，透過對方的免費 API 取得）
+
+| 來源 | 用在 | 授權 |
+|---|---|---|
+| Iconify API（api.iconify.design） | 「貼圖」分類與搜尋 | API 免費；只取下列圖示組 |
+| Fluent Emoji Flat（Microsoft） | 可愛貼圖 | MIT |
+| Noto Emoji（Google） | 搜尋結果 | Apache 2.0 |
+| Firefox OS Emoji（Mozilla） | 搜尋結果 | Apache 2.0 |
+| Flat Color Icons（Icons8） | 搜尋結果 | MIT |
+| DiceBear API（api.dicebear.com） | 「頭像人物」 | API 免費 |
+| DiceBear 風格：Lorelei、Notionists、Open Peeps、Pixel Art、Thumbs | 頭像人物 | CC0 1.0 |
+| DiceBear 風格：Avataaars、Bottts（Pablo Stanley） | 頭像人物 | 作者聲明個人與商業使用免費 |
+
+刻意不放：需要在作品上標示作者的 CC BY／CC BY-SA 組合（Twemoji、OpenMoji、Streamline、DiceBear 的 Adventurer、Big Smile、Micah 等 10 種）。授權資料來源：Iconify collections API、DiceBear 各風格 npm 套件（9.4.3）內的 license 欄位，查核日期 2026-12-17。
+
 ## 素材
 
 線條、形狀、箭頭、對話框、標籤徽章、框線、裝飾（js/assets.js）都是本 App 自行用 SVG 繪製，未使用 Canva 或其他網站的素材；圖示來自 Lucide（ISC 授權）。

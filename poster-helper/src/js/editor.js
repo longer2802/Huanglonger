@@ -107,6 +107,7 @@ const Editor = (() => {
         restoring = false;
         refreshFonts();
         emit('select', null);
+        emit('bg');
         res();
       });
     });
@@ -124,7 +125,7 @@ const Editor = (() => {
   }
   function thumb() {
     const m = 320 / Math.max(canvas.getWidth(), canvas.getHeight());
-    return canvas.toDataURL({ format: 'jpeg', quality: 0.7, multiplier: m });
+    return canvas.toDataURL({ format: isTransparent() ? 'png' : 'jpeg', quality: 0.7, multiplier: m });
   }
 
   // ---- 開檔 ----
@@ -247,6 +248,34 @@ const Editor = (() => {
     o.set('ac', c);
     o.dirty = true;
   }
+  // 線上貼圖、頭像：SVG 轉成的圖片網址；kind=sticker，不能換色（本來就是彩色的）
+  function addSticker(url, name, ratio = 0.3) {
+    return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
+      if (!img || !img.width) return rej(new Error('貼圖放不進去，請檢查網路'));
+      const { W, H } = dims();
+      const s = (Math.min(W, H) * ratio) / Math.max(img.width, img.height);
+      img.set({ scaleX: s, scaleY: s, kind: 'sticker', an: name });
+      res(add(img));
+    }));
+  }
+  // 背景照片：鋪滿整張（等比例放大、多的裁掉），放在背景色上面、其他東西下面，不會被誤點拖走
+  const bgPhoto = () => canvas.getObjects().find(o => o.id === 'bgphoto') || null;
+  function setBgImage(url) {
+    return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
+      if (!img || !img.width) return rej(new Error('照片放不進去'));
+      const { W, H } = dims();
+      const s = Math.max(W / img.width, H / img.height);
+      img.set({ id: 'bgphoto', kind: 'bgphoto', originX: 'center', originY: 'center', left: W / 2, top: H / 2, scaleX: s, scaleY: s, selectable: false, evented: false, hoverCursor: 'default' });
+      const old = bgPhoto();
+      if (old) canvas.remove(old);
+      canvas.insertAt(img, 1);
+      canvas.discardActiveObject();
+      canvas.requestRenderAll();
+      emit('select', null);
+      res(img);
+    }));
+  }
+  function removeBgImage() { const o = bgPhoto(); if (o) { canvas.remove(o); canvas.requestRenderAll(); } }
   function addImage(url) {
     return new Promise((res, rej) => fabric.Image.fromURL(url, img => {
       if (!img || !img.width) return rej(new Error('圖片放不進去'));
@@ -281,7 +310,7 @@ const Editor = (() => {
   function forward() { const o = active(); if (!o) return; canvas.bringForward(o); commit(o); }
   function backward() {
     const o = active(); if (!o) return;
-    if (canvas.getObjects().indexOf(o) <= 1) return; // 不能壓到背景下面
+    if (canvas.getObjects().indexOf(o) <= (bgPhoto() ? 2 : 1)) return; // 不能壓到背景（和背景照片）下面
     canvas.sendBackwards(o); commit(o);
   }
   function center() {
@@ -303,20 +332,28 @@ const Editor = (() => {
   }
   function remove() { const o = active(); if (!o) return; canvas.remove(o); canvas.discardActiveObject(); canvas.requestRenderAll(); emit('select', null); }
   function select(o) { canvas.setActiveObject(o); canvas.requestRenderAll(); emit('select', o); }
-  function layers() { return canvas.getObjects().filter(o => o.id !== 'bg').reverse(); }
+  function layers() { return canvas.getObjects().filter(o => o.id !== 'bg' && o.id !== 'bgphoto').reverse(); }
 
   // ---- 背景 ----
-  function setBg(c) { bgRect.set('fill', c); commit(bgRect); }
+  const CLEAR = 'rgba(0,0,0,0)';
+  function setBg(c) { bgRect.set('fill', c); commit(bgRect); emit('bg'); }
+  function setTransparent() { setBg(CLEAR); }
+  function isTransparent() {
+    if (!bgRect || bgPhoto()) return false;
+    const f = bgRect.fill;
+    return f === CLEAR || f === 'transparent' || f === '' || f == null;
+  }
   function setBgGradient(c1, c2) {
     const { H } = dims();
     bgRect.set('fill', new fabric.Gradient({ type: 'linear', gradientUnits: 'pixels', coords: { x1: 0, y1: 0, x2: 0, y2: H }, colorStops: [{ offset: 0, color: c1 }, { offset: 1, color: c2 }] }));
     commit(bgRect);
+    emit('bg');
   }
 
   return {
     init, on, dims, fit, create, open, close, saveNow, undo, redo, canUndo, canRedo,
     addText, addShape, addAsset, addImage, setColor, colorOf, setText, forward, backward, center, duplicate, remove, select, layers,
-    setBg, setBgGradient, isText,
+    setBg, setBgGradient, setTransparent, isTransparent, setBgImage, removeBgImage, hasBgImage: () => !!bgPhoto(), addSticker, isText,
     getCanvas: () => canvas, getDoc: () => doc, getZoom: () => zoom,
     getName: () => (draft ? draft.name : ''), setName: n => { if (draft) { draft.name = n; scheduleSave(); } },
   };

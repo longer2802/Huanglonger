@@ -20,11 +20,13 @@ const Exporter = (() => {
   }
 
   // 用另一張畫布照「精確像素」重畫一次（避免螢幕畫布取整數造成比例誤差）
-  function renderExact(c, outW, outH) {
+  // keepAlpha：PNG 保留透明背景；JPG／PDF 不支援透明，墊白底（不然透明處會變黑）
+  function renderExact(c, outW, outH, keepAlpha) {
     const d = Editor.dims();
     const el = document.createElement('canvas');
     const sc = new fabric.StaticCanvas(el, { width: outW, height: outH, enableRetinaScaling: false, renderOnAddRemove: false });
     return new Promise(res => sc.loadFromJSON(c.toJSON(['id', 'kind']), () => {
+      if (!keepAlpha) sc.backgroundColor = '#ffffff';
       sc.setViewportTransform([outW / d.W, 0, 0, outH / d.H, 0, 0]);
       sc.renderAll();
       res(sc.lowerCanvasEl);
@@ -36,7 +38,7 @@ const Exporter = (() => {
     c.discardActiveObject();
     c.renderAll();
     const p = plan(dpi);
-    const el = await renderExact(c, p.outW, p.outH);
+    const el = await renderExact(c, p.outW, p.outH, fmt === 'png');
     let blob, ext;
     if (fmt === 'pdf') {
       const jpg = el.toDataURL('image/jpeg', 0.92);

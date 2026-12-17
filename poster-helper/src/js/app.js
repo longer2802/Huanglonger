@@ -182,7 +182,14 @@
     if (name === 'font') renderFonts();
     if (name === 'text') Fonts.loadPreviews(Object.values(TEXT_PRESETS).map(p => p.label + p.text).join(''));
     if (name === 'shape') renderAssets();
-    if (name === 'export') { $('#ex-result').hidden = true; renderExportInfo(); }
+    if (name === 'bg') renderBgState();
+    if (name === 'image') { $('#im-work').hidden = !im.src; }
+    if (name === 'export') {
+      $('#ex-result').hidden = true;
+      // 透明背景：自動改成 PNG（只有 PNG 能存透明）
+      if (Editor.isTransparent() && ex.fmt !== 'png') { ex.fmt = 'png'; segPick('#ex-fmt', $('#ex-fmt [data-f=png]')); }
+      renderExportInfo();
+    }
   }
   function closeSheet() {
     $$('.sheet').forEach(s => (s.hidden = true));
@@ -204,26 +211,108 @@
     const b = e.target.closest('button'); if (!b) return;
     Editor.addText(b.dataset.t); closeSheet();
   }));
-  // 素材庫
-  const as = { g: Assets.groups()[0], q: '' };
+  // 素材庫：線上可愛貼圖（Iconify）、頭像人物（DiceBear）、自己畫的素材、線條圖示
+  const TABS = [
+    ...Online.STICKERS.map(([g]) => ({ key: 'st:' + g, label: g, tag: '貼圖' })),
+    { key: 'avatar', label: '頭像人物', tag: '人物' },
+    ...Assets.groups().map(g => ({ key: 'as:' + g, label: g.replace('圖示・', ''), tag: g.startsWith('圖示・') ? '線條圖示' : '' })),
+  ];
+  const as = { tab: TABS[0].key, q: '', style: Online.AVATAR_STYLES[0].s, seeds: Online.randomSeeds(16), seq: 0 };
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const stickerBtn = (name, label) => `<button data-st="${esc(name)}" data-label="${esc(label)}" title="${esc(label)}"><img loading="lazy" alt="" src="${Online.iconUrl(name)}"><span>${esc(label.split(' ')[0])}</span></button>`;
+  const assetBtn = a => `<button data-id="${a.id}" title="${esc(a.name)}">${Assets.svg(a, a.color)}<span>${esc(a.name.split(' ')[0])}</span></button>`;
   function renderAssets() {
-    $('#as-tabs').innerHTML = Assets.groups().map(g => `<button data-g="${g}" class="${!as.q && g === as.g ? 'on' : ''}">${g.replace('圖示・', '')}${g.startsWith('圖示・') ? '<small>圖示</small>' : ''}</button>`).join('');
-    const list = as.q ? Assets.search(as.q) : Assets.ALL.filter(a => a.group === as.g);
-    $('#as-grid').innerHTML = list.length ? list.map(a =>
-      `<button data-id="${a.id}" title="${a.name}">${Assets.svg(a, a.color)}<span>${a.name.split(' ')[0]}</span></button>`).join('')
-      : '<p class="empty">找不到，換個字試試看（例如：咖啡、箭頭、星星、框）。</p>';
-    $('#as-note').textContent = as.q ? `找到 ${list.length} 個` : `共 ${Assets.ALL.length} 個素材。加到海報後，點一下就能換顏色、放大縮小、旋轉。`;
+    $('#as-tabs').innerHTML = TABS.map(t => `<button data-k="${t.key}" class="${!as.q && t.key === as.tab ? 'on' : ''}">${t.label}${t.tag ? `<small>${t.tag}</small>` : ''}</button>`).join('');
+    $('#as-styles').hidden = true;
+    const grid = $('#as-grid'), note = $('#as-note');
+    if (as.q) return renderSearch();
+    if (as.tab.startsWith('st:')) {
+      const m = Online.STICKERS.find(([g]) => 'st:' + g === as.tab)[1];
+      grid.innerHTML = Object.entries(m).map(([k, v]) => stickerBtn('fluent-emoji-flat:' + k, v)).join('');
+      note.textContent = '彩色可愛貼圖（Fluent Emoji，MIT 授權可商用），需要網路。想找別的，在上面搜尋，例如：貓、蛋糕、聖誕、cat。';
+    } else if (as.tab === 'avatar') {
+      $('#as-styles').hidden = false;
+      $('#as-styles').innerHTML = Online.AVATAR_STYLES.map(x => `<button data-s="${x.s}" class="${x.s === as.style ? 'on' : ''}">${x.name}</button>`).join('') + '<button data-more class="more">換一批 ↻</button>';
+      grid.innerHTML = as.seeds.map(seed => `<button data-av="${seed}" title="頭像"><img loading="lazy" alt="" src="${Online.avatarUrl(as.style, seed)}"></button>`).join('');
+      note.textContent = '頭像人物由 DiceBear 產生（只選 CC0／可商用風格），每按「換一批」就是新的一組，需要網路。';
+    } else {
+      grid.innerHTML = Assets.ALL.filter(a => 'as:' + a.group === as.tab).map(assetBtn).join('');
+      note.textContent = `內建 ${Assets.ALL.length} 個素材（不用網路）。加到海報後，點一下就能換顏色、放大縮小、旋轉。`;
+    }
+  }
+  async function renderSearch() {
+    const q = as.q, seq = ++as.seq, grid = $('#as-grid'), note = $('#as-note');
+    const local = Assets.search(q);
+    const localSt = [];
+    Online.STICKERS.forEach(([, m]) => Object.entries(m).forEach(([k, v]) => { if (v.includes(q) || k.includes(q.toLowerCase())) localSt.push(['fluent-emoji-flat:' + k, v]); }));
+    const head = localSt.map(([n, v]) => stickerBtn(n, v)).join('') + local.map(assetBtn).join('');
+    grid.innerHTML = head + '<p class="empty" id="as-wait">線上搜尋中…</p>';
+    note.textContent = '';
+    let more = '', msg = '';
+    try {
+      const { list, en } = await Online.search(q);
+      const seen = new Set(localSt.map(x => x[0]));
+      more = list.filter(x => !seen.has(x.name)).map(x => stickerBtn(x.name, x.label)).join('');
+      msg = en ? `線上貼圖用「${en}」搜尋，找到 ${list.length} 個。` : '線上貼圖找不到這個中文，換英文試試（例如 cat、cake、flower）。';
+    } catch (e) { msg = '線上貼圖需要網路，目前只顯示內建素材。'; }
+    if (seq !== as.seq) return;
+    grid.innerHTML = (head + more) || '<p class="empty">找不到，換個字試試看（例如：咖啡、貓、箭頭、星星、cat）。</p>';
+    note.textContent = msg;
   }
   $('#as-tabs').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    as.g = b.dataset.g; as.q = ''; $('#as-q').value = ''; renderAssets();
+    as.tab = b.dataset.k; as.q = ''; $('#as-q').value = ''; renderAssets();
     $('#as-grid').parentElement.scrollTop = 0;
   });
-  $('#as-q').addEventListener('input', e => { as.q = e.target.value; renderAssets(); });
-  $('#as-grid').addEventListener('click', async e => {
-    const b = e.target.closest('button[data-id]'); if (!b) return;
-    await Editor.addAsset(b.dataset.id); closeSheet();
+  $('#as-styles').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.s) as.style = b.dataset.s;
+    as.seeds = Online.randomSeeds(16);
+    renderAssets();
   });
+  let qT;
+  $('#as-q').addEventListener('input', e => { clearTimeout(qT); qT = setTimeout(() => { as.q = e.target.value.trim(); renderAssets(); }, 350); });
+  $('#as-grid').addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    b.disabled = true;
+    try {
+      if (b.dataset.id) await Editor.addAsset(b.dataset.id);
+      else if (b.dataset.st) await Editor.addSticker(await Online.svgDataUrl(Online.iconUrl(b.dataset.st)), b.dataset.label.split(' ')[0]);
+      else if (b.dataset.av) await Editor.addSticker(await Online.svgDataUrl(Online.avatarUrl(as.style, b.dataset.av)), '頭像', 0.4);
+      else return;
+      closeSheet();
+    } catch (err) { toast(err.message || '加不進去，請檢查網路'); }
+    finally { b.disabled = false; }
+  });
+
+  // 加照片（不去背）：放進海報，或鋪滿當背景
+  const im = { src: null };
+  $('#im-file').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { im.src = await Cutout.loadImage(f, 2400); im.png = /png|webp|gif/.test(f.type); } catch (err) { toast(err.message); return; }
+    const c = $('#im-view'); c.width = im.src.width; c.height = im.src.height; c.getContext('2d').drawImage(im.src, 0, 0);
+    $('#im-work').hidden = false;
+  });
+  // PNG（可能有透明的部分，例如已經去背的圖）照原樣保留透明；一般照片轉 JPG 省空間
+  const photoURL = (c, png) => (png ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.9));
+  $('#im-put').addEventListener('click', async () => { if (!im.src) return; await Editor.addImage(photoURL(im.src, im.png)); closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉'); });
+  $('#im-bg').addEventListener('click', async () => { if (!im.src) return; await Editor.setBgImage(photoURL(im.src, im.png)); closeSheet(); toast('已設成整張背景；要拿掉請到「背景」'); });
+  $('#bg-photo').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { const c = await Cutout.loadImage(f, 2400); await Editor.setBgImage(photoURL(c, /png|webp|gif/.test(f.type))); closeSheet(); toast('已設成整張背景'); } catch (err) { toast(err.message); }
+  });
+  $('#bg-photo-del').addEventListener('click', () => { Editor.removeBgImage(); renderBgState(); toast('已拿掉背景照片'); });
+  $('#bg-clear').addEventListener('click', () => {
+    if (Editor.hasBgImage()) Editor.removeBgImage();
+    Editor.setTransparent(); renderBgState(); toast('背景已改成透明；下載時請選 PNG');
+  });
+  function renderBgState() {
+    $('#bg-photo-del').hidden = !Editor.hasBgImage();
+    $('#bg-clear').classList.toggle('on', Editor.isTransparent());
+    $('#canvasWrap').classList.toggle('see-through', Editor.isTransparent());
+  }
+  Editor.on('bg', renderBgState);
+
   // 背景
   const SW = ['#ffffff', '#fff8ec', '#fde2c3', '#f4a261', '#e76f51', '#d62828', '#ffd60a', '#e9c46a', '#a7c957', '#2a9d8f', '#457b9d', '#1d3557', '#6d597a', '#3d2c2e', '#1d1d1d', '#f1f1f1'];
   $('#bg-swatches').innerHTML = SW.map(c => `<button data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join('');
@@ -240,7 +329,7 @@
     ls.forEach(o => {
       const row = document.createElement('div');
       row.className = 'layer';
-      const label = Editor.isText(o) ? `文字：${o.text.slice(0, 12)}` : o.kind === 'asset' ? `素材：${(o.an || '').split(' ')[0]}` : KIND[o.kind] || '物件';
+      const label = Editor.isText(o) ? `文字：${o.text.slice(0, 12)}` : (o.kind === 'asset' || o.kind === 'sticker') ? `素材：${(o.an || '').split(' ')[0]}` : KIND[o.kind] || '物件';
       row.innerHTML = `<span></span><button data-a="up">上移</button><button data-a="down">下移</button>`;
       row.querySelector('span').textContent = label;
       row.addEventListener('click', e => {
@@ -324,6 +413,10 @@
     const webp = c.toDataURL('image/webp', 0.9);
     return webp.startsWith('data:image/webp') ? webp : c.toDataURL('image/png');
   }
+  $('#ph-png').addEventListener('click', () => {
+    if (!ph.result) return;
+    ph.result.toBlob(b => { if (b) Exporter.download(b, '去背圖.png'); toast('已下載透明背景 PNG'); }, 'image/png');
+  });
   $('#ph-put').addEventListener('click', async () => { if (!ph.result) return; await Editor.addImage(imgURL(ph.result)); closeSheet(); toast('已放進海報，可拖曳、用角落圓點縮放旋轉'); });
   $('#ph-raw').addEventListener('click', async () => { if (!ph.src) return; await Editor.addImage(ph.src.toDataURL('image/jpeg', 0.9)); closeSheet(); });
 
@@ -338,6 +431,7 @@
     s += '。';
     if (p.note) s += p.note;
     if (ex.fmt === 'pdf') s += ' PDF 為 RGB 螢幕色，送印前請印刷廠轉 CMYK 並確認出血。';
+    if (Editor.isTransparent()) s += ex.fmt === 'png' ? ' 背景是透明的，下載後可以疊在別的圖片或影片上。' : ' 注意：JPG／PDF 不能存透明，背景會變成白色；要透明請選 PNG。';
     $('#ex-info').textContent = s;
   }
   $('#ex-fmt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; segPick('#ex-fmt', b); ex.fmt = b.dataset.f; $('#ex-result').hidden = true; renderExportInfo(); });
@@ -367,6 +461,6 @@
   }
 
   // 自動測試用的入口（不影響一般使用）
-  window.App = { Editor, Cutout, Exporter, Store, Fonts, Assets, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
+  window.App = { Editor, Cutout, Exporter, Store, Fonts, Assets, Online, loadPhoto, runCut, openSheet, closeSheet, show, ph, ex };
   show('home');
 })();

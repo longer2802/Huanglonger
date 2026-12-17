@@ -76,6 +76,7 @@
     </div>
   </div>
   <nav class="tools">
+    <button data-sheet="image"><b>＋</b><span>加照片</span></button>
     <button data-sheet="photo"><b>🖼</b><span>照片去背</span></button>
     <button data-sheet="text"><b>T</b><span>文字</span></button>
     <button data-sheet="shape"><b>◆</b><span>素材</span></button>
@@ -102,10 +103,24 @@
         <h4>修毛邊</h4>
         <label class="sl"><span>收縮邊緣</span><input type="range" id="ph-shrink" min="0" max="10" value="1"></label>
         <label class="sl"><span>羽化（柔邊）</span><input type="range" id="ph-feather" min="0" max="10" value="1"></label>
+        <button id="ph-png" class="ghost wide">只要去背圖：直接下載透明 PNG</button>
       </div>
     </div>
   </div>
   <div class="sh-foot" id="ph-foot" hidden><button id="ph-raw" class="ghost">不去背直接放</button><button id="ph-put" class="big" disabled>放進海報</button></div>
+</div>
+
+<!-- 加照片（不去背） -->
+<div id="sheet-image" class="sheet" hidden>
+  <div class="sh-head"><h3>加照片</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-body">
+    <label class="big ghost file">選擇照片<input type="file" id="im-file" accept="image/*"></label>
+    <div id="im-work" hidden>
+      <div class="preview checker"><canvas id="im-view"></canvas></div>
+      <div class="row2"><button id="im-put" class="big">放進海報</button><button id="im-bg" class="big ghost">當整張背景</button></div>
+      <p class="hint">「放進海報」：照片原樣放上去，可以拖曳、縮放、旋轉。「當整張背景」：照片鋪滿整張海報，放在最底下，不會被誤點拖走；要拿掉請到「背景」。要去背請用「照片去背」。</p>
+    </div>
+  </div>
 </div>
 
 <!-- 文字 -->
@@ -124,6 +139,7 @@
   <div class="sh-tools">
     <input id="as-q" type="search" class="txt" placeholder="搜尋素材，例如：咖啡、箭頭、愛心、標籤" aria-label="搜尋素材">
     <div id="as-tabs" class="chips"></div>
+    <div id="as-styles" class="chips small" hidden></div>
   </div>
   <div class="sh-body"><div class="grid assets" id="as-grid"></div><p class="hint" id="as-note"></p></div>
 </div>
@@ -139,6 +155,10 @@
 <div id="sheet-bg" class="sheet" hidden>
   <div class="sh-head"><h3>背景</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-body">
+    <h4>透明背景</h4>
+    <button id="bg-clear" class="clear-btn"><span class="checker-dot"></span><b>透明</b><small>下載時選 PNG，背景就是透明的，去背後可以拿去別的地方用</small></button>
+    <h4>背景照片</h4>
+    <div class="row2"><label class="big ghost file">選照片當背景<input type="file" id="bg-photo" accept="image/*"></label><button id="bg-photo-del" class="big ghost" hidden>拿掉背景照片</button></div>
     <h4>純色</h4>
     <div class="swatches" id="bg-swatches"></div>
     <label class="row"><span>自選顏色</span><input type="color" id="bg-pick" value="#ffffff"></label>
@@ -181,6 +201,7 @@
 <script src="js/fonts.js"></script>
 <script src="js/icons.js"></script>
 <script src="js/assets.js"></script>
+<script src="js/online.js"></script>
 <script src="js/store.js"></script>
 <script src="js/cutout.js"></script>
 <script src="js/editor.js"></script>

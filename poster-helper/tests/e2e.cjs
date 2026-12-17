@@ -92,13 +92,18 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   await p.click('.tools [data-sheet=shape]');
   await p.waitForTimeout(400);
   await shot('03-assets-shapes');
-  await p.click('#as-tabs [data-g="標籤徽章"]');
+  await p.click('#as-tabs [data-k="as:標籤徽章"]');
   await shot('04-assets-badges');
   await p.fill('#as-q', '咖啡');
-  const found = await p.$$eval('#as-grid button', bs => bs.map(b => b.dataset.id));
+  await p.waitForSelector('#as-wait', { state: 'detached', timeout: 15000 }).catch(() => {});
+  await p.waitForTimeout(800);
+  const found = await p.$$eval('#as-grid button', bs => bs.map(b => b.dataset.id || b.dataset.st));
   ok(found.includes('i-coffee'), '搜尋「咖啡」找到咖啡圖示');
+  ok(found.includes('fluent-emoji-flat:hot-beverage'), '搜尋「咖啡」也找到可愛咖啡貼圖');
+  ok(found.some(x => /^(noto|fxemoji|flat-color-icons|fluent-emoji-flat):/.test(x || '') && x !== 'fluent-emoji-flat:hot-beverage'), '搜尋「咖啡」有線上 Iconify 結果：' + found.filter(x => /:/.test(x || '')).length + ' 個');
   await p.fill('#as-q', '');
-  await p.click('#as-tabs [data-g="圖示・餐飲"]');
+  await p.waitForTimeout(500);
+  await p.click('#as-tabs [data-k="as:圖示・餐飲"]');
   await shot('05-assets-icons');
   await p.click('#as-grid [data-id="i-coffee"]');
   await p.waitForTimeout(500);
@@ -106,15 +111,15 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   await p.evaluate(() => { const i = document.querySelector('#p-color'); i.value = '#2a9d8f'; i.dispatchEvent(new Event('input')); });
   ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); return o.ac === '#2a9d8f' && (o.type === 'group' ? o.getObjects() : [o]).every(x => !x.rs || x.stroke === '#2a9d8f'); }), '素材換色');
   await p.click('.tools [data-sheet=shape]');
-  await p.click('#as-tabs [data-g="對話框"]');
+  await p.click('#as-tabs [data-k="as:對話框"]');
   await p.click('#as-grid [data-id="b-round"]');
   await p.waitForTimeout(400);
   await p.click('.tools [data-sheet=shape]');
-  await p.click('#as-tabs [data-g="標籤徽章"]');
+  await p.click('#as-tabs [data-k="as:標籤徽章"]');
   await p.click('#as-grid [data-id="t-burst"]');
   await p.waitForTimeout(400);
   await p.click('.tools [data-sheet=shape]');
-  await p.click('#as-tabs [data-g="裝飾"]');
+  await p.click('#as-tabs [data-k="as:裝飾"]');
   await p.click('#as-grid [data-id="d-sparkles"]');
   await p.waitForTimeout(400);
   await p.click('.tools [data-sheet=layer]');
@@ -132,6 +137,82 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   await p.evaluate(() => App.Editor.getCanvas().discardActiveObject().renderAll());
   await shot('06-canvas');
 
+  // 可愛貼圖（Iconify）
+  await p.click('.tools [data-sheet=shape]');
+  await p.click('#as-tabs [data-k="st:動物"]');
+  await p.waitForTimeout(1500);
+  const imgsOk = await p.$$eval('#as-grid img', xs => xs.length && xs.slice(0, 8).every(i => i.complete && i.naturalWidth > 0));
+  ok(imgsOk, '可愛貼圖預覽圖都有載入');
+  await shot('08-stickers');
+  await p.click('#as-grid [data-st="fluent-emoji-flat:cat-face"]');
+  await p.waitForTimeout(1500);
+  ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); return o && o.kind === 'sticker' && o.an === '貓'; }), '加入貓咪貼圖');
+  // 頭像人物（DiceBear）
+  await p.click('.tools [data-sheet=shape]');
+  await p.click('#as-tabs [data-k="avatar"]');
+  await p.click('#as-styles [data-s="notionists"]');
+  await p.waitForTimeout(2500);
+  ok(await p.$$eval('#as-grid img', xs => xs.length === 16 && xs.slice(0, 4).every(i => i.complete && i.naturalWidth > 0)), '頭像人物 16 個都有載入');
+  await shot('09-avatars');
+  await p.click('#as-grid [data-av]');
+  await p.waitForTimeout(1500);
+  ok(await p.evaluate(() => App.Editor.getCanvas().getActiveObject()?.kind === 'sticker'), '加入頭像人物');
+  // 每個 DiceBear 風格都能用
+  const styleBad = await p.evaluate(async () => {
+    const bad = [];
+    for (const x of App.Online.AVATAR_STYLES) { try { await App.Online.svgDataUrl(App.Online.avatarUrl(x.s, 'test')); } catch (e) { bad.push(x.s); } }
+    return bad;
+  });
+  ok(styleBad.length === 0, '7 種頭像風格都能下載' + (styleBad.length ? '：' + styleBad.join(',') : ''));
+  // 加照片：用程式畫一張測試照片
+  const photo = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 600; const g = c.getContext('2d'); const gr = g.createLinearGradient(0, 0, 800, 600); gr.addColorStop(0, '#2a9d8f'); gr.addColorStop(1, '#e9c46a'); g.fillStyle = gr; g.fillRect(0, 0, 800, 600); g.fillStyle = '#fff'; g.beginPath(); g.arc(400, 300, 120, 0, 7); g.fill(); return c.toDataURL('image/jpeg', 0.9).split(',')[1]; });
+  const file = { name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(photo, 'base64') };
+  await p.click('.tools [data-sheet=image]');
+  await p.setInputFiles('#im-file', file);
+  await p.waitForSelector('#im-work:not([hidden])');
+  await p.click('#im-put');
+  await p.waitForTimeout(800);
+  ok(await p.evaluate(() => App.Editor.getCanvas().getActiveObject()?.kind === 'photo'), '加照片（不去背）放進海報');
+  await p.click('.tools [data-sheet=image]');
+  await p.click('#im-bg');
+  await p.waitForTimeout(800);
+  ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getObjects()[1]; return o.id === 'bgphoto' && !o.selectable && Math.round(o.getScaledWidth()) >= Math.round(App.Editor.dims().W); }), '照片當整張背景，鋪滿且在最底層');
+  await p.click('.tools [data-sheet=layer]');
+  ok(!(await p.$$eval('#layer-list .layer span', x => x.map(y => y.textContent).join())).includes('bgphoto'), '圖層清單不列出背景照片');
+  await p.click('#sheet-layer [data-close]');
+  await p.evaluate(() => App.Editor.getCanvas().discardActiveObject().renderAll());
+  await shot('10-bgphoto');
+  await p.click('.tools [data-sheet=bg]');
+  ok(await p.isVisible('#bg-photo-del'), '背景面板出現「拿掉背景照片」');
+  await shot('11-bg-sheet');
+  // 透明背景
+  await p.click('#bg-clear');
+  await p.waitForTimeout(400);
+  ok(await p.evaluate(() => App.Editor.isTransparent() && !App.Editor.hasBgImage()), '背景改成透明（背景照片一起拿掉）');
+  ok(await p.evaluate(() => document.querySelector('#canvasWrap').classList.contains('see-through')), '畫布顯示透明格子');
+  await shot('12-transparent');
+  const alpha = async fmt => p.evaluate(async fmt => {
+    const r = await App.Exporter.make(fmt, 72);
+    const bmp = await createImageBitmap(r.blob);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+    return Array.from(g.getImageData(2, 2, 1, 1).data);
+  }, fmt);
+  const pngPx = await alpha('png');
+  ok(pngPx[3] === 0, `PNG 角落是透明的（alpha=${pngPx[3]}）`);
+  const jpgPx = await alpha('jpg');
+  ok(jpgPx[0] > 245 && jpgPx[1] > 245 && jpgPx[2] > 245, `JPG 透明處變白底（${jpgPx.slice(0, 3)}）`);
+  await p.click('#sheet-bg [data-close]');
+  await p.click('#btn-export');
+  ok(await p.$eval('#ex-fmt .on', b => b.dataset.f) === 'png', '透明背景時匯出自動選 PNG');
+  ok((await p.textContent('#ex-info')).includes('透明'), '匯出說明提到透明');
+  await p.click('#sheet-export [data-close]');
+  await p.click('#btn-undo');
+  await p.waitForTimeout(500);
+  await p.click('#btn-redo');
+  await p.waitForTimeout(500);
+  ok(await p.evaluate(() => App.Editor.isTransparent()), '復原／重做後透明背景還在');
+
   // 存檔後重開
   await p.click('#btn-home');
   await p.waitForTimeout(800);
@@ -139,7 +220,8 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   await p.waitForTimeout(3000);
   const re = await p.evaluate(() => App.Editor.getCanvas().getObjects().map(o => o.kind === 'asset' ? 'asset' : o.type));
   console.log('重開物件', JSON.stringify(re));
-  ok(re.filter(x => x === 'asset').length === 4 && re.includes('i-text'), '草稿重開，素材和文字都在');
+  ok(re.filter(x => x === 'asset').length === 4 && re.includes('i-text') && re.filter(x => x === 'image').length >= 3, '草稿重開，素材、貼圖、照片和文字都在');
+  ok(await p.evaluate(() => App.Editor.isTransparent()), '草稿重開後還是透明背景');
   ok(await p.evaluate(() => document.fonts.check('400 40px "Dela Gothic One"', '可愛標題')), '重開後自動載入用到的字體');
 
   // 匯出

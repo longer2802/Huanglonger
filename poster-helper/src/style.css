@@ -151,3 +151,22 @@ input[type=color] { width: 32px; height: 32px; border: 0; padding: 0; background
 .grid.assets svg { width: 44px; height: 44px; overflow: visible; }
 .grid.assets span { font-size: 11px; color: var(--sub); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #as-q { -webkit-appearance: none; }
+
+/* 線上貼圖、頭像 */
+.grid.assets img { width: 44px; height: 44px; object-fit: contain; display: block; }
+.grid.assets button[data-av] { padding: 6px; }
+.grid.assets button[data-av] img { width: 64px; height: 64px; border-radius: 12px; background: var(--card); }
+.grid.assets button:disabled { opacity: .5; }
+.chips.small button { padding: 5px 10px; font-size: 13px; background: var(--card); border: 1px solid var(--line); }
+.chips.small button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.chips.small .more { color: var(--brand); border-color: var(--brand); }
+
+/* 透明背景：畫布底下顯示灰白格子，表示是透明的 */
+.cwrap.see-through { background: repeating-conic-gradient(#d9d9d9 0 25%, #fff 0 50%) 0 0/16px 16px; }
+.clear-btn { width: 100%; display: grid; grid-template-columns: 40px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 2px solid transparent; }
+.clear-btn.on { border-color: var(--brand); background: #fff4ef; }
+.clear-btn .checker-dot { grid-row: span 2; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line); background: repeating-conic-gradient(#d9d9d9 0 25%, #fff 0 50%) 0 0/12px 12px; }
+.clear-btn small { color: var(--sub); font-size: 12px; line-height: 1.4; }
+#sheet-bg .row2 .big { font-size: 15px; padding: 12px; }
+.tools button { min-width: 0; }
+.tools button span { white-space: nowrap; }
