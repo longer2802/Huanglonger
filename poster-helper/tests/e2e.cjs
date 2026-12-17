@@ -36,12 +36,12 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
       const u = new URL(r.request().url());
       apiCalls.push(u.pathname + u.search);
       const json = o => r.fulfill({ contentType: 'application/json', body: JSON.stringify(o) });
-      if (u.pathname === '/api/status') return json({ pexels: true, unsplash: true, pixabay: false });
+      if (u.pathname === '/api/status') return json({ pexels: false, unsplash: true, pixabay: true });
       if (u.pathname === '/api/search') {
         const q = u.searchParams.get('q'), page = +u.searchParams.get('page') || 1;
         const items = Array.from({ length: 24 }, (_, i) => i % 2
           ? { id: 'unsplash-' + i, source: 'Unsplash', author: '測試作者' + i, thumb: base + 'tpl/shop-05.jpg', full: base + 'tpl/shop-05.jpg?' + page + '-' + i, proxy: false, dl: 'https://api.unsplash.com/photos/x' + i + '/download' }
-          : { id: 'pexels-' + i, source: 'Pexels', author: '攝影師' + i, thumb: 'https://images.pexels.com/t' + i + '.jpg', full: 'https://images.pexels.com/f' + page + '-' + i + '.jpg', proxy: true });
+          : { id: 'pexels-' + i, source: 'Pixabay', author: '攝影師' + i, thumb: 'https://cdn.pixabay.com/t' + i + '.jpg', full: 'https://cdn.pixabay.com/f' + page + '-' + i + '.jpg', proxy: true });
         return json({ items, en: /[\u4e00-\u9fff]/.test(q) ? 'coffee' : q, q });
       }
       if (u.pathname === '/api/img') return r.fulfill({ contentType: 'image/jpeg', body: /f\d+-[02468]|t[02468]/.test(u.searchParams.get('u')) ? jpg : jpg2 });
@@ -345,7 +345,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   ok(pf.w === 1080 && pf.h === 1350 && pf.size === 'ig45', '進階範本預設 IG 1080×1350');
   ok(pf.texts.includes('芒果綿綿冰') && pf.texts.includes('$129'), '範例文字是真的繁中內容');
   ok(pf.tool, '進階範本會出現「版型」工具');
-  ok(pf.ph === false && /Pexels|Unsplash/.test(pf.credit || ''), '圖庫有金鑰時自動配照片，並記下出處：' + pf.credit);
+  ok(pf.ph === false && /Pixabay|Unsplash/.test(pf.credit || ''), '圖庫有金鑰時自動配照片，並記下出處：' + pf.credit);
   ok(pf.qr, '有 QR Code');
   await shot('31-pro-editor');
   // 換一張
@@ -413,7 +413,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   await p.fill('#sk-q', '咖啡');
   await p.click('#sk-form button');
   await p.waitForSelector('#sk-grid button', { timeout: 10000 });
-  ok(await p.$$eval('#sk-grid button', bs => bs.length === 24 && /Pexels・攝影師0/.test(bs[0].textContent)), '圖庫結果每張都有來源與作者');
+  ok(await p.$$eval('#sk-grid button', bs => bs.length === 24 && /Pixabay・攝影師0/.test(bs[0].textContent)), '圖庫結果每張都有來源與作者');
   ok(/coffee/.test(await p.textContent('#sk-note')), '中文關鍵字自動翻成英文搜尋');
   await p.click('#sk-grid button[data-i="3"]');
   await p.waitForTimeout(1000);

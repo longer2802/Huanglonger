@@ -1,5 +1,6 @@
 // 素材搜尋代理：/api/search?type=photo|illustration&q=關鍵字&page=1[&src=pexels|unsplash|pixabay]
-// 照片：Pexels（主要）→ Unsplash → Pixabay；插畫：Pixabay。哪個沒設定金鑰或失敗，就自動換下一個。
+// 照片：Pixabay（主要）→ Unsplash（輔助）→ Pexels（選用，有設定 PEXELS_API_KEY 才會用）；插畫：Pixabay。
+// 哪個沒設定金鑰或失敗，就自動換下一個；全部都沒有就回空結果，前端改用內建素材。
 const { send, getJSON, toEnglish } = require('./_lib');
 const UTM = 'utm_source=poster_helper&utm_medium=referral';
 const SOURCES = {
@@ -38,7 +39,7 @@ module.exports = async (req, res) => {
   const en = await toEnglish(q);
   if (!en) return send(res, 200, { items: [], en: '', q });
   const order = type === 'illustration' ? [['pixabay', 'illustration'], ['pixabay', 'vector']]
-    : src && SOURCES[src] ? [[src]] : [['pexels'], ['unsplash'], ['pixabay']];
+    : src && SOURCES[src] ? [[src]] : [['pixabay', 'photo'], ['unsplash'], ['pexels']];
   const tried = [];
   for (const [name, kind] of order) {
     try {

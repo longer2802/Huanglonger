@@ -3,15 +3,16 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++; console.log('FAIL', m); } };
 const calls = [];
 let mode = 'ok';
+let empty = new Set(); // 這些來源回空結果
 global.fetch = async (url, opts = {}) => {
   calls.push({ url: String(url), headers: (opts && opts.headers) || {} });
   const u = new URL(url);
   const J = o => ({ ok: true, status: 200, headers: new Map([['content-type', 'application/json']]), json: async () => o });
   if (mode === 'fail') return { ok: false, status: 500, headers: new Map(), json: async () => ({}) };
-  if (u.hostname === 'api.pexels.com') return J(mode === 'empty' ? { photos: [] } : { photos: [{ id: 1, width: 10, height: 10, photographer: 'A', photographer_url: 'x', url: 'y', avg_color: '#fff', src: { medium: 'https://images.pexels.com/m.jpg', large2x: 'https://images.pexels.com/l.jpg' } }] });
+  if (u.hostname === 'api.pexels.com') return J(empty.has('pexels') ? { photos: [] } : { photos: [{ id: 1, width: 10, height: 10, photographer: 'A', photographer_url: 'x', url: 'y', avg_color: '#fff', src: { medium: 'https://images.pexels.com/m.jpg', large2x: 'https://images.pexels.com/l.jpg' } }] });
   if (u.hostname === 'api.unsplash.com' && u.pathname.includes('/download')) return J({ url: 'z' });
-  if (u.hostname === 'api.unsplash.com') return J({ results: [{ id: 'u1', width: 1, height: 1, color: '#000', urls: { small: 's', raw: 'https://images.unsplash.com/r?ixid=1' }, links: { html: 'h', download_location: 'https://api.unsplash.com/photos/u1/download' }, user: { name: 'B', links: { html: 'p' } } }] });
-  if (u.hostname === 'pixabay.com') return J({ hits: [{ id: 9, imageWidth: 1, imageHeight: 1, user: 'C', user_id: 3, pageURL: 'q', webformatURL: 'https://cdn.pixabay.com/w.jpg', largeImageURL: 'https://pixabay.com/l.jpg' }] });
+  if (u.hostname === 'api.unsplash.com') return J(empty.has('unsplash') ? { results: [] } : { results: [{ id: 'u1', width: 1, height: 1, color: '#000', urls: { small: 's', raw: 'https://images.unsplash.com/r?ixid=1' }, links: { html: 'h', download_location: 'https://api.unsplash.com/photos/u1/download' }, user: { name: 'B', links: { html: 'p' } } }] });
+  if (u.hostname === 'pixabay.com') return J(empty.has('pixabay') ? { hits: [] } : { hits: [{ id: 9, imageWidth: 1, imageHeight: 1, user: 'C', user_id: 3, pageURL: 'q', webformatURL: 'https://cdn.pixabay.com/w.jpg', largeImageURL: 'https://pixabay.com/l.jpg' }] });
   if (u.hostname === 'api.mymemory.translated.net') return J({ responseData: { translatedText: 'Night Market' } });
   if (u.hostname === 'www.thecolorapi.com') return J({ colors: [{ hex: { value: '#111111' } }, { hex: { value: '#222222' } }] });
   if (u.hostname === 'images.pexels.com') return { ok: true, status: 200, headers: new Map([['content-type', 'image/jpeg']]), arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
@@ -30,19 +31,28 @@ const run = (fn, query) => new Promise(res => {
   ok(JSON.stringify(r.json()) === '{"pexels":false,"unsplash":false,"pixabay":false}', '沒有金鑰：status 全部 false');
   r = await run(search, { q: '咖啡' });
   ok(r.json().items.length === 0 && r.json().fallback && /s-maxage=300/.test(r.headers['cache-control']), '沒有金鑰：搜尋回空結果（前端改用內建素材），短暫快取');
-  // 有金鑰
-  process.env.PEXELS_API_KEY = 'test-pexels'; process.env.UNSPLASH_ACCESS_KEY = 'test-unsplash'; process.env.PIXABAY_API_KEY = 'test-pixabay';
+  // 目前的設定：只有 Pixabay、Unsplash（Pexels 暫停發新金鑰）
+  process.env.UNSPLASH_ACCESS_KEY = 'test-unsplash'; process.env.PIXABAY_API_KEY = 'test-pixabay';
   r = await run(status, {});
-  ok(r.json().pexels && r.json().unsplash && r.json().pixabay && !/test-/.test(r.body), 'status 只回 true/false，不含金鑰');
+  ok(!r.json().pexels && r.json().unsplash && r.json().pixabay && !/test-/.test(r.body), 'status 只回 true/false，不含金鑰（沒有 Pexels 也正常）');
   calls.length = 0;
   r = await run(search, { q: '咖啡', type: 'photo' });
   let j = r.json();
-  ok(j.source === 'pexels' && j.en === 'coffee' && j.items[0].proxy === true, '照片優先用 Pexels，中文「咖啡」→ coffee');
+  ok(j.source === 'pixabay' && j.en === 'coffee' && j.items[0].proxy === true && calls.some(c => /image_type=photo/.test(c.url)), '照片優先用 Pixabay，中文「咖啡」→ coffee');
   ok(/s-maxage=86400/.test(r.headers['cache-control']), '搜尋結果快取 24 小時');
-  ok(calls[0].headers.Authorization === 'test-pexels' && !r.body.includes('test-'), 'Pexels 金鑰只放在伺服器請求標頭，回應不含金鑰');
-  mode = 'empty';
+  ok(!r.body.includes('test-pixabay') && !calls.some(c => /pexels/.test(c.url)), 'Pixabay 金鑰不出現在回應；沒有 Pexels 金鑰就不呼叫 Pexels');
+  empty = new Set(['pixabay']); calls.length = 0;
   r = await run(search, { q: '咖啡' });
-  ok(r.json().source === 'unsplash' && r.json().items[0].proxy === false && /images\.unsplash\.com/.test(r.json().items[0].full) && r.json().items[0].dl, 'Pexels 沒結果自動換 Unsplash（官方網址＋下載通知網址）');
+  ok(r.json().source === 'unsplash' && r.json().items[0].proxy === false && /images\.unsplash\.com/.test(r.json().items[0].full) && r.json().items[0].dl, 'Pixabay 沒結果自動換 Unsplash（官方網址＋下載通知網址）');
+  ok(calls.some(c => c.headers.Authorization === 'Client-ID test-unsplash') && !r.body.includes('test-unsplash'), 'Unsplash 金鑰只在伺服器請求標頭');
+  empty = new Set(['pixabay', 'unsplash']);
+  r = await run(search, { q: '咖啡' });
+  ok(r.json().items.length === 0 && r.json().fallback && r.json().tried.includes('pexels:沒有金鑰'), '都沒結果、Pexels 沒金鑰：略過 Pexels，回空結果不報錯');
+  // 之後補上 Pexels 金鑰：自動啟用（排在後面當選用來源）
+  process.env.PEXELS_API_KEY = 'test-pexels'; calls.length = 0;
+  r = await run(search, { q: '咖啡' });
+  ok(r.json().source === 'pexels' && calls.some(c => c.headers.Authorization === 'test-pexels') && !r.body.includes('test-pexels'), '補上 PEXELS_API_KEY 後自動啟用 Pexels');
+  empty = new Set();
   mode = 'ok';
   r = await run(search, { q: '咖啡', type: 'illustration' });
   ok(r.json().source === 'pixabay' && calls.some(c => /image_type=illustration/.test(c.url)) && !r.body.includes('test-pixabay'), '插畫用 Pixabay，金鑰不外流');

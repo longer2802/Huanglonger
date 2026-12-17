@@ -596,7 +596,7 @@
     swap.target = t;
     $('#sheet-stock h3').textContent = swap.target ? '從圖庫換照片' : '免費圖庫';
     if (!sk.q && t && t.kw) { sk.q = t.kw; $('#sk-q').value = ''; runStock(); return; }
-    if (!sk.items.length) $('#sk-note').textContent = '輸入中文或英文關鍵字搜尋。照片來自 Pexels、Unsplash、Pixabay，可免費商用、不必在海報上標示作者。';
+    if (!sk.items.length) $('#sk-note').textContent = '輸入中文或英文關鍵字搜尋。照片來自 Pixabay、Unsplash，可免費商用、不必在海報上標示作者。';
   }
   $$('[data-stock]').forEach(b => b.addEventListener('click', () => { const t = swap.target; openStock(false); swap.target = t; $('#sheet-stock h3').textContent = t ? '從圖庫換照片' : '免費圖庫'; }));
   $('#sk-form').addEventListener('submit', e => { e.preventDefault(); sk.q = $('#sk-q').value.trim(); if (sk.q) runStock(); });
@@ -607,7 +607,7 @@
     if (!more) { sk.page = 1; sk.items = []; grid.innerHTML = '<p class="empty">搜尋中…</p>'; }
     else sk.page++;
     $('#sk-more').hidden = true;
-    if (!(await Stock.anyPhoto())) { grid.innerHTML = ''; note.textContent = '免費圖庫還沒設定好（站長需要在 Vercel 加 Pexels／Pixabay／Unsplash 金鑰）。可以先用「選擇照片」上傳自己的照片，或到「素材」找內建貼圖。'; return; }
+    if (!(await Stock.anyPhoto())) { grid.innerHTML = ''; note.textContent = '免費圖庫還沒設定好（站長需要在 Vercel 加 Pixabay／Unsplash 金鑰）。可以先用「選擇照片」上傳自己的照片，或到「素材」找內建貼圖。'; return; }
     const r = await Stock.search(sk.type, sk.q, sk.page);
     if (seq !== sk.seq) return;
     sk.items = sk.items.concat(r.items || []);
