@@ -6,8 +6,10 @@
 <title>海報小幫手</title>
 <meta name="theme-color" content="#c8553d">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="海報小幫手">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +20,7 @@
 
 <!-- 首頁 -->
 <section id="v-home" class="view">
-  <header class="top"><h1>海報小幫手</h1><span class="chip">暫名</span></header>
+  <header class="top"><h1 class="brand"><img src="icon.svg" alt="" width="32" height="32">海報小幫手</h1></header>
   <main class="pad">
     <button id="btn-new" class="big">＋ 開新海報</button>
     <button id="btn-tpl" class="big ghost tpl-btn">從範本開始<small>初階 105 款＋進階 105 款（可換尺寸、配色）</small></button>
