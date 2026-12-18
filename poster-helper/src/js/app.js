@@ -168,7 +168,6 @@
     const isImg = o.type === 'image';
     $('#p-swap').hidden = !isImg || o.kind === 'qr';
     $('#p-swap').textContent = o.kind === 'logo' ? '上傳 Logo' : '換照片';
-    $('#p-crop').hidden = !Editor.isFramed(o);
     $('#p-crop-row').hidden = !(Editor.isCropping() && Editor.getCanvas().getActiveObject() === o);
     $('#p-next').hidden = !(o.kind === 'photo' && o.kw);
     $('#p-stock').hidden = !(isImg && o.kind === 'photo');
@@ -232,7 +231,6 @@
     const b = e.target.closest('button[data-act]'); if (!b) return;
     if (b.dataset.act === 'swap') return startSwap();
     if (b.dataset.act === 'next') return nextPhoto();
-    if (b.dataset.act === 'crop') return startCrop();
     if (b.dataset.act === 'stock') { swap.target = Editor.getCanvas().getActiveObject(); return openStock(); }
     ({ forward: Editor.forward, backward: Editor.backward, center: Editor.center, dup: Editor.duplicate, del: Editor.remove })[b.dataset.act]();
   });
@@ -243,20 +241,12 @@
   const swap = { target: null };
   function startSwap() {
     const o = Editor.getCanvas().getActiveObject(); if (!o || o.type !== 'image') return;
-    Editor.cropEnd();
     swap.target = o;
     $('#p-file').click();
   }
-  // 移動照片：相框固定，手指拖曳調整照片位置，拉桿放大
-  function startCrop(quiet) {
-    const o = Editor.getCanvas().getActiveObject();
-    if (!Editor.cropStart(o)) return;
-    $('#p-zoom').value = Math.round(Editor.cropZoom() * 100);
-    if (!quiet) toast('用手指拖曳照片調整位置，拉桿可以放大；好了按「完成」');
-  }
-  Editor.on('crop', on => { $('#p-crop-row').hidden = !on; $('#p-crop').hidden = on || !Editor.isFramed(Editor.getCanvas().getActiveObject()); });
+  // 相框照片：選到就能按住拖曳調整位置，拉桿放大
+  Editor.on('crop', on => { $('#p-crop-row').hidden = !on; if (on) $('#p-zoom').value = Math.round(Editor.cropZoom() * 100); });
   $('#p-zoom').addEventListener('input', e => Editor.cropSet(Number(e.target.value) / 100));
-  $('#p-crop-ok').addEventListener('click', () => Editor.cropEnd());
   // 換照片：直接打開手機相簿，選好就放進原本的框
   $('#p-file').addEventListener('change', async e => {
     const f = e.target.files[0]; e.target.value = '';
@@ -267,7 +257,7 @@
       const png = /png|webp|gif/.test(f.type);
       const url = c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.9);
       const img = await Editor.replaceImage(t, url);
-      if (Editor.isFramed(img)) { startCrop(true); toast('已換好照片！用手指拖曳可以調整位置，好了按「完成」', 3600); }
+      if (Editor.isFramed(img)) toast('已換好照片！按住照片拖曳可以調整位置', 3200);
       else toast(img.kind === 'logo' ? '已換好 Logo' : '已換成你的照片，可拖曳、縮放');
     } catch (err) { toast(err.message || '照片放不進去，請換一張'); }
   });

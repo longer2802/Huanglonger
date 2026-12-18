@@ -19,14 +19,23 @@ const Editor = (() => {
     });
     canvas = new fabric.Canvas('cv', { preserveObjectStacking: true, selection: false, allowTouchScrolling: false });
     ['object:added', 'object:modified', 'object:removed'].forEach(e => canvas.on(e, onChange));
-    const sel = () => { if (crop && canvas.getActiveObject() !== crop.o) cropEnd(); emit('select', canvas.getActiveObject() || null); };
+    // 相框照片：選到就直接進入「拖曳移動照片」（框固定，像繪圖軟體一樣按住拖曳調整裁切位置）
+    const sel = () => {
+      const o = canvas.getActiveObject();
+      if (crop && o !== crop.o) cropEnd();
+      if (o && !crop && isFramed(o)) cropStart(o);
+      emit('select', o || null);
+    };
     canvas.on('selection:created', sel);
     canvas.on('selection:updated', sel);
     canvas.on('selection:cleared', sel);
     canvas.on('object:moving', snap);
     canvas.on('mouse:up', () => drawGuides(false, false));
     // 移動相框裡的照片：手指拖曳只動照片內容，框不動
-    canvas.on('mouse:down', e => { if (crop) { if (e.target === crop.o) crop.last = canvas.getPointer(e.e); else cropEnd(); } });
+    canvas.on('mouse:down', e => {
+      if (!crop && e.target && e.target === canvas.getActiveObject() && isFramed(e.target)) cropStart(e.target);
+      if (crop && e.target === crop.o) crop.last = canvas.getPointer(e.e);
+    });
     canvas.on('mouse:move', e => {
       if (!crop || !crop.last) return;
       const o = crop.o, p = canvas.getPointer(e.e);
@@ -524,7 +533,7 @@ const Editor = (() => {
   let crop = null;
   const clampN = (v, a, b) => Math.max(a, Math.min(Math.max(a, b), v));
   const natural = o => { const el = o.getElement(); return { nw: el.naturalWidth || el.width, nh: el.naturalHeight || el.height }; };
-  const isFramed = o => !!(o && o.type === 'image' && o.kind === 'photo' && !o.ph && o.lid && o.width && natural(o).nw);
+  const isFramed = o => !!(o && o.type === 'image' && o.kind === 'photo' && o.lid && o.width && natural(o).nw);
   function cropStart(o) {
     if (!isFramed(o)) return false;
     if (crop) cropEnd();

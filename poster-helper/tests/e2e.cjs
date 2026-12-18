@@ -471,10 +471,16 @@ const ok = (c, m) => { if (c) { pass++; console.log('PASS', m); } else { fail++;
   const fr2 = await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); const r = o.getCenterPoint(); return { x: r.x, y: r.y, w: o.getScaledWidth(), cx: o.cropX, cy: o.cropY, zoom: App.Editor.cropZoom() }; });
   ok(Math.abs(fr2.x - fr0.x) < 1 && Math.abs(fr2.y - fr0.y) < 1 && Math.abs(fr2.w - fr0.w) < 1, '拖曳時相框不動');
   ok(Math.abs(fr2.zoom - 2) < 0.01 && (fr2.cx !== fr1.cx || fr2.cy !== fr1.cy), '照片放大 2 倍並跟著手指移動');
-  await p.click('#p-crop-ok');
-  ok(await p.isHidden('#p-crop-row') && !(await p.evaluate(() => App.Editor.isCropping())), '按「完成」結束移動照片');
-  ok(await p.isVisible('#p-crop'), '相框照片隨時可以按「移動照片」再調整');
-  ok(await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); return !o.lockMovementX && o.hasControls; }), '結束後相框可以照常拖曳');
+  await p.evaluate(() => App.Editor.getCanvas().discardActiveObject());
+  await p.waitForTimeout(200);
+  ok(await p.isHidden('#p-crop-row') && !(await p.evaluate(() => App.Editor.isCropping())), '點別處就離開調整');
+  ok(await p.evaluate(() => App.Editor.getCanvas().getObjects().every(o => !o.lockMovementX)), '離開後沒有殘留鎖定');
+  // 沒先選取，直接按住相框照片拖曳：框不動、照片跟著移動
+  await p.mouse.move(sx, sy); await p.mouse.down(); await p.mouse.move(sx - 40, sy - 25, { steps: 6 }); await p.mouse.up();
+  const fr3 = await p.evaluate(() => { const o = App.Editor.getCanvas().getActiveObject(); const r = o.getCenterPoint(); return { x: r.x, y: r.y, cx: o.cropX, cy: o.cropY, crop: App.Editor.isCropping() }; });
+  ok(fr3.crop && Math.abs(fr3.x - fr0.x) < 1 && Math.abs(fr3.y - fr0.y) < 1 && (fr3.cx !== fr2.cx || fr3.cy !== fr2.cy), '直接按住照片拖曳就能移動裁切位置，相框不動');
+  ok(await p.isVisible('#p-crop-row'), '選到相框照片就出現放大拉桿');
+  ok((await p.textContent('#btn-export')) === '下載' && (await p.textContent('#btn-undo')).includes('復原') && (await p.textContent('#btn-redo')).includes('重做'), '上方按鈕：復原、重做、下載');
   // QR Code、Logo、雙面名片、名片 PDF 裁切線
   await p.click('#btn-home'); await p.waitForTimeout(800);
   await p.click('#btn-tpl'); await p.click('#tpl-level [data-l="pro"]'); await p.click('#tpl-tabs [data-c="card"]');

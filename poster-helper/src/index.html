@@ -71,9 +71,9 @@
     <button class="ic" id="btn-home" aria-label="回首頁">‹</button>
     <input id="ename" class="ename" maxlength="40" aria-label="海報名稱">
     <span id="save-state" class="save-state"></span>
-    <button class="ic" id="btn-undo" aria-label="復原">↶</button>
-    <button class="ic" id="btn-redo" aria-label="重做">↷</button>
-    <button class="pill" id="btn-export">匯出</button>
+    <button class="ic hist" id="btn-undo" aria-label="復原"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><small>復原</small></button>
+    <button class="ic hist" id="btn-redo" aria-label="重做"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><small>重做</small></button>
+    <button class="pill" id="btn-export">下載</button>
   </header>
   <div id="stage" class="stage"><div id="canvasWrap" class="cwrap"><canvas id="cv"></canvas><svg id="guides"></svg></div></div>
   <div id="props" class="props" hidden>
@@ -84,14 +84,13 @@
       <label class="fs">字級<input type="range" id="p-fs" min="8" max="300"></label>
     </div>
     <div class="prow" id="p-qr-row" hidden><span class="lbl">QR 連結</span><input id="p-qr" class="txt" type="url" inputmode="url" placeholder="https://" aria-label="QR Code 連結"><button id="p-qr-ok" class="pill">更新</button></div>
-    <div class="prow" id="p-crop-row" hidden><span class="lbl">拖曳移動</span><label class="fs">放大<input type="range" id="p-zoom" min="100" max="400" value="100" aria-label="放大照片"></label><button id="p-crop-ok" class="pill">完成</button></div>
+    <div class="prow" id="p-crop-row" hidden><span class="lbl">按住照片拖曳可移動位置</span><label class="fs">放大<input type="range" id="p-zoom" min="100" max="400" value="100" aria-label="放大照片"></label></div>
     <p class="credit" id="p-credit" hidden></p>
     <input type="file" id="p-file" accept="image/*" hidden>
     <div class="prow btns">
       <label class="color" id="p-color-wrap"><input type="color" id="p-color"><span>顏色</span></label>
       <button data-act="forward">上移</button><button data-act="backward">下移</button>
       <button data-act="swap" id="p-swap" hidden>換照片</button>
-      <button data-act="crop" id="p-crop" hidden>移動照片</button>
       <button data-act="next" id="p-next" hidden>換一張 ↻</button>
       <button data-act="stock" id="p-stock" hidden>圖庫找圖</button>
       <button data-act="center">置中</button><button data-act="dup">複製</button><button data-act="del" class="danger">刪除</button>
@@ -199,9 +198,9 @@
   <div class="sh-body"><div id="layer-list" class="layer-list"></div></div>
 </div>
 
-<!-- 匯出 -->
+<!-- 下載 -->
 <div id="sheet-export" class="sheet" hidden>
-  <div class="sh-head"><h3>匯出</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
+  <div class="sh-head"><h3>下載</h3><button class="ic" data-close aria-label="關閉">✕</button></div>
   <div class="sh-body">
     <h4>檔案格式</h4>
     <div class="seg" id="ex-fmt"><button data-f="jpg" class="on">JPG</button><button data-f="png">PNG</button><button data-f="pdf">PDF</button></div>
