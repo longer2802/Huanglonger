@@ -1,170 +1,479 @@
-// 資料只存在本機（localStorage），附 JSON / CSV 匯出匯入
-import type { Entry, MonthSettings } from './calc'
-import { ymd } from './parse'
+// 資料只存在本機（localStorage）。V2 資料結構＋V1 相容轉換＋JSON/CSV 備份
+import { CATS, METHODS, SUBS, SUB_MAP, catOf, type Cat, type Method } from './categories'
+import { addDays, daysInMonth, monthOf, ymd } from './date'
+import type { DraftTxn, MemoryRule, Vendor } from './ledger-parser'
+
+export type { Vendor, MemoryRule }
+
+export interface Txn {
+  id: string
+  date: string // YYYY-MM-DD 交易（入帳／進貨）日期
+  cat: Cat
+  sub: string
+  name: string
+  vendorId?: string
+  amount: number
+  method?: Method
+  /** 收入＝已入帳；支出＝已付款 */
+  paid: boolean
+  /** 實際收付款日期（現金流依此計算） */
+  paidDate?: string
+  note?: string
+  batchId?: string
+  source?: 'voice' | 'text' | 'manual' | 'import' | 'migrated' | 'sample'
+  createdAt: number
+}
+
+export interface MonthSettings {
+  rent: number
+  utilities: number
+  payroll: number
+  otherFixed: number
+  avgTicket: number
+  openDays: number
+  /** 期初／期末庫存（選填，兩者都有才計算營業利潤） */
+  invStart: number | null
+  invEnd: number | null
+}
 
 export interface AppData {
-  version: 1
+  version: 2
   shopName: string
   onboarded: boolean
-  /** 目前是否為範例資料 */
-  sample?: boolean
+  sample: boolean
   months: Record<string, MonthSettings>
-  entries: Entry[]
+  txns: Txn[]
+  vendors: Vendor[]
+  rules: MemoryRule[]
 }
 
-const KEY = 'boss-radar:v1'
+export const KEY_V2 = 'boss-radar:v2'
+export const KEY_V1 = 'boss-radar:v1'
 
 export const DEFAULT_SETTINGS: MonthSettings = {
-  rent: 0, utilities: 0, payroll: 0, otherFixed: 0,
-  mode: 'margin', marginPct: 60, avgTicket: 150, openDays: 26,
+  rent: 0, utilities: 0, payroll: 0, otherFixed: 0, avgTicket: 120, openDays: 26, invStart: null, invEnd: null,
 }
 
-export const emptyData = (): AppData => ({ version: 1, shopName: '', onboarded: false, months: {}, entries: [] })
+export const emptyData = (): AppData => ({
+  version: 2, shopName: '', onboarded: false, sample: false, months: {}, txns: [], vendors: [], rules: [],
+})
 
-export function load(): AppData {
+export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+
+// ---------- 讀寫 ----------
+export function load(storage: Pick<Storage, 'getItem'> = localStorage): AppData {
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return emptyData()
-    return sanitize(JSON.parse(raw))
+    const v2 = storage.getItem(KEY_V2)
+    if (v2) return sanitize(JSON.parse(v2))
+    const v1 = storage.getItem(KEY_V1)
+    if (v1) return migrateV1(JSON.parse(v1))
   } catch {
-    return emptyData()
+    /* 損毀資料不覆蓋，回到空白 */
   }
+  return emptyData()
 }
 
-export function save(d: AppData): boolean {
+/** 寫入 V2；舊版 V1 資料保留不刪除，方便回復 */
+export function save(d: AppData, storage: Pick<Storage, 'setItem'> = localStorage): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(d))
+    storage.setItem(KEY_V2, JSON.stringify(d))
     return true
   } catch {
     return false
   }
 }
 
-export const monthKey = (date: string) => date.slice(0, 7)
-
-/** 取得某月設定；沒有就沿用最近一個較早月份，再沒有就用預設值 */
-export function settingsFor(d: AppData, month: string): MonthSettings {
-  if (d.months[month]) return d.months[month]
-  const prev = Object.keys(d.months).filter((k) => k < month).sort().pop()
-  const any = prev ?? Object.keys(d.months).sort()[0]
-  return any ? { ...d.months[any] } : { ...DEFAULT_SETTINGS }
-}
-
-export const entriesIn = (d: AppData, month: string) => d.entries.filter((e) => monthKey(e.date) === month)
-
-export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-
-function n(v: unknown): number {
+// ---------- 清理與相容 ----------
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const n0 = (v: unknown) => {
   const x = Number(v)
   return Number.isFinite(x) && x >= 0 ? Math.round(x) : 0
 }
+const nOrNull = (v: unknown) => (v === null || v === undefined || v === '' ? null : n0(v))
+const str = (v: unknown, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '')
+const isMethod = (m: unknown): m is Method => typeof m === 'string' && m in METHODS
 
-function sanitizeSettings(s: Partial<MonthSettings> | undefined): MonthSettings {
+export function sanitizeSettings(s: Partial<MonthSettings> | undefined): MonthSettings {
   const b = { ...DEFAULT_SETTINGS, ...(s ?? {}) }
   return {
-    rent: n(b.rent), utilities: n(b.utilities), payroll: n(b.payroll), otherFixed: n(b.otherFixed),
-    mode: b.mode === 'actual' ? 'actual' : 'margin',
-    marginPct: Math.min(100, Math.max(0, Number(b.marginPct) || 0)),
-    avgTicket: n(b.avgTicket), openDays: Math.min(31, n(b.openDays)),
+    rent: n0(b.rent), utilities: n0(b.utilities), payroll: n0(b.payroll), otherFixed: n0(b.otherFixed),
+    avgTicket: n0(b.avgTicket), openDays: Math.min(31, n0(b.openDays)),
+    invStart: nOrNull(b.invStart), invEnd: nOrNull(b.invEnd),
   }
 }
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+function sanitizeTxn(t: Partial<Txn>): Txn | null {
+  if (!t || typeof t.date !== 'string' || !DATE_RE.test(t.date)) return null
+  const sub = typeof t.sub === 'string' && SUB_MAP[t.sub] ? t.sub : null
+  if (!sub) return null
+  return {
+    id: str(t.id, 40) || newId(),
+    date: t.date,
+    cat: catOf(sub)!,
+    sub,
+    name: str(t.name) || SUB_MAP[sub].label,
+    vendorId: str(t.vendorId, 40) || undefined,
+    amount: n0(t.amount),
+    method: isMethod(t.method) ? t.method : undefined,
+    paid: t.paid !== false,
+    paidDate: typeof t.paidDate === 'string' && DATE_RE.test(t.paidDate) ? t.paidDate : undefined,
+    note: str(t.note, 200) || undefined,
+    batchId: str(t.batchId, 40) || undefined,
+    source: t.source,
+    createdAt: Number.isFinite(Number(t.createdAt)) && t.createdAt !== undefined ? Number(t.createdAt) : Date.now(),
+  }
+}
+
+function sanitizeVendor(v: Partial<Vendor>): Vendor | null {
+  const name = str(v?.name, 40).trim()
+  if (!name) return null
+  return {
+    id: str(v.id, 40) || newId(),
+    name,
+    aliases: Array.isArray(v.aliases) ? v.aliases.map((a) => str(a, 40).trim()).filter(Boolean).slice(0, 20) : [],
+    sub: typeof v.sub === 'string' && catOf(v.sub) ? v.sub : 'otherSupplier',
+    method: isMethod(v.method) ? v.method : undefined,
+    terms: v.terms === 'monthly' ? 'monthly' : 'cash',
+    createdAt: Number.isFinite(Number(v.createdAt)) && v.createdAt !== undefined ? Number(v.createdAt) : Date.now(),
+  }
+}
 
 export function sanitize(raw: unknown): AppData {
-  const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<AppData>
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<AppData> & { entries?: unknown }
+  if (o.version !== 2 && Array.isArray(o.entries)) return migrateV1(o)
   const months: Record<string, MonthSettings> = {}
-  for (const [k, v] of Object.entries(o.months ?? {})) {
-    if (/^\d{4}-\d{2}$/.test(k)) months[k] = sanitizeSettings(v)
-  }
-  const entries: Entry[] = Array.isArray(o.entries)
-    ? o.entries
-        .filter((e) => e && typeof e.date === 'string' && DATE_RE.test(e.date))
-        .map((e) => ({
-          id: typeof e.id === 'string' && e.id ? e.id : newId(),
-          date: e.date, revenue: n(e.revenue), purchase: n(e.purchase),
-          note: typeof e.note === 'string' ? e.note.slice(0, 200) : undefined,
-        }))
-    : []
+  for (const [k, v] of Object.entries(o.months ?? {})) if (/^\d{4}-\d{2}$/.test(k)) months[k] = sanitizeSettings(v)
   return {
-    version: 1,
-    shopName: typeof o.shopName === 'string' ? o.shopName.slice(0, 40) : '',
+    version: 2,
+    shopName: str(o.shopName, 40),
     onboarded: Boolean(o.onboarded),
     sample: Boolean(o.sample),
-    months, entries,
+    months,
+    txns: (Array.isArray(o.txns) ? o.txns : []).map(sanitizeTxn).filter((t): t is Txn => t !== null),
+    vendors: (Array.isArray(o.vendors) ? o.vendors : []).map(sanitizeVendor).filter((v): v is Vendor => v !== null),
+    rules: (Array.isArray(o.rules) ? o.rules : [])
+      .filter((r) => r && typeof r.keyword === 'string' && r.keyword.trim() && catOf(r.sub))
+      .map((r) => ({ keyword: r.keyword.trim().slice(0, 40), sub: r.sub })),
   }
 }
 
-// ---------- 匯出／匯入 ----------
+interface V1Entry {
+  id?: string
+  date?: string
+  revenue?: number
+  purchase?: number
+  note?: string
+}
+
+/** V1（每日營收／進貨兩個數字）→ V2 交易明細；不改動原始 V1 資料 */
+export function migrateV1(raw: unknown): AppData {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as {
+    shopName?: string; onboarded?: boolean; sample?: boolean; months?: Record<string, Partial<MonthSettings>>; entries?: V1Entry[]
+  }
+  const d = emptyData()
+  d.shopName = str(o.shopName, 40)
+  d.onboarded = Boolean(o.onboarded)
+  d.sample = Boolean(o.sample)
+  for (const [k, v] of Object.entries(o.months ?? {})) if (/^\d{4}-\d{2}$/.test(k)) d.months[k] = sanitizeSettings(v)
+  for (const e of o.entries ?? []) {
+    if (!e || typeof e.date !== 'string' || !DATE_RE.test(e.date)) continue
+    const base = { date: e.date, paid: true, paidDate: e.date, source: 'migrated' as const, createdAt: Date.now(), note: str(e.note, 200) || undefined }
+    if (n0(e.revenue) > 0)
+      d.txns.push({ ...base, id: `${e.id ?? newId()}-r`, cat: 'income', sub: 'sales', name: '營業收入', amount: n0(e.revenue) })
+    if (n0(e.purchase) > 0)
+      d.txns.push({ ...base, id: `${e.id ?? newId()}-p`, cat: 'purchase', sub: 'otherSupplier', name: '進貨', amount: n0(e.purchase) })
+  }
+  return d
+}
+
+// ---------- 月設定 ----------
+/** 沒有設定的月份沿用最近一個較早月份（庫存不沿用） */
+export function settingsFor(d: AppData, month: string): MonthSettings {
+  if (d.months[month]) return d.months[month]
+  const prev = Object.keys(d.months).filter((k) => k < month).sort().pop() ?? Object.keys(d.months).sort()[0]
+  return prev ? { ...d.months[prev], invStart: null, invEnd: null } : { ...DEFAULT_SETTINGS }
+}
+
+export const txnsIn = (d: AppData, month: string) => d.txns.filter((t) => monthOf(t.date) === month)
+
+// ---------- 廠商 ----------
+const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase()
+
+export function findVendor(vendors: Vendor[], name: string): Vendor | undefined {
+  const k = norm(name)
+  if (!k) return undefined
+  return vendors.find((v) => norm(v.name) === k || v.aliases.some((a) => norm(a) === k))
+}
+
+export function vendorName(d: AppData, t: Txn): string | undefined {
+  return t.vendorId ? d.vendors.find((v) => v.id === t.vendorId)?.name : undefined
+}
+
+// ---------- 批次記帳 ----------
+export class CommitError extends Error {}
+
+/**
+ * 把確認頁的草稿一次寫入。同一個 batchId 只會寫一次（避免重複點擊造成重複記帳）。
+ * 待確認的草稿會讓整批失敗，不會只存一半。
+ */
+export function commitDrafts(d: AppData, drafts: DraftTxn[], batchId: string, source: Txn['source'] = 'text'): AppData {
+  if (d.txns.some((t) => t.batchId === batchId)) return d
+  const bad = drafts.filter((x) => x.pending.length || !x.sub || !x.cat || x.amount === null || x.amount <= 0)
+  if (bad.length) throw new CommitError(`還有 ${bad.length} 筆待確認`)
+  const vendors = d.vendors.map((v) => ({ ...v, aliases: [...v.aliases] }))
+  let rules = [...d.rules]
+  const now = Date.now()
+  const txns: Txn[] = drafts.map((x, i) => {
+    let vendorId: string | undefined
+    if (x.cat === 'purchase') {
+      const vname = (x.vendor || x.name).trim()
+      let v = findVendor(vendors, vname)
+      if (!v) {
+        v = { id: newId(), name: vname, aliases: [], sub: x.sub!, method: x.method, terms: 'cash', createdAt: now }
+        vendors.push(v)
+      } else if (x.remember) {
+        v.sub = x.sub!
+      }
+      vendorId = v.id
+    } else if (x.remember && x.name.trim()) {
+      rules = [...rules.filter((r) => r.keyword !== x.name.trim()), { keyword: x.name.trim(), sub: x.sub! }]
+    }
+    return {
+      id: `${batchId}-${i}`,
+      date: x.date,
+      cat: x.cat!,
+      sub: x.sub!,
+      name: x.name.trim() || SUB_MAP[x.sub!].label,
+      vendorId,
+      amount: x.amount!,
+      method: x.method,
+      paid: x.paid,
+      paidDate: x.paid ? x.date : undefined,
+      note: x.note,
+      batchId,
+      source,
+      createdAt: now,
+    }
+  })
+  return { ...d, sample: d.sample && source === 'sample', vendors, rules, txns: [...d.txns, ...txns] }
+}
+
+/** 修改單筆交易（明細頁）；remember 時一併更新廠商／分類記憶 */
+export function updateTxn(d: AppData, t: Txn, opts: { vendor?: string; remember?: boolean } = {}): AppData {
+  let vendors = d.vendors
+  let rules = d.rules
+  let vendorId = t.cat === 'purchase' ? t.vendorId : undefined
+  if (t.cat === 'purchase' && opts.vendor !== undefined) {
+    const name = opts.vendor.trim() || t.name
+    let v = findVendor(vendors, name)
+    if (!v) {
+      v = { id: newId(), name, aliases: [], sub: t.sub, method: t.method, terms: 'cash', createdAt: Date.now() }
+      vendors = [...vendors, v]
+    }
+    vendorId = v.id
+  }
+  if (opts.remember) {
+    if (t.cat === 'purchase' && vendorId) vendors = vendors.map((v) => (v.id === vendorId ? { ...v, sub: t.sub } : v))
+    else if (t.name.trim()) rules = [...rules.filter((r) => r.keyword !== t.name.trim()), { keyword: t.name.trim(), sub: t.sub }]
+  }
+  const fixed: Txn = {
+    ...t,
+    cat: catOf(t.sub)!,
+    vendorId,
+    paidDate: t.paid ? t.paidDate ?? t.date : undefined,
+  }
+  return { ...d, vendors, rules, sample: false, txns: d.txns.map((x) => (x.id === t.id ? fixed : x)) }
+}
+
+export function deleteTxn(d: AppData, id: string): AppData {
+  return { ...d, txns: d.txns.filter((t) => t.id !== id) }
+}
+
+/** 付清貨款：只改付款狀態與付款日，不新增支出，避免重複計入進貨成本 */
+export function markPaid(d: AppData, ids: string[], paidDate: string): AppData {
+  const set = new Set(ids)
+  return { ...d, txns: d.txns.map((t) => (set.has(t.id) && !t.paid ? { ...t, paid: true, paidDate } : t)) }
+}
+
+export function upsertVendor(d: AppData, v: Vendor): AppData {
+  const exists = d.vendors.some((x) => x.id === v.id)
+  return { ...d, vendors: exists ? d.vendors.map((x) => (x.id === v.id ? v : x)) : [...d.vendors, v] }
+}
+
+// ---------- 備份 ----------
 export const toJSON = (d: AppData) => JSON.stringify(d, null, 2)
 
 export function fromJSON(text: string): AppData {
   const parsed = JSON.parse(text)
-  if (!parsed || typeof parsed !== 'object' || !('entries' in parsed)) throw new Error('不是月底雷達的備份檔')
+  if (!parsed || typeof parsed !== 'object' || !('txns' in parsed || 'entries' in parsed)) throw new Error('不是月底雷達的備份檔')
   return { ...sanitize(parsed), onboarded: true, sample: false }
 }
 
-const CSV_HEAD = 'date,revenue,purchase,note'
+const CSV_HEAD = ['日期', '大類', '分類', '名稱', '廠商', '金額', '付款方式', '已收付', '收付日期', '備註']
 
 export function toCSV(d: AppData): string {
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
-  const lines = [...d.entries]
+  const lines = [...d.txns]
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((e) => [e.date, e.revenue, e.purchase, esc(e.note ?? '')].join(','))
-  return '\ufeff' + [CSV_HEAD, ...lines].join('\n')
+    .map((t) =>
+      [t.date, CATS[t.cat].label, SUB_MAP[t.sub].label, t.name, vendorName(d, t) ?? '', String(t.amount),
+        t.method ? METHODS[t.method] : '', t.paid ? '是' : '否', t.paidDate ?? '', t.note ?? '']
+        .map(esc).join(','),
+    )
+  return '\ufeff' + [CSV_HEAD.join(','), ...lines].join('\n')
 }
 
-/** 匯入 CSV（date,revenue,purchase[,note]），回傳每日紀錄 */
-export function fromCSV(text: string): Entry[] {
-  const rows = text.replace(/^\ufeff/, '').split(/\r?\n/).filter((l) => l.trim())
-  const out: Entry[] = []
-  for (const line of rows) {
+function csvRows(text: string): string[][] {
+  const rows: string[][] = []
+  for (const line of text.replace(/^\ufeff/, '').split(/\r?\n/)) {
+    if (!line.trim()) continue
     const cells: string[] = []
-    let cur = '', q = false
+    let cur = ''
+    let q = false
     for (let i = 0; i < line.length; i++) {
       const c = line[i]
       if (q) {
-        if (c === '"' && line[i + 1] === '"') { cur += '"'; i++ }
-        else if (c === '"') q = false
+        if (c === '"' && line[i + 1] === '"') {
+          cur += '"'
+          i++
+        } else if (c === '"') q = false
         else cur += c
       } else if (c === '"') q = true
-      else if (c === ',') { cells.push(cur); cur = '' }
-      else cur += c
+      else if (c === ',') {
+        cells.push(cur)
+        cur = ''
+      } else cur += c
     }
     cells.push(cur)
-    const date = cells[0]?.trim().replace(/\//g, '-')
-    if (!date || !DATE_RE.test(date)) continue // 跳過標題列或無效列
-    out.push({ id: newId(), date, revenue: n(cells[1]), purchase: n(cells[2]), note: cells[3]?.trim() || undefined })
+    rows.push(cells.map((s) => s.trim()))
   }
-  if (!out.length) throw new Error('CSV 沒有可匯入的資料（需要 date,revenue,purchase 欄位）')
+  return rows
+}
+
+export interface CsvImport {
+  txns: Txn[]
+  vendorNames: Record<string, string> // txn id → 廠商名稱
+}
+
+/** 匯入 CSV：支援 V2 格式（日期,大類,分類…）與 V1 格式（date,revenue,purchase,note） */
+export function fromCSV(text: string): CsvImport {
+  const rows = csvRows(text)
+  const head = rows[0]?.join(',') ?? ''
+  const out: CsvImport = { txns: [], vendorNames: {} }
+  const now = Date.now()
+  if (/^date,revenue/i.test(head)) {
+    const m = migrateV1({ entries: rows.slice(1).map((r) => ({ date: r[0]?.replace(/\//g, '-'), revenue: Number(r[1]), purchase: Number(r[2]), note: r[3] })) })
+    out.txns = m.txns.map((t) => ({ ...t, source: 'import' }))
+  } else {
+    const subByLabel = Object.fromEntries(SUBS.map((s) => [s.label, s.key]))
+    const methodByLabel = Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [v, k as Method]))
+    for (const r of rows.slice(1)) {
+      const date = r[0]?.replace(/\//g, '-')
+      const sub = subByLabel[r[2]] ?? (SUB_MAP[r[2]] ? r[2] : undefined)
+      if (!date || !DATE_RE.test(date) || !sub) continue
+      const t: Txn = {
+        id: newId(), date, cat: catOf(sub)!, sub, name: r[3] || SUB_MAP[sub].label, amount: n0(r[5]),
+        method: methodByLabel[r[6]], paid: r[7] !== '否', paidDate: DATE_RE.test(r[8] ?? '') ? r[8] : undefined,
+        note: r[9] || undefined, source: 'import', createdAt: now,
+      }
+      if (t.paid && !t.paidDate) t.paidDate = t.date
+      out.txns.push(t)
+      if (r[4]) out.vendorNames[t.id] = r[4]
+    }
+  }
+  if (!out.txns.length) throw new Error('CSV 沒有可匯入的資料')
   return out
 }
 
-// ---------- 範例小店 ----------
-/** 產生本月到「今天」為止的範例資料（匿名、虛構） */
+/** CSV 匯入後合併：建立廠商並附上 vendorId */
+export function mergeImport(d: AppData, imp: CsvImport): AppData {
+  let vendors = [...d.vendors]
+  const txns = imp.txns.map((t) => {
+    const name = imp.vendorNames[t.id]
+    if (t.cat !== 'purchase' || !name) return t
+    let v = findVendor(vendors, name)
+    if (!v) {
+      v = { id: newId(), name, aliases: [], sub: t.sub, method: t.method, terms: 'cash', createdAt: Date.now() }
+      vendors = [...vendors, v]
+    }
+    return { ...t, vendorId: v.id }
+  })
+  return { ...d, sample: false, vendors, txns: [...d.txns, ...txns] }
+}
+
+// ---------- 範例小店（虛構、匿名） ----------
+const rnd = (seed: number) => {
+  const x = Math.sin(seed * 9301 + 49297) * 233280
+  return x - Math.floor(x)
+}
+const round10 = (n: number) => Math.round(n / 10) * 10
+
 export function sampleData(today = new Date()): AppData {
-  const month = ymd(today).slice(0, 7)
-  const settings: MonthSettings = {
-    rent: 28000, utilities: 6500, payroll: 32000, otherFixed: 3500,
-    mode: 'actual', marginPct: 62, avgTicket: 135, openDays: 26,
+  const d = emptyData()
+  d.shopName = '示範早餐店'
+  d.onboarded = true
+  d.sample = true
+  const todayS = ymd(today)
+  const cur = monthOf(todayS)
+  const prev = ymd(new Date(today.getFullYear(), today.getMonth() - 1, 1)).slice(0, 7)
+  const settings: MonthSettings = { ...DEFAULT_SETTINGS, rent: 28000, utilities: 5500, payroll: 32000, otherFixed: 3000, avgTicket: 120, openDays: 26 }
+  d.months[prev] = { ...settings }
+  d.months[cur] = { ...settings }
+  const V = (id: string, name: string, sub: string, terms: Vendor['terms'], method?: Method): Vendor => ({
+    id, name, aliases: [], sub, terms, method, createdAt: 0,
+  })
+  d.vendors = [
+    { ...V('v-egg', '示範蛋行', 'egg', 'cash', 'cash'), aliases: ['雞蛋', '蛋行'] },
+    { ...V('v-meat', '示範肉品行', 'meat', 'monthly', 'transfer'), aliases: ['肉品', '豬肉'] },
+    { ...V('v-veg', '示範菜行', 'veg', 'cash', 'cash'), aliases: ['蔬菜', '菜行'] },
+    { ...V('v-pack', '示範包材行', 'packaging', 'monthly', 'transfer'), aliases: ['包材'] },
+  ]
+  let k = 0
+  const add = (date: string, sub: string, name: string, amount: number, extra: Partial<Txn> = {}) => {
+    const paid = extra.paid ?? true
+    d.txns.push({
+      id: `s${k++}`, date, cat: catOf(sub)!, sub, name, amount, paid, paidDate: paid ? extra.paidDate ?? date : undefined,
+      source: 'sample', createdAt: 0, ...extra, ...(paid ? {} : { paidDate: undefined }),
+    })
   }
-  const entries: Entry[] = []
-  const pattern = [11800, 13200, 9600, 15400, 17800, 0, 12400, 10900, 14100, 16900, 18600, 0]
-  const fill = (m: string, from: number, to: number, boost: number) => {
-    for (let d = from; d <= to; d++) {
-      const base = pattern[(d - 1) % pattern.length]
-      if (!base) continue // 公休
-      const rev = base + boost
-      const date = `${m}-${String(d).padStart(2, '0')}`
-      entries.push({ id: newId(), date, revenue: rev, purchase: Math.round((rev * (0.34 + ((d * 7) % 5) / 100)) / 10) * 10 })
+  const fill = (month: string, lastDay: number) => {
+    const isPrev = month === prev
+    for (let day = 1; day <= lastDay; day++) {
+      const date = `${month}-${String(day).padStart(2, '0')}`
+      const s = day + (isPrev ? 100 : 0)
+      const dow = new Date(date + 'T00:00:00').getDay()
+      if (day === 1) add(date, 'rent', '店面租金', 28000, { method: 'transfer' })
+      if (day === 5) add(date, 'payroll', '員工薪資', 32000, { method: 'transfer' })
+      if (day === 15) add(date, 'utilities', '水電費', 4800, { method: 'transfer' })
+      if (dow === 1) continue // 週一公休
+      add(date, 'cash', '現金', round10(6800 + rnd(s) * 3200), { method: 'cash' })
+      add(date, 'linepay', 'LINE Pay', round10(1500 + rnd(s + 7) * 1800), { method: 'linepay' })
+      if (day % 3 === 0) {
+        const settled = addDays(date, 7) <= todayS
+        add(date, 'delivery', 'Uber Eats', round10(1200 + rnd(s + 3) * 900), {
+          method: 'delivery', paid: settled, paidDate: settled ? addDays(date, 7) : undefined,
+        })
+      }
+      add(date, 'egg', '雞蛋', round10(1300 + rnd(s + 11) * 500), { vendorId: 'v-egg', method: 'cash' })
+      add(date, 'veg', '蔬菜', round10(800 + rnd(s + 13) * 400), { vendorId: 'v-veg', method: 'cash' })
+      if (day % 2 === 0) {
+        // 肉品月結：上個月的貨款在本月 5 號付清
+        const payDay = `${cur}-05`
+        const paid = isPrev && payDay <= todayS
+        add(date, 'meat', '豬肉', round10(2100 + rnd(s + 17) * 600), { vendorId: 'v-meat', method: 'transfer', paid, paidDate: paid ? payDay : undefined })
+      }
+      if (dow === 3) {
+        const payDay = `${cur}-05`
+        const paid = isPrev && payDay <= todayS
+        add(date, 'packaging', '餐盒紙袋', 1650, { vendorId: 'v-pack', method: 'transfer', paid, paidDate: paid ? payDay : undefined })
+        add(date, 'gas', '瓦斯', 900, { method: 'cash' })
+      }
+      if (day % 6 === 0) add(date, 'cleaning', '清潔用品', 350, { method: 'cash' })
+      if (day % 4 === 0) add(date, 'scrap', '蛋餅皮報廢', round10(80 + rnd(s + 19) * 120))
+      if (day % 9 === 0) add(date, 'expired', '過期鮮奶', 180)
     }
   }
-  // 上個月：完整一個月（已打平），方便體驗月份切換
-  const prev = new Date(today.getFullYear(), today.getMonth() - 1, 1)
-  const prevMonth = ymd(prev).slice(0, 7)
-  const prevDays = new Date(today.getFullYear(), today.getMonth(), 0).getDate()
-  fill(prevMonth, 1, prevDays, 1200)
-  // 本月：到昨天為止
-  fill(month, 1, Math.max(1, today.getDate() - 1), 0)
-  return { version: 1, shopName: '範例早午餐店', onboarded: true, sample: true, months: { [prevMonth]: { ...settings }, [month]: settings }, entries }
+  fill(prev, daysInMonth(prev))
+  fill(cur, Math.max(0, today.getDate() - 1))
+  return d
 }
