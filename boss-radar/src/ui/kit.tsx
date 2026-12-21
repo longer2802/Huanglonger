@@ -3,7 +3,7 @@ import { useEffect, type ButtonHTMLAttributes, type ComponentType, type HTMLAttr
 import { ChevronRight, X, type LucideProps } from 'lucide-react'
 import type { Cat } from '../lib/categories'
 import { CAT_BG } from './tokens'
-import { fmt } from '../lib/finance'
+import { fmt } from '../lib/format'
 
 type Icon = ComponentType<LucideProps>
 

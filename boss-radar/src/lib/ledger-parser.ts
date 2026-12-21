@@ -41,6 +41,8 @@ export interface DraftTxn {
   note?: string
   /** 使用者修改分類時勾選「記住」 */
   remember?: boolean
+  /** 支出／損耗：true＝已含在成本模型，false＝額外費用；未設定時依基本設定 */
+  inModel?: boolean
 }
 
 export interface ParseContext {

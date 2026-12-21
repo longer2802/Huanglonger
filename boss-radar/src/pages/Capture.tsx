@@ -5,9 +5,9 @@ import { platformNote, useSpeech } from '../lib/speech'
 import { Button } from '../ui/kit'
 
 const EXAMPLES = [
-  '今天現金營收9850，LINE Pay 3000，雞蛋廠商1800，肉品廠商2200，蔬菜1200，買清潔用品350，停車費80，設備維修250，另外報廢蛋餅皮150',
-  '營收一萬八，雞蛋一千八、豬肉兩千二月結，瓦斯九百',
-  '昨天外送平台兩千六，包材三千五還沒付，清潔用品兩筆各五百',
+  '今天營收8500元',
+  '今天營收8500元，雞蛋廠商1800元，肉品廠商2200元，蔬菜1200元，清潔用品350元，設備維修500元',
+  '現金九千八，LINE Pay三千，昨天外送兩千六',
 ]
 
 export function Capture({
@@ -48,13 +48,13 @@ export function Capture({
           <button onClick={onClose} className="flex h-10 items-center gap-0.5 rounded-lg px-2 text-brand" aria-label="返回">
             <ChevronLeft size={22} /> 返回
           </button>
-          <h1 className="flex-1 text-center text-[17px] font-semibold">一句話記帳</h1>
+          <h1 className="flex-1 text-center text-[17px] font-semibold">記錄今日營運</h1>
           <span className="w-16" />
         </div>
       </header>
 
       <main className="mx-auto w-full max-w-[520px] flex-1 overflow-y-auto px-4 py-4">
-        <p className="text-sm text-ink-2">一次講完今天的營收、各家廠商貨款、雜支和損耗，系統會自動拆成多筆並分類。</p>
+        <p className="text-sm text-ink-2">講出今天的營收，有進貨或額外支出也可以一起說，系統會自動拆帳分類，確認後一次儲存。</p>
 
         {sp.supported ? (
           <div className="mt-4 flex flex-col items-center rounded-[var(--radius-card)] border border-line bg-surface px-4 py-5">

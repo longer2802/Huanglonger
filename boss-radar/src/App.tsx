@@ -1,28 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, House, ReceiptText, Settings as SettingsIcon, ShieldCheck, Store, Truck } from 'lucide-react'
+import { Calculator, CalendarDays, CalendarRange, Gauge, House, Keyboard, Mic, Settings as SettingsIcon, ShieldCheck } from 'lucide-react'
+import { fixedTotal, monthPlan, targetProfitOf, type Profile } from './lib/breakeven'
 import { parseLedger } from './lib/ledger-parser'
-import { todayStr } from './lib/date'
+import { addDays, monthOf, todayStr } from './lib/date'
 import {
-  CommitError, KEY_V2, commitDrafts, deleteTxn, emptyData, load, markPaid, newId, sampleData, save, updateTxn, upsertVendor, vendorName,
-  type AppData, type Txn,
+  CommitError, KEY_V2, commitDrafts, deleteTxn, emptyData, load, newId, overridesFor, profileFor, sampleData, save, setProfile,
+  setSettled, toggleBusinessDay, updateTxn, vendorName, type AppData, type Txn,
 } from './lib/store'
 import { Capture } from './pages/Capture'
 import { Home } from './pages/Home'
 import { Records } from './pages/Records'
 import { Review, type ReviewState } from './pages/Review'
-import { blankDraft } from './lib/drafts'
 import { Settings } from './pages/Settings'
-import { Vendors } from './pages/Vendors'
+import { Setup } from './pages/Setup'
+import { Simulator } from './pages/Simulator'
+import { blankDraft } from './lib/drafts'
 import { Button } from './ui/kit'
 import { TxnSheet } from './ui/TxnSheet'
 
-type Tab = 'home' | 'records' | 'vendors' | 'settings'
+type Tab = 'home' | 'records' | 'sim' | 'settings'
 
 const TABS: { key: Tab; label: string; icon: typeof House }[] = [
-  { key: 'home', label: '首頁', icon: House },
-  { key: 'records', label: '明細', icon: ReceiptText },
-  { key: 'vendors', label: '廠商', icon: Store },
-  { key: 'settings', label: '設定', icon: SettingsIcon },
+  { key: 'home', label: '營運首頁', icon: House },
+  { key: 'records', label: '每日紀錄', icon: CalendarDays },
+  { key: 'sim', label: '損益試算', icon: Calculator },
+  { key: 'settings', label: '基本設定', icon: SettingsIcon },
 ]
 
 export default function App() {
@@ -35,6 +37,7 @@ export default function App() {
   const [capture, setCapture] = useState<{ mode: 'voice' | 'text'; text: string } | null>(null)
   const [review, setReview] = useState<ReviewState | null>(null)
   const [editTxn, setEditTxn] = useState<Txn | null>(null)
+  const [wizard, setWizard] = useState(false)
 
   const toastMsg = (s: string) => {
     setToastState(s)
@@ -51,7 +54,7 @@ export default function App() {
   }
   const update = (fn: (d: AppData) => AppData) => setData(fn)
 
-  // 舊版（V1）資料在第一次開啟時轉成 V2 並寫入；V1 原始資料保留不刪
+  // 舊版資料在第一次開啟時轉換並寫入新格式；舊版原始資料保留不刪
   useEffect(() => {
     try {
       if (!localStorage.getItem(KEY_V2) && dataRef.current.onboarded) save(dataRef.current)
@@ -60,22 +63,54 @@ export default function App() {
     }
   }, [])
 
+  const today = todayStr()
+  const month = monthOf(today)
+
   if (!data.onboarded) {
+    return <Welcome onSample={() => setData(sampleData())} onStart={() => setData({ ...emptyData(), onboarded: true })} />
+  }
+
+  if (!data.setupDone || wizard) {
     return (
-      <Onboarding
-        onSample={() => setData(sampleData())}
-        onEmpty={() => {
-          setData({ ...emptyData(), onboarded: true })
-          setTab('settings')
+      <Setup
+        initial={profileFor(data, month)}
+        shopName={data.shopName}
+        month={month}
+        overrides={overridesFor(data, month)}
+        today={today}
+        askBackfill={!data.setupDone && !data.txns.some((t) => t.cat === 'income' && monthOf(t.date) === month)}
+        onCancel={data.setupDone ? () => setWizard(false) : undefined}
+        onDone={(p, name, backfill) => {
+          setData((d) => {
+            let next: AppData = { ...setProfile(d, month, p), shopName: name, setupDone: true }
+            if (backfill && backfill > 0) {
+              const t: Txn = {
+                id: newId(), date: addDays(today, -1), cat: 'income', sub: 'sales', name: '本月先前營收（補登）', amount: backfill,
+                paid: true, paidDate: addDays(today, -1), source: 'manual', createdAt: Date.now(),
+              }
+              next = { ...next, txns: [...next.txns, t] }
+            } else if (backfill === null && !d.setupDone && !d.txns.some((t) => t.cat === 'income' && monthOf(t.date) === month)) {
+              next = { ...next, startDate: today }
+            }
+            return next
+          })
+          setWizard(false)
+          setTab('home')
+          toastMsg('損益模型已建立')
         }}
       />
     )
   }
 
+  const profile = profileFor(data, month)
+  const plan = monthPlan({
+    profile, month, txns: data.txns, overrides: overridesFor(data, month), today, settled: data.settled, startDate: data.startDate,
+  })
+
   const startReview = (text: string, source: 'voice' | 'text') => {
     const r = parseLedger(text, { vendors: dataRef.current.vendors, rules: dataRef.current.rules })
     if (!r.items.length) {
-      toastMsg('沒有辨識到金額，請再說一次或改用手動記帳')
+      toastMsg('沒有辨識到金額，請再說一次或改用文字輸入')
       return
     }
     setCapture(null)
@@ -94,12 +129,32 @@ export default function App() {
       setDataState(next)
       setSaveFailed(false)
       setReview(null)
-      setTab('home')
-      toastMsg(`已記帳 ${s.items.length} 筆`)
+      toastMsg(`已記錄 ${s.items.length} 筆，目標已更新`)
       return null
     } catch (e) {
       return e instanceof CommitError ? e.message : '儲存失敗'
     }
+  }
+
+  const saveProfile = (p: Profile) => setData((d) => setProfile(d, month, p))
+  const toggleDay = (date: string) => {
+    update((d) => toggleBusinessDay(d, date))
+    toastMsg('營業日已調整，目標已重新分攤')
+  }
+  const settle = (date: string, on: boolean) => {
+    update((d) => setSettled(d, date, on))
+    toastMsg(on ? '今日已結帳，剩餘營業日目標已重新分攤' : '已取消今日結帳')
+  }
+  const manual = (date = today) => setReview({ batchId: newId(), source: 'manual', rawText: '', items: [blankDraft(null, date)], notes: [] })
+
+  const simBase = {
+    mode: profile.mode,
+    price: profile.price,
+    unitCost: profile.unitCost,
+    costRate: profile.costRate,
+    fixed: fixedTotal(profile),
+    days: plan.D,
+    targetProfit: targetProfitOf(profile),
   }
 
   return (
@@ -108,9 +163,9 @@ export default function App() {
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h1 className="truncate text-[20px] font-bold">{data.shopName || '我的小店'}</h1>
-            <p className="text-xs text-muted">智慧營運管理助手</p>
+            <p className="text-xs text-muted">{TABS.find((t) => t.key === tab)?.label}・損益兩平與每日目標</p>
           </div>
-          <span className="shrink-0 text-sm text-ink-2">{todayStr().slice(5).replace('-', '/')}</span>
+          <span className="shrink-0 text-sm text-ink-2">{today.slice(5).replace('-', '/')}</span>
         </div>
         {data.sample && (
           <div className="mt-2 flex items-center justify-between gap-2 rounded-[var(--radius-ctl)] bg-warn-soft px-3 py-2 text-sm">
@@ -119,11 +174,10 @@ export default function App() {
               className="rounded-lg bg-surface px-3 py-1.5 font-semibold text-ink shadow-sm active:bg-sunken"
               onClick={() => {
                 setData({ ...emptyData(), onboarded: true })
-                setTab('settings')
-                toastMsg('已清空範例，先設定本月固定開銷')
+                toastMsg('已清空範例，請建立你的損益模型')
               }}
             >
-              清空範例開始記我的店
+              清空範例，設定我的店
             </button>
           </div>
         )}
@@ -134,39 +188,48 @@ export default function App() {
         )}
       </header>
 
-      <main className="flex-1 px-4 pt-4 pb-28">
+      <main className={`flex-1 px-4 pt-4 ${tab === 'home' ? 'pb-44' : 'pb-28'}`}>
         {tab === 'home' && (
-          <Home
-            data={data}
-            onVoice={() => setCapture({ mode: 'voice', text: '' })}
-            onText={() => setCapture({ mode: 'text', text: '' })}
-            onManual={() => setReview({ batchId: newId(), source: 'manual', rawText: '', items: [blankDraft()], notes: [] })}
-            goSettings={() => setTab('settings')}
-          />
+          <Home plan={plan} onSettle={(on) => settle(today, on)} onToggleToday={() => toggleDay(today)} goSettings={() => setTab('settings')} />
         )}
-        {tab === 'records' && (
-          <Records
-            data={data}
-            onEdit={setEditTxn}
-            onAdd={() => setReview({ batchId: newId(), source: 'manual', rawText: '', items: [blankDraft()], notes: [] })}
-          />
-        )}
-        {tab === 'vendors' && (
-          <Vendors
-            data={data}
-            onSaveVendor={(v) => {
-              update((d) => upsertVendor(d, v))
-              toastMsg('已儲存廠商資料')
+        {tab === 'records' && <Records data={data} today={today} onEdit={setEditTxn} onAdd={manual} onToggleDay={toggleDay} onSettle={settle} />}
+        {tab === 'sim' && (
+          <Simulator
+            key={JSON.stringify(simBase)}
+            base={simBase}
+            profile={profile}
+            onApply={(p) => {
+              saveProfile(p)
+              toastMsg('已套用到正式設定，目標已重新計算')
+              return null
             }}
-            onPay={(ids) => {
-              update((d) => markPaid(d, ids, todayStr()))
-              toastMsg(`已付清 ${ids.length} 筆貨款`)
-            }}
-            onEditTxn={setEditTxn}
           />
         )}
-        {tab === 'settings' && <Settings data={data} update={update} replaceAll={(d) => setData(d)} toast={toastMsg} />}
+        {tab === 'settings' && (
+          <Settings
+            data={data}
+            month={month}
+            update={update}
+            saveProfile={saveProfile}
+            replaceAll={(d) => setData(d)}
+            openWizard={() => setWizard(true)}
+            toast={toastMsg}
+          />
+        )}
       </main>
+
+      {tab === 'home' && (
+        <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 border-t border-line bg-bg/95 backdrop-blur">
+          <div className="mx-auto flex max-w-[520px] gap-2 px-4 py-2.5">
+            <Button size="lg" icon={Mic} className="flex-1" onClick={() => setCapture({ mode: 'voice', text: '' })}>
+              記錄今日營運
+            </Button>
+            <Button size="lg" kind="secondary" icon={Keyboard} aria-label="用文字記錄" onClick={() => setCapture({ mode: 'text', text: '' })}>
+              文字
+            </Button>
+          </div>
+        </div>
+      )}
 
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur" aria-label="主要導覽">
         <div className="mx-auto grid max-w-[520px] grid-cols-4">
@@ -188,7 +251,7 @@ export default function App() {
       {review && (
         <Review
           state={review}
-          vendors={data.vendors}
+          profile={profile}
           onChange={setReview}
           onClose={() => setReview(null)}
           onRestart={() => {
@@ -200,36 +263,54 @@ export default function App() {
       )}
       {editTxn && (
         <TxnSheet
-          title="修改交易"
-          vendors={data.vendors}
+          title="修改紀錄"
+          profile={profileFor(data, monthOf(editTxn.date))}
           value={{
-            key: editTxn.id, date: editTxn.date, cat: editTxn.cat, sub: editTxn.sub, name: editTxn.name,
-            vendor: vendorName(data, editTxn), amount: editTxn.amount, method: editTxn.method, paid: editTxn.paid, note: editTxn.note,
+            key: editTxn.id,
+            date: editTxn.date,
+            cat: editTxn.cat,
+            sub: editTxn.sub,
+            name: editTxn.name,
+            vendor: vendorName(data, editTxn),
+            amount: editTxn.amount,
+            method: editTxn.method,
+            paid: editTxn.paid,
+            note: editTxn.note,
+            inModel: editTxn.inModel,
           }}
           onClose={() => setEditTxn(null)}
           onDelete={() => {
             update((d) => deleteTxn(d, editTxn.id))
             setEditTxn(null)
-            toastMsg('已刪除')
+            toastMsg('已刪除，目標已重新計算')
           }}
           onSave={(e) => {
             update((d) =>
               updateTxn(
                 d,
                 {
-                  ...editTxn, date: e.date, cat: e.cat!, sub: e.sub!, name: e.name.trim() || editTxn.name, amount: e.amount!,
-                  method: e.method, paid: e.paid, paidDate: e.paid ? (editTxn.paid ? editTxn.paidDate : todayStr()) : undefined, note: e.note,
+                  ...editTxn,
+                  date: e.date,
+                  cat: e.cat!,
+                  sub: e.sub!,
+                  name: e.name.trim() || editTxn.name,
+                  amount: e.amount!,
+                  note: e.note,
+                  inModel: e.cat === 'expense' || e.cat === 'loss' ? e.inModel : undefined,
                 },
-                { vendor: e.cat === 'purchase' ? e.vendor ?? '' : undefined, remember: e.remember },
+                { remember: e.remember },
               ),
             )
             setEditTxn(null)
-            toastMsg('已更新')
+            toastMsg('已更新，目標已重新計算')
           }}
         />
       )}
       {toast && (
-        <div role="status" className="fade-in fixed inset-x-0 bottom-24 z-[60] mx-auto w-fit max-w-[90%] rounded-full bg-ink px-5 py-2.5 text-center text-sm font-medium text-white shadow-lg">
+        <div
+          role="status"
+          className="fade-in fixed inset-x-0 bottom-40 z-[60] mx-auto w-fit max-w-[90%] rounded-full bg-ink px-5 py-2.5 text-center text-sm font-medium text-white shadow-lg"
+        >
           {toast}
         </div>
       )}
@@ -237,21 +318,22 @@ export default function App() {
   )
 }
 
-function Onboarding({ onSample, onEmpty }: { onSample: () => void; onEmpty: () => void }) {
+function Welcome({ onSample, onStart }: { onSample: () => void; onStart: () => void }) {
   const features = [
-    { icon: AudioLines, title: '一句話記完一整天', text: '營收、各家廠商貨款、雜支、損耗一次說完，自動拆帳分類。' },
-    { icon: Truck, title: '廠商貨款不漏記', text: '每家廠商獨立明細，月結未付一目了然。' },
+    { icon: Gauge, title: '每天要賣幾份才打平', text: '輸入固定成本與售價，馬上算出每日營業額與銷售份數。' },
+    { icon: CalendarRange, title: '目標每天自動重新分攤', text: '今天沒達標，差額平均加到剩下的營業日；超標就自動減壓。' },
     { icon: ShieldCheck, title: '資料只在你的手機', text: '免登入、不上傳，可隨時匯出備份。' },
   ]
   return (
     <div className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-[520px] flex-col justify-center px-6 py-10">
       <img src="/icon.svg" alt="" className="h-16 w-16 rounded-2xl" />
       <p className="mt-6 text-sm font-semibold text-brand">Boss Radar</p>
-      <h1 className="mt-1 text-[28px] leading-tight font-bold">小微型商家的
+      <h1 className="mt-1 text-[28px] leading-tight font-bold">
+        損益兩平計算
         <br />
-        智慧營運管理助手
+        與每日動態營運目標
       </h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-ink-2">老闆負責講，系統負責分類、計算、記帳與分析。</p>
+      <p className="mt-3 text-[15px] leading-relaxed text-ink-2">打開就知道：今天要賣幾份、要做多少營業額、這個月會賺還是賠。</p>
       <ul className="mt-6 space-y-4">
         {features.map(({ icon: I, title, text }) => (
           <li key={title} className="flex gap-3">
@@ -266,11 +348,11 @@ function Onboarding({ onSample, onEmpty }: { onSample: () => void; onEmpty: () =
         ))}
       </ul>
       <div className="mt-8 space-y-2">
-        <Button size="lg" className="w-full" onClick={onSample}>
-          載入範例小店資料體驗
+        <Button size="lg" className="w-full" onClick={onStart}>
+          建立我的損益模型
         </Button>
-        <Button size="lg" kind="secondary" className="w-full" onClick={onEmpty}>
-          清空範例開始記我的店
+        <Button size="lg" kind="secondary" className="w-full" onClick={onSample}>
+          先看範例小店
         </Button>
       </div>
     </div>

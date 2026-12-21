@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { parseLedger } from '../lib/ledger-parser'
 import {
   CommitError, KEY_V1, KEY_V2, commitDrafts, emptyData, fromCSV, fromJSON, load, markPaid, mergeImport, migrateV1, sampleData, save,
-  settingsFor, toCSV, toJSON, updateTxn,
+  overridesFor, profileFor, setProfile, setSettled, settingsFor, toCSV, toJSON, toggleBusinessDay, updateTxn,
 } from '../lib/store'
+import { DEFAULT_PROFILE } from '../lib/breakeven'
 
 const mem = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init))
@@ -126,5 +127,66 @@ describe('範例資料', () => {
     expect(d.vendors.every((v) => v.name.startsWith('示範'))).toBe(true)
     expect(settingsFor(d, '2026-06').rent).toBe(28000)
     expect(settingsFor(d, '2026-06').invStart).toBeNull()
+  })
+})
+
+describe('V3 損益模型資料（只新增欄位，不刪除舊資料）', () => {
+  it('V1 → 預先帶入損益模型，等使用者在設定精靈確認', () => {
+    const d = migrateV1(v1)
+    expect(d.setupDone).toBe(false)
+    const p = profileFor(d, '2026-05')
+    expect(p.fixed.rent).toBe(20000)
+    expect(p.fixed.utilities).toBe(3000)
+    expect(p.price).toBe(100)
+    expect(p.mode).toBe('rate')
+    expect(p.costRate).toBe(19) // 歷史進貨 5,000 ÷ 營收 27,000
+    expect(d.txns).toHaveLength(3)
+  })
+  it('V2 資料（沒有 profiles）讀取後保留所有交易、廠商與月設定', () => {
+    const v2 = { ...sampleData(T), profiles: undefined, setupDone: undefined, calendar: undefined, settled: undefined }
+    const s = mem({ [KEY_V2]: JSON.stringify(v2) })
+    const d = load(s)
+    expect(d.txns).toHaveLength(v2.txns.length)
+    expect(d.vendors).toHaveLength(4)
+    expect(d.months['2026-05'].rent).toBe(28000)
+    expect(Object.keys(d.profiles)).toHaveLength(1)
+    expect(d.setupDone).toBe(false)
+  })
+  it('修改本月模型時，凍結過去月份的模型', () => {
+    let d = { ...sampleData(T), profiles: {} }
+    d = setProfile(d, '2026-05', { ...DEFAULT_PROFILE, price: 100 })
+    expect(profileFor(d, '2026-04').price).toBe(0) // 4 月凍結為修改前（預設）
+    expect(profileFor(d, '2026-05').price).toBe(100)
+    expect(profileFor(d, '2026-06').price).toBe(100) // 未來月份沿用
+  })
+  it('臨時公休與加開營業日', () => {
+    let d = sampleData(T) // 週日公休
+    d = toggleBusinessDay(d, '2026-05-20') // 週三 → 公休
+    d = toggleBusinessDay(d, '2026-05-24') // 週日 → 加開
+    expect(overridesFor(d, '2026-05')).toEqual({ closed: ['2026-05-20'], extra: ['2026-05-24'] })
+    d = toggleBusinessDay(d, '2026-05-20')
+    expect(overridesFor(d, '2026-05').closed).toEqual([])
+  })
+  it('今日結帳可取消', () => {
+    let d = setSettled(emptyData(), '2026-05-20', true)
+    d = setSettled(d, '2026-05-20', true)
+    expect(d.settled).toEqual(['2026-05-20'])
+    expect(setSettled(d, '2026-05-20', false).settled).toEqual([])
+  })
+  it('個別「是否已含在成本模型」會寫入並在備份還原', () => {
+    const items = parseLedger('設備維修500', { today: T }).items.map((x) => ({ ...x, inModel: true }))
+    const d = commitDrafts(emptyData(), items, 'b1')
+    expect(d.txns[0].inModel).toBe(true)
+    const back = fromJSON(toJSON({ ...d, profiles: { '2026-05': DEFAULT_PROFILE }, calendar: { '2026-05': { closed: ['2026-05-03'], extra: [] } }, settled: ['2026-05-20'] }))
+    expect(back.txns[0].inModel).toBe(true)
+    expect(back.calendar['2026-05'].closed).toEqual(['2026-05-03'])
+    expect(back.settled).toEqual(['2026-05-20'])
+  })
+  it('損毀的模型欄位會被修正，不讓計算出錯', () => {
+    const d = fromJSON(JSON.stringify({ txns: [], profiles: { '2026-05': { price: 'abc', costRate: -5, weekdays: [1, 2] } } }))
+    const p = d.profiles['2026-05']
+    expect(p.price).toBe(0)
+    expect(p.costRate).toBe(0)
+    expect(p.weekdays).toHaveLength(7)
   })
 })

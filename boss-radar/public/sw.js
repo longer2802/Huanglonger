@@ -1,5 +1,5 @@
 // Boss Radar service worker：離線可用（導覽 network-first，靜態資源 cache-first）
-const CACHE = 'boss-radar-v2'
+const CACHE = 'boss-radar-v3'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png']
 
 self.addEventListener('install', (e) => {

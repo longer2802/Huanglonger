@@ -1,8 +1,8 @@
-// 單筆交易編輯（確認頁與明細頁共用）
+// 單筆紀錄編輯（確認頁與每日紀錄共用）：只保留分類確認、金額修正、日期與是否已含在成本模型
 import { useState } from 'react'
 import { Check, Trash2 } from 'lucide-react'
-import { CATS, CAT_ORDER, METHODS, SUB_MAP, subsOf, type Cat, type Method } from '../lib/categories'
-import type { Vendor } from '../lib/ledger-parser'
+import { costIncluded, type Profile } from '../lib/breakeven'
+import { CATS, CAT_ORDER, SUB_MAP, subsOf, type Cat, type Method } from '../lib/categories'
 import { AmountInput, Button, Chips, Field, Sheet, Toggle, inputCls } from './kit'
 
 export interface EditTxn {
@@ -17,18 +17,19 @@ export interface EditTxn {
   paid: boolean
   note?: string
   remember?: boolean
+  inModel?: boolean
 }
 
 export function TxnSheet({
   value,
-  vendors,
+  profile,
   title,
   onSave,
   onDelete,
   onClose,
 }: {
   value: EditTxn
-  vendors: Vendor[]
+  profile: Profile
   title: string
   onSave: (v: EditTxn) => void
   onDelete?: () => void
@@ -39,8 +40,9 @@ export function TxnSheet({
   const set = (p: Partial<EditTxn>) => setV((x) => ({ ...x, ...p }))
   const subChanged = v.sub !== value.sub && v.sub !== null
   const valid = !!v.sub && v.amount !== null && v.amount > 0 && !!v.date
-  const paidLabel = v.cat === 'income' ? ['已入帳', '未入帳'] : ['已付款', '未付款']
   const memoryKey = v.cat === 'purchase' ? v.vendor || v.name : v.name
+  const costLike = (v.cat === 'expense' || v.cat === 'loss') && !!v.sub
+  const included = costLike ? costIncluded({ cat: v.cat!, sub: v.sub!, inModel: v.inModel }, profile) : true
 
   return (
     <Sheet
@@ -82,12 +84,12 @@ export function TxnSheet({
             label="大類"
             value={v.cat}
             options={CAT_ORDER.map((c) => ({ value: c, label: CATS[c].label }))}
-            onChange={(c) => set({ cat: c, sub: v.cat === c ? v.sub : subsOf(c)[0].key, paid: c === 'income' ? v.paid : v.paid })}
+            onChange={(c) => set({ cat: c, sub: v.cat === c ? v.sub : subsOf(c)[0].key, inModel: undefined })}
           />
         </Field>
         {v.cat && (
           <Field group label="分類">
-            <Chips label="分類" value={v.sub} options={subsOf(v.cat).map((s) => ({ value: s.key, label: s.label }))} onChange={(s) => set({ sub: s })} />
+            <Chips label="分類" value={v.sub} options={subsOf(v.cat).map((s) => ({ value: s.key, label: s.label }))} onChange={(s) => set({ sub: s, inModel: undefined })} />
           </Field>
         )}
         {subChanged && memoryKey.trim() && (
@@ -98,36 +100,25 @@ export function TxnSheet({
             </span>
           </label>
         )}
-        {v.cat === 'purchase' && (
-          <Field label="廠商" hint="同一家廠商會累積進貨紀錄與未付貨款">
-            <input className={inputCls} list="vendor-list" value={v.vendor ?? ''} maxLength={40} onChange={(e) => set({ vendor: e.target.value })} placeholder="例如：雞蛋廠商" />
-            <datalist id="vendor-list">
-              {vendors.map((x) => (
-                <option key={x.id} value={x.name} />
-              ))}
-            </datalist>
-          </Field>
-        )}
         <Field label="日期">
           <input type="date" className={inputCls} value={v.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
         </Field>
-        <Field group label="付款方式">
-          <Chips
-            label="付款方式"
-            value={v.method}
-            options={(Object.keys(METHODS) as Method[]).map((m) => ({ value: m, label: METHODS[m] }))}
-            onChange={(m) => set({ method: m })}
-          />
-        </Field>
-        {v.cat !== 'loss' && v.cat !== 'nonop' && (
-          <div className="flex items-center justify-between rounded-[var(--radius-ctl)] border border-line bg-surface px-4 py-3">
+        {v.cat === 'purchase' && (
+          <p className="rounded-[var(--radius-ctl)] bg-sunken px-3 py-2.5 text-sm text-ink-2">進貨屬於變動成本，已由售價與成本（或成本率）涵蓋，不會再從盈虧扣一次。</p>
+        )}
+        {costLike && (
+          <div className="flex items-center justify-between gap-3 rounded-[var(--radius-ctl)] border border-line bg-surface px-4 py-3">
             <span>
-              <span className="block text-[15px]">{v.paid ? paidLabel[0] : paidLabel[1]}</span>
+              <span className="block text-[15px]">{included ? '已包含在成本模型' : '額外費用'}</span>
               <span className="block text-xs text-muted">
-                {v.cat === 'income' ? '未入帳的收入不計入收支結餘' : '未付款會列入應付廠商貨款，付清後才計入現金支出'}
+                {included
+                  ? v.cat === 'loss'
+                    ? '已算在變動成本裡，不另外扣'
+                    : '已算在每月固定成本裡，不另外扣'
+                  : '原本的成本模型沒有算到，會提高本月兩平目標'}
               </span>
             </span>
-            <Toggle label={paidLabel[0]} on={v.paid} onChange={(p) => set({ paid: p })} />
+            <Toggle label="已包含在成本模型" on={included} onChange={(on) => set({ inModel: on })} />
           </div>
         )}
         <Field label="備註（選填）">

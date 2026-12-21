@@ -1,7 +1,7 @@
 {
-  "name": "Boss Radar 智慧營運管理助手",
+  "name": "Boss Radar 損益兩平與每日目標",
   "short_name": "Boss Radar",
-  "description": "小微型商家的智慧營運管理助手：一句話記帳，自動分類、計算與分析。",
+  "description": "損益兩平計算與每日動態營運目標：今天要賣幾份、要做多少營業額、這個月會賺還是賠。",
   "lang": "zh-Hant-TW",
   "id": "/",
   "start_url": "/",

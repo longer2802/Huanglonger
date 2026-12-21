@@ -1,6 +1,8 @@
-// 資料只存在本機（localStorage）。V2 資料結構＋V1 相容轉換＋JSON/CSV 備份
+// 資料只存在本機（localStorage）。資料結構＋V1/V2 相容轉換＋JSON/CSV 備份
+// V3 只「新增」欄位（profiles、calendar、settled、setupDone、Txn.inModel），不刪除任何既有資料。
 import { CATS, METHODS, SUBS, SUB_MAP, catOf, type Cat, type Method } from './categories'
 import { addDays, daysInMonth, monthOf, ymd } from './date'
+import { DEFAULT_PROFILE, isBaseOpen, sanitizeProfile, type DayOverrides, type Profile } from './breakeven'
 import type { DraftTxn, MemoryRule, Vendor } from './ledger-parser'
 
 export type { Vendor, MemoryRule }
@@ -22,6 +24,8 @@ export interface Txn {
   batchId?: string
   source?: 'voice' | 'text' | 'manual' | 'import' | 'migrated' | 'sample'
   createdAt: number
+  /** 支出／損耗個別覆寫：true＝已含在成本模型，false＝額外費用（未設定時依基本設定） */
+  inModel?: boolean
 }
 
 export interface MonthSettings {
@@ -45,6 +49,16 @@ export interface AppData {
   txns: Txn[]
   vendors: Vendor[]
   rules: MemoryRule[]
+  /** 已完成「損益模型」設定 */
+  setupDone: boolean
+  /** 各月份的損益模型快照；沒有的月份沿用最近一個較早月份 */
+  profiles: Record<string, Profile>
+  /** 各月份的臨時公休／增加營業日 */
+  calendar: Record<string, DayOverrides>
+  /** 已完成「今日結帳」的日期 */
+  settled: string[]
+  /** 開始使用日（月中開始且未補登先前營收時，該月從這天起算） */
+  startDate?: string
 }
 
 export const KEY_V2 = 'boss-radar:v2'
@@ -56,6 +70,7 @@ export const DEFAULT_SETTINGS: MonthSettings = {
 
 export const emptyData = (): AppData => ({
   version: 2, shopName: '', onboarded: false, sample: false, months: {}, txns: [], vendors: [], rules: [],
+  setupDone: false, profiles: {}, calendar: {}, settled: [],
 })
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
@@ -121,6 +136,7 @@ function sanitizeTxn(t: Partial<Txn>): Txn | null {
     batchId: str(t.batchId, 40) || undefined,
     source: t.source,
     createdAt: Number.isFinite(Number(t.createdAt)) && t.createdAt !== undefined ? Number(t.createdAt) : Date.now(),
+    inModel: typeof t.inModel === 'boolean' ? t.inModel : undefined,
   }
 }
 
@@ -143,7 +159,13 @@ export function sanitize(raw: unknown): AppData {
   if (o.version !== 2 && Array.isArray(o.entries)) return migrateV1(o)
   const months: Record<string, MonthSettings> = {}
   for (const [k, v] of Object.entries(o.months ?? {})) if (/^\d{4}-\d{2}$/.test(k)) months[k] = sanitizeSettings(v)
-  return {
+  const profiles: Record<string, Profile> = {}
+  for (const [k, v] of Object.entries(o.profiles ?? {})) if (/^\d{4}-\d{2}$/.test(k)) profiles[k] = sanitizeProfile(v)
+  const calendar: Record<string, DayOverrides> = {}
+  const dates = (a: unknown) => (Array.isArray(a) ? [...new Set(a.filter((x): x is string => typeof x === 'string' && DATE_RE.test(x)))] : [])
+  for (const [k, v] of Object.entries(o.calendar ?? {}))
+    if (/^\d{4}-\d{2}$/.test(k)) calendar[k] = { closed: dates((v as DayOverrides)?.closed), extra: dates((v as DayOverrides)?.extra) }
+  const out: AppData = {
     version: 2,
     shopName: str(o.shopName, 40),
     onboarded: Boolean(o.onboarded),
@@ -154,9 +176,35 @@ export function sanitize(raw: unknown): AppData {
     rules: (Array.isArray(o.rules) ? o.rules : [])
       .filter((r) => r && typeof r.keyword === 'string' && r.keyword.trim() && catOf(r.sub))
       .map((r) => ({ keyword: r.keyword.trim().slice(0, 40), sub: r.sub })),
+    setupDone: Boolean(o.setupDone),
+    profiles,
+    calendar,
+    settled: dates(o.settled),
+    startDate: typeof o.startDate === 'string' && DATE_RE.test(o.startDate) ? o.startDate : undefined,
   }
+  return withProfile(out)
 }
 
+/** 舊資料（V1/V2）沒有損益模型時，用舊的月設定與歷史進貨比例預先帶入，等使用者在設定精靈確認 */
+function withProfile(d: AppData): AppData {
+  if (Object.keys(d.profiles).length || !Object.keys(d.months).length) return d
+  const latest = Object.keys(d.months).sort().pop()!
+  const s = d.months[latest]
+  const income = d.txns.filter((t) => t.cat === 'income').reduce((a, t) => a + t.amount, 0)
+  const purchase = d.txns.filter((t) => t.cat === 'purchase').reduce((a, t) => a + t.amount, 0)
+  const rate = income > 0 ? Math.min(90, Math.max(5, Math.round((purchase / income) * 100))) : DEFAULT_PROFILE.costRate
+  const open = s.openDays
+  const weekdays = open >= 28 ? [true, true, true, true, true, true, true] : open >= 24 ? [...DEFAULT_PROFILE.weekdays] : [false, true, true, true, true, true, false]
+  const p: Profile = {
+    ...DEFAULT_PROFILE,
+    fixed: { ...DEFAULT_PROFILE.fixed, rent: s.rent, payroll: s.payroll, utilities: s.utilities, other: s.otherFixed },
+    mode: 'rate',
+    price: s.avgTicket,
+    costRate: rate,
+    weekdays,
+  }
+  return { ...d, profiles: { [latest]: p } }
+}
 interface V1Entry {
   id?: string
   date?: string
@@ -183,7 +231,7 @@ export function migrateV1(raw: unknown): AppData {
     if (n0(e.purchase) > 0)
       d.txns.push({ ...base, id: `${e.id ?? newId()}-p`, cat: 'purchase', sub: 'otherSupplier', name: '進貨', amount: n0(e.purchase) })
   }
-  return d
+  return withProfile(d)
 }
 
 // ---------- 月設定 ----------
@@ -195,6 +243,44 @@ export function settingsFor(d: AppData, month: string): MonthSettings {
 }
 
 export const txnsIn = (d: AppData, month: string) => d.txns.filter((t) => monthOf(t.date) === month)
+
+// ---------- 損益模型 ----------
+/** 這個月使用的損益模型：沒有快照就沿用最近一個較早月份，再沒有就用最早的一份 */
+export function profileFor(d: AppData, month: string): Profile {
+  if (d.profiles[month]) return d.profiles[month]
+  const keys = Object.keys(d.profiles).sort()
+  const prev = keys.filter((k) => k < month).pop() ?? keys[0]
+  return prev ? d.profiles[prev] : DEFAULT_PROFILE
+}
+
+/**
+ * 修改某月份的損益模型。更早、已有紀錄卻沒有快照的月份，先凍結成修改前的模型，
+ * 避免改了本月設定卻讓歷史月份的結果跟著變動。
+ */
+export function setProfile(d: AppData, month: string, p: Profile): AppData {
+  const before = profileFor(d, month)
+  const profiles = { ...d.profiles }
+  for (const m of new Set(d.txns.map((t) => monthOf(t.date)))) if (m < month && !profiles[m]) profiles[m] = before
+  profiles[month] = p
+  return { ...d, sample: false, profiles }
+}
+
+export const overridesFor = (d: AppData, month: string): DayOverrides => d.calendar[month] ?? { closed: [], extra: [] }
+
+/** 臨時公休 ↔ 營業：原本營業的日子切換為公休，原本公休的日子切換為加開 */
+export function toggleBusinessDay(d: AppData, date: string): AppData {
+  const month = monthOf(date)
+  const ov = overridesFor(d, month)
+  const flip = (a: string[]) => (a.includes(date) ? a.filter((x) => x !== date) : [...a, date].sort())
+  const next = isBaseOpen(profileFor(d, month), date) ? { ...ov, closed: flip(ov.closed) } : { ...ov, extra: flip(ov.extra) }
+  return { ...d, calendar: { ...d.calendar, [month]: next } }
+}
+
+/** 今日結帳／取消結帳 */
+export function setSettled(d: AppData, date: string, on: boolean): AppData {
+  const settled = d.settled.filter((x) => x !== date)
+  return { ...d, settled: on ? [...settled, date].sort() : settled }
+}
 
 // ---------- 廠商 ----------
 const norm = (s: string) => s.replace(/\s+/g, '').toLowerCase()
@@ -253,6 +339,7 @@ export function commitDrafts(d: AppData, drafts: DraftTxn[], batchId: string, so
       batchId,
       source,
       createdAt: now,
+      inModel: x.inModel,
     }
   })
   return { ...d, sample: d.sample && source === 'sample', vendors, rules, txns: [...d.txns, ...txns] }
@@ -413,12 +500,24 @@ export function sampleData(today = new Date()): AppData {
   d.shopName = '示範早餐店'
   d.onboarded = true
   d.sample = true
+  d.setupDone = true
   const todayS = ymd(today)
   const cur = monthOf(todayS)
   const prev = ymd(new Date(today.getFullYear(), today.getMonth() - 1, 1)).slice(0, 7)
   const settings: MonthSettings = { ...DEFAULT_SETTINGS, rent: 28000, utilities: 5500, payroll: 32000, otherFixed: 3000, avgTicket: 120, openDays: 26 }
   d.months[prev] = { ...settings }
   d.months[cur] = { ...settings }
+  // 範例損益模型：固定成本 15 萬、每份 100 元、變動成本 40 元、週日公休
+  const profile: Profile = {
+    ...DEFAULT_PROFILE,
+    fixed: { rent: 45000, payroll: 60000, ownerSalary: 30000, utilities: 8000, depreciation: 4000, insurance: 1000, other: 2000 },
+    mode: 'unit',
+    price: 100,
+    unitCost: 40,
+    weekdays: [false, true, true, true, true, true, true],
+  }
+  d.profiles[prev] = profile
+  d.profiles[cur] = profile
   const V = (id: string, name: string, sub: string, terms: Vendor['terms'], method?: Method): Vendor => ({
     id, name, aliases: [], sub, terms, method, createdAt: 0,
   })
@@ -442,11 +541,11 @@ export function sampleData(today = new Date()): AppData {
       const date = `${month}-${String(day).padStart(2, '0')}`
       const s = day + (isPrev ? 100 : 0)
       const dow = new Date(date + 'T00:00:00').getDay()
-      if (day === 1) add(date, 'rent', '店面租金', 28000, { method: 'transfer' })
-      if (day === 5) add(date, 'payroll', '員工薪資', 32000, { method: 'transfer' })
+      if (day === 1) add(date, 'rent', '店面租金', 45000, { method: 'transfer' })
+      if (day === 5) add(date, 'payroll', '員工薪資', 60000, { method: 'transfer' })
       if (day === 15) add(date, 'utilities', '水電費', 4800, { method: 'transfer' })
-      if (dow === 1) continue // 週一公休
-      add(date, 'cash', '現金', round10(6800 + rnd(s) * 3200), { method: 'cash' })
+      if (dow === 0) continue // 週日公休
+      add(date, 'cash', '現金', round10(5200 + rnd(s) * 3400), { method: 'cash' })
       add(date, 'linepay', 'LINE Pay', round10(1500 + rnd(s + 7) * 1800), { method: 'linepay' })
       if (day % 3 === 0) {
         const settled = addDays(date, 7) <= todayS

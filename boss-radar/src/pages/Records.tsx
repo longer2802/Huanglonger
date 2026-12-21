@@ -1,133 +1,212 @@
-// 歷史明細：月份切換、分類篩選、依日期分組、編輯刪除
-import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, ReceiptText } from 'lucide-react'
-import { CATS, CAT_ORDER, METHODS, SUB_MAP, type Cat } from '../lib/categories'
-import { mdLabel, monthLabel, monthOf, shiftMonth, todayStr } from '../lib/date'
-import { monthRange, operatingProfit, summarize } from '../lib/finance'
-import { settingsFor, txnsIn, vendorName, type AppData, type Txn } from '../lib/store'
-import { Badge, Button, Card, Chips, Empty, Money } from '../ui/kit'
+// 每日紀錄：月曆（營業／公休／達標）＋ 選取日期的營收與明細
+import { useState } from 'react'
+import { CalendarOff, CalendarPlus, ChevronLeft, ChevronRight, CircleCheck, Plus, ReceiptText, Undo2 } from 'lucide-react'
+import { ceilMoney, costIncluded, isOpen, monthPlan } from '../lib/breakeven'
+import { SUB_MAP } from '../lib/categories'
+import { daysInMonth, mdLabel, monthLabel, monthOf, shiftMonth } from '../lib/date'
+import { holidayName } from '../lib/holidays'
+import { fmt, pct } from '../lib/format'
+import { overridesFor, profileFor, txnsIn, vendorName, type AppData, type Txn } from '../lib/store'
+import { Badge, Button, Card, Empty, Money } from '../ui/kit'
 import { CAT_BG } from '../ui/tokens'
 
-export function Records({ data, onEdit, onAdd }: { data: AppData; onEdit: (t: Txn) => void; onAdd: () => void }) {
-  const cur = todayStr().slice(0, 7)
+const WEEK = ['日', '一', '二', '三', '四', '五', '六']
+
+export function Records({
+  data,
+  today,
+  onEdit,
+  onAdd,
+  onToggleDay,
+  onSettle,
+}: {
+  data: AppData
+  today: string
+  onEdit: (t: Txn) => void
+  onAdd: (date: string) => void
+  onToggleDay: (date: string) => void
+  onSettle: (date: string, on: boolean) => void
+}) {
+  const cur = monthOf(today)
   const [month, setMonth] = useState(cur)
-  const [filter, setFilter] = useState<'all' | Cat>('all')
+  const [picked, setPicked] = useState<string | null>(null)
   const earliest = data.txns.reduce((a, t) => (monthOf(t.date) < a ? monthOf(t.date) : a), cur)
-  const [from, to] = monthRange(month)
-  const sum = useMemo(() => summarize(data.txns, from, to), [data.txns, from, to])
-  const profit = operatingProfit(settingsFor(data, month), sum)
-  const list = useMemo(
-    () => txnsIn(data, month).filter((t) => filter === 'all' || t.cat === filter).sort((a, b) => b.date.localeCompare(a.date) || a.createdAt - b.createdAt),
-    [data, month, filter],
-  )
-  const days = useMemo(() => {
-    const m = new Map<string, Txn[]>()
-    for (const t of list) m.set(t.date, [...(m.get(t.date) ?? []), t])
-    return [...m.entries()]
-  }, [list])
-  const isPast = month < cur
+  const profile = profileFor(data, month)
+  const ov = overridesFor(data, month)
+  const plan = monthPlan({ profile, month, txns: data.txns, overrides: ov, today, settled: data.settled, startDate: data.startDate })
+  const txns = txnsIn(data, month)
+  const sel = picked && monthOf(picked) === month ? picked : month === cur ? today : `${month}-01`
+  const point = plan.series.find((p) => p.date === sel)
+  const dayTxns = txns.filter((t) => t.date === sel).sort((a, b) => a.createdAt - b.createdAt)
+  const rev = (date: string) => txns.reduce((a, t) => (t.date === date && t.cat === 'income' ? a + t.amount : a), 0)
+  const first = new Date(`${month}-01T00:00:00`).getDay()
+  const n = daysInMonth(month)
+  const open = isOpen(profile, sel, ov)
+  const rate = plan.breakeven > 0 ? plan.revenue / plan.breakeven : null
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between rounded-[var(--radius-card)] border border-line bg-surface p-1">
-        <button className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-2 disabled:opacity-30" onClick={() => setMonth(shiftMonth(month, -1))} disabled={month <= earliest} aria-label="上個月">
+        <button
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-2 disabled:opacity-30"
+          onClick={() => setMonth(shiftMonth(month, -1))}
+          disabled={month <= earliest}
+          aria-label="上個月"
+        >
           <ChevronLeft size={22} />
         </button>
         <span className="text-[17px] font-semibold">{monthLabel(month)}</span>
-        <button className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-2 disabled:opacity-30" onClick={() => setMonth(shiftMonth(month, 1))} disabled={month >= cur} aria-label="下個月">
+        <button
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-2 disabled:opacity-30"
+          onClick={() => setMonth(shiftMonth(month, 1))}
+          disabled={month > cur}
+          aria-label="下個月"
+        >
           <ChevronRight size={22} />
         </button>
       </div>
 
-      <Card className="p-4" aria-label="月份摘要">
-        <div className="flex items-center justify-between">
-          <p className="text-[13px] font-semibold text-muted">{isPast ? '月結果' : '本月到目前'}</p>
-          {sum.count > 0 && <Badge tone={sum.balance >= 0 ? 'brand' : 'neg'}>{sum.balance >= 0 ? '收支為正' : '收支為負'}</Badge>}
+      <Card className="grid grid-cols-3 gap-2 p-4 text-sm" aria-label="月份摘要">
+        <div>
+          <p className="text-xs text-muted">累計營收</p>
+          <Money value={plan.revenue} className="font-semibold" />
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
-          <Pair label="營業收入" v={sum.income} />
-          <Pair label="實際入帳" v={sum.incomeReceived} />
-          <Pair label="進貨金額" v={sum.purchase} />
-          <Pair label="額外支出" v={sum.expense} />
-          <Pair label="已付款支出" v={sum.cashOut} />
-          <Pair label="當月未付" v={sum.unpaidInRange} />
-          <Pair label="收支結餘" v={sum.balance} strong />
-          <Pair label="商品損耗" v={sum.loss} />
+        <div>
+          <p className="text-xs text-muted">損益兩平營收</p>
+          {plan.ok ? <Money value={ceilMoney(plan.breakeven)} className="font-semibold" /> : <span>—</span>}
         </div>
-        <p className="mt-3 border-t border-line pt-3 text-xs text-muted">
-          {profit.available ? (
-            <>
-              實際營業利潤 <Money value={profit.profit} className="font-semibold text-ink" />（已用期初／期末庫存計算）
-            </>
-          ) : (
-            `${profit.reason}；收支結餘不等於淨利。`
-          )}
+        <div>
+          <p className="text-xs text-muted">達成率・營業日</p>
+          <span className="num font-semibold">
+            {plan.ok ? pct(rate) : '—'}・{plan.D} 天
+          </span>
+        </div>
+        {plan.phase === 'past' && plan.ok && plan.forecast !== null && (
+          <p className="col-span-3 border-t border-line pt-2 text-xs text-ink-2">
+            月結估算損益{' '}
+            <Money value={plan.forecast} className={`font-semibold ${plan.forecast < 0 ? 'text-neg' : 'text-pos'}`} />
+            （依當月損益模型與實際營收）
+          </p>
+        )}
+      </Card>
+
+      <Card className="p-3" aria-label="營業日月曆">
+        <div className="grid grid-cols-7 gap-1 text-center text-[11px] text-muted" aria-hidden>
+          {WEEK.map((w) => (
+            <span key={w}>{w}</span>
+          ))}
+        </div>
+        <div className="mt-1 grid grid-cols-7 gap-1">
+          {Array.from({ length: first }, (_, i) => (
+            <span key={`e${i}`} />
+          ))}
+          {Array.from({ length: n }, (_, i) => {
+            const date = `${month}-${String(i + 1).padStart(2, '0')}`
+            const o = isOpen(profile, date, ov)
+            const r = rev(date)
+            const st = plan.series.find((p) => p.date === date)?.status
+            const tone = !o
+              ? 'bg-sunken text-muted'
+              : st === 'met'
+                ? 'bg-brand-soft text-brand'
+                : st === 'missed'
+                  ? 'bg-neg-soft text-neg'
+                  : 'bg-surface text-ink'
+            return (
+              <button
+                key={date}
+                onClick={() => setPicked(date)}
+                aria-label={`${mdLabel(date)}${o ? '' : '公休'}${r ? `，營收 ${fmt(r)} 元` : ''}`}
+                aria-pressed={date === sel}
+                className={`flex h-14 flex-col items-center justify-center rounded-lg border text-[13px] ${tone} ${
+                  date === sel ? 'border-brand ring-1 ring-brand' : date === today ? 'border-ink-2' : 'border-line'
+                }`}
+              >
+                <span className="font-semibold">{i + 1}</span>
+                <span className="num text-[10px] leading-tight">{!o ? '休' : r ? fmt(r) : ''}</span>
+              </button>
+            )
+          })}
+        </div>
+        <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-2">
+          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-brand-soft ring-1 ring-brand/30" aria-hidden />達標</span>
+          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-neg-soft ring-1 ring-neg/30" aria-hidden />未達標</span>
+          <span className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-sunken ring-1 ring-line" aria-hidden />公休</span>
         </p>
       </Card>
 
-      <div className="-mx-4 overflow-x-auto px-4">
-        <Chips
-          label="分類篩選"
-          value={filter}
-          onChange={setFilter}
-          options={[{ value: 'all' as const, label: '全部' }, ...CAT_ORDER.map((c) => ({ value: c, label: CATS[c].label }))]}
-        />
-      </div>
+      <section aria-label={`${mdLabel(sel)} 紀錄`} className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-[17px] font-semibold">
+            {mdLabel(sel)}
+            {holidayName(sel) && <span className="ml-1.5 text-xs font-normal text-muted">{holidayName(sel)}</span>}
+          </h2>
+          <Badge tone={open ? 'brand' : 'muted'}>{open ? '營業日' : '公休'}</Badge>
+        </div>
+        <Card className="space-y-3 p-4">
+          <div className="flex items-baseline justify-between text-sm">
+            <span className="text-ink-2">當日營收</span>
+            <Money value={rev(sel)} className="text-[17px] font-bold" />
+          </div>
+          {point?.target !== null && point?.target !== undefined && (
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="text-ink-2">當天開始時的目標</span>
+              <span className="num font-semibold">
+                ${fmt(ceilMoney(point.target))}
+                {point.status !== 'today' && (
+                  <span className={`ml-1.5 text-xs ${point.status === 'met' ? 'text-pos' : 'text-neg'}`}>{point.status === 'met' ? '達標' : '未達標'}</span>
+                )}
+              </span>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button kind="secondary" size="sm" icon={open ? CalendarOff : CalendarPlus} onClick={() => onToggleDay(sel)}>
+              {open ? '設為公休' : '改為營業日'}
+            </Button>
+            {sel === today &&
+              (data.settled.includes(today) ? (
+                <Button kind="secondary" size="sm" icon={Undo2} onClick={() => onSettle(today, false)}>
+                  取消今日結帳
+                </Button>
+              ) : (
+                <Button kind="secondary" size="sm" icon={CircleCheck} onClick={() => onSettle(today, true)}>
+                  完成今日結帳
+                </Button>
+              ))}
+          </div>
+        </Card>
 
-      <div className="flex items-center justify-between">
-        <h2 className="text-[15px] font-semibold">交易明細 <span className="text-sm font-normal text-muted">{list.length} 筆</span></h2>
-        <Button kind="ghost" size="sm" icon={Plus} onClick={onAdd}>
-          手動新增
-        </Button>
-      </div>
-
-      {days.length === 0 ? (
-        <Empty icon={ReceiptText} title="這個月還沒有紀錄" hint="回首頁用語音或文字記帳" />
-      ) : (
-        days.map(([date, txns]) => {
-          const inc = txns.filter((t) => t.cat === 'income').reduce((a, t) => a + t.amount, 0)
-          const out = txns.filter((t) => t.cat === 'purchase' || t.cat === 'expense').reduce((a, t) => a + t.amount, 0)
-          return (
-            <section key={date} aria-label={mdLabel(date)}>
-              <div className="mb-1.5 flex items-baseline justify-between px-1 text-xs text-muted">
-                <span className="text-[13px] font-semibold text-ink-2">{mdLabel(date)}</span>
-                <span>
-                  收入 <Money value={inc} /> ・ 支出 <Money value={out} />
-                </span>
-              </div>
-              <Card className="divide-y divide-line">
-                {txns.map((t) => (
+        {dayTxns.length === 0 ? (
+          <Empty icon={ReceiptText} title="這天沒有紀錄" action={<Button size="sm" icon={Plus} onClick={() => onAdd(sel)}>新增這天的紀錄</Button>} />
+        ) : (
+          <>
+            <Card className="divide-y divide-line">
+              {dayTxns.map((t) => {
+                const inc = costIncluded(t, profile)
+                const vn = t.cat === 'purchase' ? vendorName(data, t) : undefined
+                return (
                   <button key={t.id} onClick={() => onEdit(t)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-sunken">
                     <span className={`h-8 w-1 shrink-0 rounded-full ${CAT_BG[t.cat]}`} aria-hidden />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px]">{t.cat === 'purchase' ? vendorName(data, t) ?? t.name : t.name}</span>
+                      <span className="block truncate text-[15px]">{vn ?? t.name}</span>
                       <span className="mt-0.5 flex flex-wrap gap-1">
                         <Badge>{SUB_MAP[t.sub].label}</Badge>
-                        {t.cat === 'purchase' && vendorName(data, t) && vendorName(data, t) !== t.name && <Badge>{t.name}</Badge>}
-                        {t.method && <Badge>{METHODS[t.method]}</Badge>}
-                        {!t.paid && (t.cat === 'income' || t.cat === 'purchase' || t.cat === 'expense') && (
-                          <Badge tone="warn">{t.cat === 'income' ? '未入帳' : '未付款'}</Badge>
-                        )}
-                        {t.paid && t.paidDate && t.paidDate !== t.date && <Badge tone="brand">{mdLabel(t.paidDate)} {t.cat === 'income' ? '入帳' : '付清'}</Badge>}
+                        {t.cat === 'purchase' && <Badge>變動成本，不另扣</Badge>}
+                        {(t.cat === 'expense' || t.cat === 'loss') && <Badge tone={inc ? 'muted' : 'warn'}>{inc ? '已含在成本模型' : '額外費用・提高目標'}</Badge>}
+                        {t.cat === 'nonop' && <Badge>非營業，不計入</Badge>}
                       </span>
                     </span>
-                    <Money value={t.cat === 'income' || t.cat === 'loss' || (t.cat === 'nonop' && (t.sub === 'ownerIn' || t.sub === 'loan')) ? t.amount : -t.amount} className={`text-[16px] font-semibold ${t.cat === 'income' ? 'text-pos' : 'text-ink'}`} signed={t.cat === 'income'} />
+                    <Money value={t.amount} className={`text-[16px] font-semibold ${t.cat === 'income' ? 'text-pos' : 'text-ink'}`} />
                   </button>
-                ))}
-              </Card>
-            </section>
-          )
-        })
-      )}
-    </div>
-  )
-}
-
-function Pair({ label, v, strong }: { label: string; v: number; strong?: boolean }) {
-  return (
-    <div className="flex items-baseline justify-between gap-2">
-      <span className="text-ink-2">{label}</span>
-      <Money value={v} className={`${strong ? 'text-[17px] font-bold' : 'font-semibold'} ${v < 0 ? 'text-neg' : 'text-ink'}`} />
+                )
+              })}
+            </Card>
+            <Button kind="ghost" size="sm" icon={Plus} onClick={() => onAdd(sel)}>
+              新增這天的紀錄
+            </Button>
+          </>
+        )}
+      </section>
     </div>
   )
 }

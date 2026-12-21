@@ -1,10 +1,11 @@
 // 智慧記帳確認頁：分類卡片、即時小計、批次儲存
 import { useMemo, useState } from 'react'
 import { ChevronLeft, CircleCheck, Info, Plus, RotateCcw, TriangleAlert } from 'lucide-react'
-import { CATS, CAT_ORDER, METHODS, subLabel } from '../lib/categories'
+import { costIncluded, type Profile } from '../lib/breakeven'
+import { CATS, CAT_ORDER, subLabel } from '../lib/categories'
 import { mdLabel, todayStr } from '../lib/date'
 import { blankDraft } from '../lib/drafts'
-import { summarizeDrafts, type DraftTxn, type Vendor } from '../lib/ledger-parser'
+import { summarizeDrafts, type DraftTxn } from '../lib/ledger-parser'
 import { Badge, Button, Card, Money } from '../ui/kit'
 import { CAT_ICON, CAT_TEXT } from '../ui/tokens'
 import { TxnSheet, type EditTxn } from '../ui/TxnSheet'
@@ -28,14 +29,14 @@ function recheck(x: DraftTxn): DraftTxn {
 
 export function Review({
   state,
-  vendors,
+  profile,
   onChange,
   onRestart,
   onClose,
   onConfirm,
 }: {
   state: ReviewState
-  vendors: Vendor[]
+  profile: Profile
   onChange: (s: ReviewState) => void
   onRestart: () => void
   onClose: () => void
@@ -48,6 +49,10 @@ export function Review({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const sum = useMemo(() => summarizeDrafts(state.items), [state.items])
+  const ok = state.items.filter((x) => !x.pending.length && x.cat && x.sub && x.amount)
+  const isExtra = (x: DraftTxn) => (x.cat === 'expense' || x.cat === 'loss') && !costIncluded({ cat: x.cat, sub: x.sub!, inModel: x.inModel }, profile)
+  const extra = ok.filter(isExtra).reduce((a, x) => a + (x.amount ?? 0), 0)
+  const includedExp = ok.filter((x) => x.cat === 'expense' && !isExtra(x)).reduce((a, x) => a + (x.amount ?? 0), 0)
   const pending = state.items.filter((x) => x.pending.length)
   const today = todayStr()
 
@@ -90,22 +95,25 @@ export function Review({
         )}
 
         <Card className="p-4" aria-label="今日營運摘要">
-          <p className="mb-3 text-[13px] font-semibold text-muted">這次記帳摘要</p>
+          <p className="mb-3 text-[13px] font-semibold text-muted">這次記錄摘要</p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-            <SumRow label="營收" value={sum.income} />
+            <SumRow label="營收" value={sum.income} strong />
             <SumRow label="進貨" value={sum.purchase} />
             <SumRow label="額外支出" value={sum.expense} />
-            <SumRow label="支出合計" value={sum.spend} />
-            <SumRow label="收支結餘" value={sum.balance} strong />
-            <SumRow label="損耗統計" value={sum.loss} />
+            <SumRow label="損耗" value={sum.loss} />
           </div>
-          {(sum.unpaid > 0 || sum.unreceived > 0 || sum.nonopIn + sum.nonopOut > 0) && (
-            <div className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">
-              {sum.unpaid > 0 && <p>未付款 <Money value={sum.unpaid} /> 列入應付廠商貨款，不計入結餘</p>}
-              {sum.unreceived > 0 && <p>未入帳 <Money value={sum.unreceived} /> 不計入結餘</p>}
-              {sum.nonopIn + sum.nonopOut > 0 && <p>非營業金流另計，不算營收或支出</p>}
-            </div>
-          )}
+          <div className="mt-3 space-y-1 border-t border-line pt-3 text-xs leading-relaxed text-muted">
+            {sum.purchase > 0 && <p>進貨 <Money value={sum.purchase} /> 屬於變動成本，已含在售價與成本設定中，不會再扣一次。</p>}
+            {includedExp > 0 && <p>其中 <Money value={includedExp} /> 已包含在每月固定成本，不重複扣除。</p>}
+            {extra > 0 ? (
+              <p className="font-semibold text-warn">
+                <Money value={extra} /> 未包含在成本模型，會提高本月兩平目標。
+              </p>
+            ) : (
+              <p>這次沒有會提高目標的額外費用。</p>
+            )}
+            {sum.nonopIn + sum.nonopOut > 0 && <p>非營業金流（老闆投入、提款、借還款）不計入營收或成本。</p>}
+          </div>
         </Card>
 
         {state.notes.length > 0 && (
@@ -149,7 +157,7 @@ export function Review({
               {g.items.length ? (
                 <ul className="mt-2 divide-y divide-line">
                   {g.items.map((x) => (
-                    <ItemRow key={x.key} x={x} today={today} onClick={() => setEditing({ draft: x, isNew: false })} />
+                    <ItemRow key={x.key} x={x} today={today} extra={isExtra(x)} onClick={() => setEditing({ draft: x, isNew: false })} />
                   ))}
                 </ul>
               ) : (
@@ -195,7 +203,7 @@ export function Review({
       {editing && (
         <TxnSheet
           title={editing.isNew ? '新增交易' : '修改交易'}
-          vendors={vendors}
+          profile={profile}
           value={toEdit(editing.draft)}
           onClose={() => setEditing(null)}
           onDelete={
@@ -219,7 +227,7 @@ export function Review({
 }
 
 function toEdit(d: DraftTxn): EditTxn {
-  return { key: d.key, date: d.date, cat: d.cat, sub: d.sub, name: d.name, vendor: d.vendor, amount: d.amount, method: d.method, paid: d.paid, note: d.note }
+  return { key: d.key, date: d.date, cat: d.cat, sub: d.sub, name: d.name, vendor: d.vendor, amount: d.amount, method: d.method, paid: d.paid, note: d.note, inModel: d.inModel }
 }
 
 function SumRow({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
@@ -231,7 +239,7 @@ function SumRow({ label, value, strong }: { label: string; value: number; strong
   )
 }
 
-function ItemRow({ x, today, onClick }: { x: DraftTxn; today: string; onClick: () => void }) {
+function ItemRow({ x, today, extra, onClick }: { x: DraftTxn; today: string; extra?: boolean; onClick: () => void }) {
   const showVendor = x.cat === 'purchase' && x.vendor && x.vendor !== x.name
   return (
     <li>
@@ -244,8 +252,7 @@ function ItemRow({ x, today, onClick }: { x: DraftTxn; today: string; onClick: (
           <span className="mt-0.5 flex flex-wrap items-center gap-1">
             <Badge tone={x.sub ? 'muted' : 'warn'}>{subLabel(x.sub)}</Badge>
             {x.date !== today && <Badge>{mdLabel(x.date)}</Badge>}
-            {x.method && x.cat !== 'income' && <Badge>{METHODS[x.method]}</Badge>}
-            {!x.paid && x.cat !== 'loss' && x.cat !== 'nonop' && <Badge tone="warn">{x.cat === 'income' ? '未入帳' : '未付款'}</Badge>}
+            {(x.cat === 'expense' || x.cat === 'loss') && x.sub && <Badge tone={extra ? 'warn' : 'muted'}>{extra ? '額外費用・提高目標' : '已含在成本模型'}</Badge>}
             {x.pending.map((p) => (
               <Badge key={p} tone="warn">
                 {p}

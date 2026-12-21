@@ -1,216 +1,268 @@
-// 首頁營運儀表板：今日營運 → 核心操作 → 本月營運 → 營運分析
-import { Keyboard, Mic, PenLine, TrendingUp } from 'lucide-react'
-import { SUB_MAP } from '../lib/categories'
-import { monthLabel, todayStr } from '../lib/date'
-import { dailySeries, forecast, monthRange, operatingProfit, outstanding, summarize, vendorStats } from '../lib/finance'
-import { settingsFor, type AppData } from '../lib/store'
-import { DailyBars, ProgressBar, RankBars } from '../ui/charts'
-import { Badge, Button, Card, Metric, Money, SectionTitle } from '../ui/kit'
+// 營運首頁：月底預估盈虧 → 今日目標 → 剩餘營業日動態目標 → 營收趨勢
+import type { ReactNode } from 'react'
+import { CalendarCheck2, CalendarOff, CircleCheck, Undo2 } from 'lucide-react'
+import { ceilMoney, type Plan } from '../lib/breakeven'
+import { mdLabel, monthLabel } from '../lib/date'
+import { fmt, pct } from '../lib/format'
+import { ProgressBar, TargetChart } from '../ui/charts'
+import { Badge, Button, Card, Money } from '../ui/kit'
+import { ErrorNote } from '../ui/ModelForms'
 
 export function Home({
-  data,
-  onVoice,
-  onText,
-  onManual,
+  plan,
+  onSettle,
+  onToggleToday,
   goSettings,
 }: {
-  data: AppData
-  onVoice: () => void
-  onText: () => void
-  onManual: () => void
+  plan: Plan
+  onSettle: (on: boolean) => void
+  onToggleToday: () => void
   goSettings: () => void
 }) {
-  const today = todayStr()
-  const month = today.slice(0, 7)
-  const settings = settingsFor(data, month)
-  const t = summarize(data.txns, today, today)
-  const [from, to] = monthRange(month)
-  const m = summarize(data.txns, from, today < to ? today : to)
-  const ap = outstanding(data.txns, today)
-  const fc = forecast(data, month, settings, today)
-  const profit = operatingProfit(settings, m)
-  const incomeDaily = dailySeries(data.txns, month, 'income')
-  const lossDaily = dailySeries(data.txns, month, 'loss')
-  const vendors = vendorStats(data, month).filter((v) => v.monthPurchase > 0).slice(0, 5)
-  const spendRows = (() => {
-    const rows = Object.entries(m.bySub)
-      .filter(([k]) => SUB_MAP[k] && (SUB_MAP[k].cat === 'purchase' || SUB_MAP[k].cat === 'expense'))
-      .map(([k, v]) => ({ label: SUB_MAP[k].label, value: v, note: SUB_MAP[k].cat === 'purchase' ? '進貨' : '支出' }))
-      .sort((a, b) => b.value - a.value)
-    if (rows.length <= 6) return rows
-    const rest = rows.slice(5).reduce((a, r) => a + r.value, 0)
-    return [...rows.slice(0, 5), { label: '其他', value: rest, note: `${rows.length - 5} 項` }]
-  })()
-  const dayN = Number(today.slice(8))
-
-  return (
-    <div className="space-y-6">
-      {/* 第一層：今日營運 */}
-      <section aria-label="今日營運">
-        <SectionTitle title="今日營運" sub={`${Number(today.slice(5, 7))} 月 ${dayN} 日・依實際收付計算結餘`} />
-        <Card className="p-4">
-          <Metric label="今日營收" value={t.income} size="lg" hint={t.unreceivedInRange ? `其中未入帳 $${t.unreceivedInRange.toLocaleString('zh-TW')}` : undefined} />
-          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-line pt-4">
-            <Metric label="今日進貨" value={t.purchase} tone="purchase" />
-            <Metric label="今日額外支出" value={t.expense} tone="expense" />
-            <Metric label="今日收支結餘" value={t.balance} tone="auto" />
-            <Metric label="今日損耗" value={t.loss} tone="loss" />
-          </div>
-        </Card>
-      </section>
-
-      {/* 第二層：核心操作 */}
-      <section aria-label="記帳" className="space-y-2">
-        <Button size="lg" className="w-full" icon={Mic} onClick={onVoice}>
-          一鍵語音記帳
+  if (!plan.ok)
+    return (
+      <div className="space-y-3">
+        <ErrorNote text={plan.reason ?? '損益模型設定有誤'} />
+        <Button className="w-full" onClick={goSettings}>
+          前往基本設定修正
         </Button>
-        <div className="grid grid-cols-2 gap-2">
-          <Button kind="secondary" icon={Keyboard} onClick={onText}>
-            文字快速記帳
-          </Button>
-          <Button kind="secondary" icon={PenLine} onClick={onManual}>
-            手動記帳
-          </Button>
-        </div>
-      </section>
-
-      {/* 第三層：本月營運 */}
-      <section aria-label="本月營運">
-        <SectionTitle title="本月營運" sub={`${monthLabel(month)}・截至今日`} />
-        <Card className="divide-y divide-line">
-          <Row label="本月累計營收" value={m.income} hint={m.unreceivedInRange ? `未入帳 $${m.unreceivedInRange.toLocaleString('zh-TW')}` : undefined} />
-          <Row label="本月累計進貨" value={m.purchase} />
-          <Row label="本月額外支出" value={m.expense} />
-          <Row label="未付廠商貨款" value={ap.payable} tone={ap.payable > 0 ? 'warn' : undefined} hint="所有月份累計，付清後才計入現金支出" />
-          <Row label="本月收支結餘" value={m.balance} strong hint="實際入帳 − 實際付款；不等於淨利" />
-          <Row label="本月損耗統計" value={m.loss} hint="已含在進貨成本內，不重複扣除" />
-          {m.nonopIn + m.nonopOut > 0 && <Row label="非營業金流（淨額）" value={m.nonopIn - m.nonopOut} hint="老闆投入、私人提款、借還款，另計" />}
-          <div className="px-4 py-3">
-            <p className="text-sm text-ink-2">實際營業利潤</p>
-            {profit.available ? (
-              <>
-                <Money value={profit.profit} className={`text-lg font-semibold ${profit.profit < 0 ? 'text-neg' : 'text-ink'}`} />
-                <p className="text-xs text-muted">
-                  營收 − 銷貨成本 <Money value={profit.cogs} />（期初＋進貨−期末）− 營業費用 <Money value={profit.opExpense} />
-                </p>
-              </>
-            ) : (
-              <p className="mt-0.5 text-sm text-muted">
-                {profit.reason}。
-                <button onClick={goSettings} className="font-medium text-brand underline underline-offset-2">
-                  填寫庫存
-                </button>
-              </p>
-            )}
-          </div>
-        </Card>
-      </section>
-
-      {/* 第四層：營運分析 */}
-      <section aria-label="營運分析" className="space-y-3">
-        <SectionTitle title="營運分析" />
-        <Forecast fc={fc} goSettings={goSettings} avgTicket={settings.avgTicket} />
-        <Card className="p-4">
-          <h3 className="mb-3 text-[15px] font-semibold">每日營收趨勢</h3>
-          <DailyBars values={incomeDaily} month={month} label="營收" lastDay={dayN} />
-        </Card>
-        <Card className="p-4">
-          <h3 className="mb-3 text-[15px] font-semibold">支出分類比例</h3>
-          <RankBars rows={spendRows} color="var(--color-c-expense)" empty="本月還沒有進貨或支出紀錄" />
-        </Card>
-        <Card className="p-4">
-          <h3 className="mb-3 text-[15px] font-semibold">各家廠商進貨排行</h3>
-          <RankBars
-            rows={vendors.map((v) => ({ label: v.name, value: v.monthPurchase, note: v.unpaid ? `未付 $${v.unpaid.toLocaleString('zh-TW')}` : undefined }))}
-            color="var(--color-c-purchase)"
-            empty="本月還沒有廠商進貨紀錄"
-          />
-        </Card>
-        <Card className="p-4">
-          <h3 className="mb-1 text-[15px] font-semibold">商品損耗趨勢</h3>
-          <p className="mb-3 text-xs text-muted">
-            本月損耗 <Money value={m.loss} />
-            {m.purchase > 0 && `・占進貨 ${((m.loss / m.purchase) * 100).toFixed(1)}%`}
-          </p>
-          <DailyBars values={lossDaily} month={month} label="損耗" lastDay={dayN} color="var(--color-c-loss)" />
-        </Card>
-      </section>
-    </div>
-  )
-}
-
-function Row({ label, value, hint, strong, tone }: { label: string; value: number; hint?: string; strong?: boolean; tone?: 'warn' }) {
-  return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3">
-      <span className="min-w-0">
-        <span className={`block text-[15px] ${strong ? 'font-semibold text-ink' : 'text-ink-2'}`}>{label}</span>
-        {hint && <span className="block text-xs text-muted">{hint}</span>}
-      </span>
-      <Money
-        value={value}
-        className={`shrink-0 ${strong ? 'text-xl font-bold' : 'text-[17px] font-semibold'} ${value < 0 ? 'text-neg' : tone === 'warn' ? 'text-warn' : 'text-ink'}`}
-      />
-    </div>
-  )
-}
-
-function Forecast({ fc, goSettings, avgTicket }: { fc: ReturnType<typeof forecast>; goSettings: () => void; avgTicket: number }) {
-  const status = {
-    reached: { text: '已達損益兩平', tone: 'brand' as const },
-    near: { text: '接近損益兩平', tone: 'warn' as const },
-    behind: { text: '尚未達損益兩平', tone: 'neg' as const },
-    unknown: { text: '資料不足', tone: 'muted' as const },
-  }[fc.status]
-  return (
-    <Card className="p-4">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 text-[15px] font-semibold">
-          <TrendingUp size={18} className="text-brand" aria-hidden /> 月底營運預測
-        </h3>
-        <Badge tone={status.tone}>{status.text}</Badge>
       </div>
-      {fc.fixedPlanned === 0 ? (
-        <p className="mt-2 text-sm text-muted">
-          填寫本月固定開銷預算（房租、人事、水電），才能預測月底結果。
-          <button onClick={goSettings} className="ml-1 font-medium text-brand underline underline-offset-2">
-            前往設定
-          </button>
-        </p>
-      ) : fc.varRate === null ? (
-        <p className="mt-2 text-sm text-muted">本月還沒有營收紀錄，記帳後會自動預測。</p>
+    )
+  return (
+    <div className="space-y-4">
+      <MonthCard plan={plan} />
+      <TodayCard plan={plan} onSettle={onSettle} onToggleToday={onToggleToday} />
+      <RemainingCard plan={plan} />
+      <Card className="p-4" aria-label="營收趨勢">
+        <h2 className="mb-2 text-[15px] font-semibold">每日營收與目標</h2>
+        <TargetChart series={plan.series} />
+      </Card>
+    </div>
+  )
+}
+
+const goalWord = (p: Plan) => (p.T > 0 ? '目標' : '兩平')
+
+function MonthCard({ plan: p }: { plan: Plan }) {
+  const rate = p.breakeven > 0 ? p.revenue / p.breakeven : 1
+  const pace = p.D ? p.elapsedDays / p.D : 0
+  const f = p.forecast
+  return (
+    <Card className="p-4" aria-label="本月預估盈虧">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[13px] font-semibold text-muted">{monthLabel(p.month)}・月底預估</p>
+        {p.breakevenReached ? (
+          <Badge tone="brand">已達損益兩平</Badge>
+        ) : (
+          f !== null && <Badge tone={f >= 0 ? 'brand' : 'neg'}>{f >= 0 ? '照目前速度會盈利' : '照目前速度會虧損'}</Badge>
+        )}
+      </div>
+      {f === null ? (
+        <p className="mt-2 text-[15px] text-ink-2">營業滿一天後，才會依實際速度預估月底盈虧。</p>
       ) : (
-        <>
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
-            <Metric label="預估月營收" value={fc.projIncome} hint={`已營業 ${fc.recordedDays} 天，日均 $${Math.round(fc.dailyIncome).toLocaleString('zh-TW')}`} />
-            <Metric label="預估月底結餘" value={fc.projBalance} tone="auto" hint="已扣固定開銷預算" />
-          </div>
-          {fc.breakEven !== null && fc.progress !== null && (
-            <div className="mt-4">
-              <div className="mb-1.5 flex justify-between text-xs text-muted">
-                <span>損益兩平營收 <Money value={fc.breakEven} /></span>
-                <span>{Math.round(fc.progress * 100)}%</span>
-              </div>
-              <ProgressBar value={fc.progress} label="損益兩平進度" color={fc.status === 'reached' ? 'var(--color-brand-2)' : fc.status === 'near' ? 'var(--color-warn)' : 'var(--color-neg)'} />
-              {fc.gap !== null && fc.gap > 0 ? (
-                <p className="mt-2 text-sm text-ink-2">
-                  還差 <Money value={fc.gap} className="font-semibold text-ink" /> 營收
-                  {fc.ordersNeeded !== null && avgTicket > 0 && <>，約 {fc.ordersNeeded.toLocaleString('zh-TW')} 單</>}
-                  {fc.requiredDaily !== null && (
-                    <>
-                      ；剩 {fc.daysLeft} 個營業日，每天需 <Money value={fc.requiredDaily} className="font-semibold text-ink" />
-                    </>
-                  )}
-                </p>
-              ) : (
-                <p className="mt-2 text-sm text-ink-2">本月營收已超過損益兩平估算點。</p>
-              )}
-            </div>
-          )}
-          <p className="mt-3 text-xs leading-relaxed text-muted">
-            估算方式：以本月進貨與變動雜支占營收比例（{fc.varRate !== null ? `${Math.round(fc.varRate * 100)}%` : '—'}）推算，固定開銷取預算與已記帳較大者，不含庫存變化。
-          </p>
-        </>
+        <p className={`num mt-1 text-[34px] leading-tight font-bold ${f >= 0 ? 'text-pos' : 'text-neg'}`}>
+          {f >= 0 ? '盈利 ' : '虧損 '}${fmt(Math.abs(f))}
+        </p>
       )}
+      {f !== null && p.avgDaily !== null && (
+        <p className="text-xs text-muted">
+          依目前每營業日平均營收 ${fmt(p.avgDaily)} × {p.D} 天估算
+        </p>
+      )}
+      {p.breakevenReached && <p className="mt-1 text-sm font-semibold text-pos">已超過兩平，目前估算盈利 ${fmt(p.overProfit)}</p>}
+      {p.partialFrom && (
+        <p className="mt-1 text-xs text-muted">
+          本月從 {mdLabel(p.partialFrom)} 開始使用，固定成本依剩餘營業日比例計入（{p.D}/{Math.round(p.D / p.ratio)} 天）。
+        </p>
+      )}
+      <div className="mt-3">
+        <ProgressBar
+          value={rate}
+          label="損益兩平達成率"
+          marker={pace}
+          color={p.breakevenReached ? 'var(--color-pos)' : 'var(--color-brand)'}
+        />
+        <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
+          <Stat label="本月累計營收" value={<Money value={p.revenue} />} />
+          <Stat label="損益兩平營收" value={<Money value={ceilMoney(p.breakeven)} />} />
+          <Stat label="兩平達成率" value={pct(rate)} hint={`時間進度 ${pct(pace)}`} />
+        </div>
+      </div>
+      <details className="mt-3 border-t border-line pt-2 text-sm">
+        <summary className="cursor-pointer py-1 text-ink-2">盈虧怎麼算</summary>
+        <dl className="mt-1 space-y-1.5 text-ink-2">
+          <Row k="A. 本月已累積貢獻毛利" v={<Money value={p.contribution} />} />
+          <Row k="B. 截至今日估算損益" v={<Money value={p.toDate} className={p.toDate < 0 ? 'text-neg' : 'text-pos'} />} />
+          <Row k="C. 月底預估損益" v={f === null ? '尚無資料' : <Money value={f} className={f < 0 ? 'text-neg' : 'text-pos'} />} />
+        </dl>
+        <p className="mt-2 text-xs leading-relaxed text-muted">
+          A＝累計營收 × 貢獻毛利率 {pct(p.M, 1)}。B 是估算值：固定成本依已過營業日比例（{p.elapsedDays}/{p.D} 天）分攤。C＝平均每日營收 × 本月營業天數 ×
+          貢獻毛利率 − 固定成本 ${fmt(p.F)}
+          {p.A > 0 ? ` − 額外費用 $${fmt(p.A)}` : ''}。進貨已由變動成本涵蓋，不另外扣除。
+        </p>
+      </details>
     </Card>
+  )
+}
+
+function TodayCard({ plan: p, onSettle, onToggleToday }: { plan: Plan; onSettle: (on: boolean) => void; onToggleToday: () => void }) {
+  const t = p.today
+  if (!t) return null
+  if (!t.open)
+    return (
+      <Card className="p-4" aria-label="今日營運目標">
+        <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+          <CalendarOff size={18} aria-hidden /> 今天公休
+        </h2>
+        <p className="mt-1 text-sm text-ink-2">
+          {p.daily !== null ? (
+            <>
+              下一個營業日目標 <Money value={ceilMoney(p.daily)} className="font-semibold text-ink" />
+              {p.dailyUnits !== null && `・約 ${p.dailyUnits} 份`}
+            </>
+          ) : (
+            '本月已沒有剩餘營業日'
+          )}
+        </p>
+        {t.revenue > 0 && (
+          <p className="mt-1 text-sm text-ink-2">
+            今天已記錄營收 <Money value={t.revenue} />
+          </p>
+        )}
+        <Button kind="secondary" size="sm" className="mt-3" onClick={onToggleToday}>
+          今天有營業
+        </Button>
+      </Card>
+    )
+  const target = ceilMoney(t.target!)
+  const reached = target === 0
+  return (
+    <section className="rounded-[var(--radius-card)] bg-brand p-4 text-white" aria-label="今日營運目標">
+      <div className="flex items-center justify-between">
+        <h2 className="text-[13px] font-semibold text-white/80">今日營運目標・{mdLabel(t.date)}</h2>
+        {t.settled && <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold">已結帳</span>}
+      </div>
+      {reached ? (
+        <p className="mt-2 text-[22px] font-bold">本月{goalWord(p)}已達成，今天沒有最低目標</p>
+      ) : (
+        <div className="mt-1 grid grid-cols-2 gap-3">
+          <div>
+            <p className="text-sm text-white/75">需要營業額</p>
+            <p className="num text-[34px] leading-tight font-bold">${fmt(target)}</p>
+          </div>
+          <div>
+            <p className="text-sm text-white/75">需要銷售</p>
+            <p className="num text-[34px] leading-tight font-bold">
+              {t.units ?? '—'}
+              <span className="ml-1 text-lg font-semibold">份</span>
+            </p>
+          </div>
+        </div>
+      )}
+      <div className="mt-3">
+        <ProgressBar value={reached ? 1 : t.revenue / target} label="今日達成率" color="#ffffff" track="bg-white/20" />
+        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+          <span>
+            已完成 <span className="num font-semibold">${fmt(t.revenue)}</span>
+            {!reached && <span className="ml-1.5 text-white/75">達成 {pct(t.rate)}</span>}
+          </span>
+          {!reached && (
+            <span className="font-semibold">
+              {t.gap > 0 ? `還差 $${fmt(t.gap)}${t.gapUnits !== null ? `・約 ${t.gapUnits} 份` : ''}` : `已達標，超出 $${fmt(t.over)}`}
+            </span>
+          )}
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] leading-relaxed text-white/65">份數依平均售價估算。今日目標在今天開始時固定，結帳後才重新分攤到剩餘營業日。</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {t.settled ? (
+          <button
+            onClick={() => onSettle(false)}
+            className="flex h-10 items-center gap-1.5 rounded-[var(--radius-ctl)] bg-white/15 px-3 text-sm font-semibold active:bg-white/25"
+          >
+            <Undo2 size={16} aria-hidden /> 取消結帳
+          </button>
+        ) : (
+          <button
+            onClick={() => onSettle(true)}
+            className="flex h-10 items-center gap-1.5 rounded-[var(--radius-ctl)] bg-white px-3 text-sm font-semibold text-brand active:bg-white/90"
+          >
+            <CircleCheck size={16} aria-hidden /> 完成今日結帳
+          </button>
+        )}
+        <button onClick={onToggleToday} className="flex h-10 items-center gap-1.5 rounded-[var(--radius-ctl)] px-3 text-sm text-white/85 active:bg-white/10">
+          <CalendarOff size={16} aria-hidden /> 今天臨時公休
+        </button>
+      </div>
+    </section>
+  )
+}
+
+function RemainingCard({ plan: p }: { plan: Plan }) {
+  const label = p.today?.open && !p.today.settled ? '（含今天）' : ''
+  const up = (p.deltaDaily ?? 0) > 0
+  return (
+    <Card className="p-4" aria-label="剩餘營業日動態目標">
+      <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+        <CalendarCheck2 size={18} className="text-brand" aria-hidden /> 剩餘營業日動態目標
+      </h2>
+      {p.remainingDays === 0 ? (
+        <p className="mt-2 text-sm text-ink-2">
+          本月營業日已全部完成。
+          {p.remaining > 0 && (
+            <>
+              距離{goalWord(p)}尚差 <Money value={ceilMoney(p.remaining)} className="font-semibold text-neg" />。
+            </>
+          )}
+        </p>
+      ) : (
+        <dl className="mt-2 space-y-2 text-[15px]">
+          <Row k={`剩餘營業天數${label}`} v={`${p.remainingDays} 天`} />
+          <Row k={`剩餘${goalWord(p)}營收`} v={p.remaining === 0 ? <span className="text-pos">已達成</span> : <Money value={ceilMoney(p.remaining)} />} />
+          <Row k="原始每日目標" v={<Units money={ceilMoney(p.baseDaily!)} units={p.baseUnits} />} />
+          <Row k="重新分攤後每日目標" v={<Units money={ceilMoney(p.daily!)} units={p.dailyUnits} strong />} />
+          {p.deltaDaily !== null && p.deltaDaily !== 0 && (
+            <Row
+              k={up ? '每日需要增加' : '每日可以減少'}
+              v={
+                <span className={`num font-semibold ${up ? 'text-neg' : 'text-pos'}`}>
+                  ${fmt(Math.abs(p.deltaDaily))}
+                  {p.deltaUnits !== null && p.deltaUnits !== 0 && `・${Math.abs(p.deltaUnits)} 份`}
+                </span>
+              }
+            />
+          )}
+        </dl>
+      )}
+      {p.A > 0 && <p className="mt-3 border-t border-line pt-2 text-xs text-muted">本月有 ${fmt(p.A)} 額外費用未包含在成本模型，已加進目標。</p>}
+    </Card>
+  )
+}
+
+function Units({ money, units, strong }: { money: number; units: number | null; strong?: boolean }) {
+  return (
+    <span className={`num ${strong ? 'font-bold text-ink' : 'text-ink'}`}>
+      ${fmt(money)}
+      {units !== null && <span className="ml-1 text-sm font-normal text-muted">／{units} 份</span>}
+    </span>
+  )
+}
+
+function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-xs text-muted">{label}</p>
+      <p className="num truncate font-semibold text-ink">{value}</p>
+      {hint && <p className="text-[11px] text-muted">{hint}</p>}
+    </div>
+  )
+}
+
+function Row({ k, v }: { k: string; v: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-ink-2">{k}</dt>
+      <dd className="text-right font-semibold">{v}</dd>
+    </div>
   )
 }
