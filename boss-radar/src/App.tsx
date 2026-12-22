@@ -162,7 +162,8 @@ export default function App() {
       <header className="pt-safe sticky top-0 z-20 border-b border-line bg-bg/95 px-4 pb-3 backdrop-blur">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="truncate text-[20px] font-bold">{data.shopName || '我的小店'}</h1>
+            <p className="text-[13px] font-semibold tracking-wide text-brand">店家達標倒數器</p>
+            <h1 className="truncate text-[20px] leading-tight font-bold">{data.shopName || '我的小店'}</h1>
             <p className="text-xs text-muted">{TABS.find((t) => t.key === tab)?.label}・損益兩平與每日目標</p>
           </div>
           <span className="shrink-0 text-sm text-ink-2">{today.slice(5).replace('-', '/')}</span>
@@ -198,6 +199,7 @@ export default function App() {
             key={JSON.stringify(simBase)}
             base={simBase}
             profile={profile}
+            extra={plan.ok ? plan.A : 0}
             onApply={(p) => {
               saveProfile(p)
               toastMsg('已套用到正式設定，目標已重新計算')
@@ -327,7 +329,7 @@ function Welcome({ onSample, onStart }: { onSample: () => void; onStart: () => v
   return (
     <div className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-[520px] flex-col justify-center px-6 py-10">
       <img src="/icon.svg" alt="" className="h-16 w-16 rounded-2xl" />
-      <p className="mt-6 text-sm font-semibold text-brand">Boss Radar</p>
+      <p className="mt-6 text-sm font-semibold text-brand">店家達標倒數器</p>
       <h1 className="mt-1 text-[28px] leading-tight font-bold">
         損益兩平計算
         <br />

@@ -5,7 +5,7 @@ import {
 } from '../lib/breakeven'
 import { HOLIDAY_YEARS } from '../lib/holidays'
 import { fmt, pct } from '../lib/format'
-import { AmountInput, Chips, ListGroup, ListRow, Money, Toggle } from './kit'
+import { AmountInput, Chips, DecimalInput, ListGroup, ListRow, Money, Toggle } from './kit'
 
 type Props = { p: Profile; onChange: (p: Profile) => void }
 
@@ -58,7 +58,7 @@ export function VariableForm({ p, onChange }: Props) {
           </ListRow>
         ) : (
           <ListRow label="平均變動成本率" hint="例如食材包材約占營收 38%">
-            <AmountInput className="w-24" label="平均變動成本率" suffix="%" value={p.costRate} onChange={(v) => onChange({ ...p, costRate: v ?? 0 })} />
+            <DecimalInput className="w-24" label="平均變動成本率" suffix="%" value={p.costRate} onChange={(v) => onChange({ ...p, costRate: v })} />
           </ListRow>
         )}
         <ListRow label="貢獻毛利率" hint={mg.ok && mg.perUnit !== null ? `每賣一份約可貢獻 $${fmt(mg.perUnit)} 支付固定成本` : undefined}>

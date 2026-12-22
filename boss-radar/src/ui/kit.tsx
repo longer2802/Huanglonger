@@ -1,5 +1,5 @@
 // 共用 UI 元件（Design System）
-import { useEffect, type ButtonHTMLAttributes, type ComponentType, type HTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type ComponentType, type HTMLAttributes, type ReactNode } from 'react'
 import { ChevronRight, X, type LucideProps } from 'lucide-react'
 import type { Cat } from '../lib/categories'
 import { CAT_BG } from './tokens'
@@ -198,6 +198,56 @@ export function AmountInput({
           onChange(raw === '' ? null : Number(raw))
         }}
         className={`num w-full min-w-0 bg-transparent text-right font-semibold text-ink outline-none placeholder:text-line ${big ? 'text-[28px]' : 'text-[16px]'}`}
+      />
+      {suffix && <span className="text-muted">{suffix}</span>}
+    </span>
+  )
+}
+
+/** 可輸入小數的數字欄（百分比、天數等）；輸入中保留字串，避免「38.」被吃掉小數點 */
+export function DecimalInput({
+  value,
+  onChange,
+  label,
+  className = '',
+  suffix,
+  allowNegative = false,
+}: {
+  value: number
+  onChange: (v: number) => void
+  label: string
+  className?: string
+  suffix?: string
+  allowNegative?: boolean
+}) {
+  const [text, setText] = useState(String(value))
+  const [last, setLast] = useState(value)
+  if (value !== last) {
+    // 外部改了數值（例如按快捷鍵）就同步顯示
+    setLast(value)
+    if (Number(text) !== value) setText(String(value))
+  }
+  return (
+    <span className={`flex items-baseline gap-1 ${className}`}>
+      <input
+        inputMode="decimal"
+        aria-label={label}
+        value={text}
+        placeholder="0"
+        onChange={(e) => {
+          let raw = e.target.value.replace(allowNegative ? /[^\d.-]/g : /[^\d.]/g, '')
+          raw = raw.replace(/(?!^)-/g, '').replace(/(\..*)\./g, '$1')
+          setText(raw)
+          const n = Number(raw)
+          if (raw !== '' && raw !== '-' && raw !== '.' && Number.isFinite(n)) {
+            setLast(n)
+            onChange(n)
+          } else if (raw === '') {
+            setLast(0)
+            onChange(0)
+          }
+        }}
+        className="num w-full min-w-0 bg-transparent text-right text-[16px] font-semibold text-ink outline-none placeholder:text-line"
       />
       {suffix && <span className="text-muted">{suffix}</span>}
     </span>
