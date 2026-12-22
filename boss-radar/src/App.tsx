@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Calculator, CalendarDays, CalendarRange, Gauge, House, Keyboard, Mic, Settings as SettingsIcon, ShieldCheck } from 'lucide-react'
 import { fixedTotal, monthPlan, targetProfitOf, type Profile } from './lib/breakeven'
 import { parseLedger } from './lib/ledger-parser'
@@ -65,9 +65,10 @@ export default function App() {
 
   const today = todayStr()
   const month = monthOf(today)
+  const loadSample = useCallback(() => setData(sampleData()), [setData])
 
   if (!data.onboarded) {
-    return <Welcome onSample={() => setData(sampleData())} onStart={() => setData({ ...emptyData(), onboarded: true })} />
+    return <Welcome onSample={loadSample} onStart={() => setData({ ...emptyData(), onboarded: true })} />
   }
 
   if (!data.setupDone || wizard) {
@@ -162,7 +163,7 @@ export default function App() {
       <header className="pt-safe sticky top-0 z-20 border-b border-line bg-bg/95 px-4 pb-3 backdrop-blur">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[13px] font-semibold tracking-wide text-brand">店家達標倒數器</p>
+            <p className="text-[13px] font-semibold tracking-wide text-brand">損益達標倒數器</p>
             <h1 className="truncate text-[20px] leading-tight font-bold">{data.shopName || '我的小店'}</h1>
             <p className="text-xs text-muted">{TABS.find((t) => t.key === tab)?.label}・損益兩平與每日目標</p>
           </div>
@@ -321,22 +322,34 @@ export default function App() {
 }
 
 function Welcome({ onSample, onStart }: { onSample: () => void; onStart: () => void }) {
+  // 範例小店不再出現在歡迎頁；網址加 ?sample 仍可載入（展示與測試用）
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('sample')) onSample()
+  }, [onSample])
   const features = [
     { icon: Gauge, title: '每天要賣幾份才打平', text: '輸入固定成本與售價，馬上算出每日營業額與銷售份數。' },
     { icon: CalendarRange, title: '目標每天自動重新分攤', text: '今天沒達標，差額平均加到剩下的營業日；超標就自動減壓。' },
     { icon: ShieldCheck, title: '資料只在你的手機', text: '免登入、不上傳，可隨時匯出備份。' },
   ]
+  const questions = ['今天要賣幾份？', '要做多少營業額？', '這個月會賺還是賠？']
   return (
     <div className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-[520px] flex-col justify-center px-6 py-10">
-      <img src="/icon.svg" alt="" className="h-16 w-16 rounded-2xl" />
-      <p className="mt-6 text-sm font-semibold text-brand">店家達標倒數器</p>
-      <h1 className="mt-1 text-[28px] leading-tight font-bold">
-        損益兩平計算
-        <br />
-        與每日動態營運目標
-      </h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-ink-2">打開就知道：今天要賣幾份、要做多少營業額、這個月會賺還是賠。</p>
-      <ul className="mt-6 space-y-4">
+      <div className="flex items-center gap-4">
+        <img src="/icon.svg" alt="" className="h-16 w-16 shrink-0 rounded-2xl" />
+        <h1 className="text-[28px] leading-tight font-bold text-brand">損益達標倒數器</h1>
+      </div>
+      <p className="mt-5 text-sm font-medium text-ink-2">損益兩平計算與每日動態營運目標</p>
+      <div className="mt-5">
+        <p className="text-[17px] font-semibold text-ink">打開就知道：</p>
+        <ul className="mt-2 space-y-1.5">
+          {questions.map((q) => (
+            <li key={q} className="text-[22px] leading-snug font-bold text-ink">
+              {q}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <ul className="mt-7 space-y-4">
         {features.map(({ icon: I, title, text }) => (
           <li key={title} className="flex gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
@@ -349,12 +362,9 @@ function Welcome({ onSample, onStart }: { onSample: () => void; onStart: () => v
           </li>
         ))}
       </ul>
-      <div className="mt-8 space-y-2">
+      <div className="mt-8">
         <Button size="lg" className="w-full" onClick={onStart}>
           建立我的損益模型
-        </Button>
-        <Button size="lg" kind="secondary" className="w-full" onClick={onSample}>
-          先看範例小店
         </Button>
       </div>
     </div>

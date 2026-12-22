@@ -197,7 +197,7 @@ export function Settings({
       <ListGroup title="關於">
         <ListRow icon={Mic} label="語音記帳" hint={speechCtor() ? '此瀏覽器支援網頁語音辨識（由瀏覽器廠商提供）' : '此瀏覽器不支援，請用鍵盤麥克風或文字輸入'} />
         <ListRow icon={Lock} label="隱私" hint="免登入、不上傳伺服器；資料只存在本機" />
-        <ListRow icon={Hash} label="版本" hint="店家達標倒數器 3.1・損益兩平與每日動態目標" />
+        <ListRow icon={Hash} label="版本" hint="損益達標倒數器 3.2・損益兩平與每日動態目標" />
       </ListGroup>
 
       {edit && (

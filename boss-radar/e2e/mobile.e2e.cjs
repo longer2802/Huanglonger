@@ -36,9 +36,12 @@ const noNaN = async (p, m) => {
   p.on('pageerror', (e) => errs.push(e.message))
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()))
   await p.goto(URL)
+  ok(!(await p.getByRole('button', { name: '先看範例小店' }).count()), 'sample button removed')
+  ok((await txt(p, 'h1')) === '損益達標倒數器', 'welcome app name')
   ok(await p.getByText('與每日動態營運目標').isVisible(), 'welcome')
+  ok(await p.getByText('這個月會賺還是賠？').isVisible(), 'welcome questions')
   await p.screenshot({ path: S + '01-welcome.png' })
-  await p.getByRole('button', { name: '先看範例小店' }).click()
+  await p.goto(URL + '?sample')
   await p.waitForTimeout(600)
 
   // 首頁四區塊與導覽
@@ -137,7 +140,7 @@ const noNaN = async (p, m) => {
 
   // 損益試算：快捷鍵先跳窗說明，確認才改試算；可回復；套用正式設定要再確認
   await p.getByRole('button', { name: '損益試算' }).click()
-  ok((await txt(p, 'header')).includes('店家達標倒數器'), 'app name in header')
+  ok((await txt(p, 'header')).includes('損益達標倒數器'), 'app name in header')
   ok(!(await p.getByText('調整數字即時看結果').count()), 'intro text removed')
   const sim0 = await txt(p, '[aria-label="試算結果"]')
   await p.getByRole('button', { name: '售價 +5 元' }).click()
