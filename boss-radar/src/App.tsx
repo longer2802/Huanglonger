@@ -335,7 +335,7 @@ function Welcome({ onSample, onStart }: { onSample: () => void; onStart: () => v
   return (
     <div className="pt-safe pb-safe mx-auto flex min-h-dvh max-w-[520px] flex-col justify-center px-6 py-10">
       <div className="flex items-center gap-4">
-        <img src="/icon.svg" alt="" className="h-16 w-16 shrink-0 rounded-2xl" />
+        <img src="/icon-v2.svg" alt="" className="h-16 w-16 shrink-0 rounded-2xl" />
         <h1 className="text-[28px] leading-tight font-bold text-brand">損益達標倒數器</h1>
       </div>
       <p className="mt-5 text-sm font-medium text-ink-2">損益兩平計算與每日動態營運目標</p>

@@ -40,6 +40,8 @@ const noNaN = async (p, m) => {
   ok((await txt(p, 'h1')) === '損益達標倒數器', 'welcome app name')
   ok(await p.getByText('與每日動態營運目標').isVisible(), 'welcome')
   ok(await p.getByText('這個月會賺還是賠？').isVisible(), 'welcome questions')
+  ok((await p.locator('img').first().getAttribute('src')) === '/icon-v2.svg', 'welcome uses new logo')
+  ok(await p.evaluate(async () => (await (await fetch('/icon-v2.svg')).text()).includes('#f5c451') && (await (await fetch('/manifest.webmanifest')).text()).includes('icon-v2-512.png') && document.querySelector('link[rel=apple-touch-icon]').getAttribute('href') === '/apple-touch-icon-v2.png'), 'new icons served')
   await p.screenshot({ path: S + '01-welcome.png' })
   await p.goto(URL + '?sample')
   await p.waitForTimeout(600)
