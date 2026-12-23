@@ -1,11 +1,11 @@
 // 營運首頁：月底預估盈虧 → 今日目標 → 剩餘營業日動態目標 → 營收趨勢
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { CalendarCheck2, CalendarOff, CircleCheck, Undo2 } from 'lucide-react'
 import { ceilMoney, type Plan } from '../lib/breakeven'
-import { mdLabel, monthLabel } from '../lib/date'
+import { addDays, mdLabel, mdShort, monthLabel } from '../lib/date'
 import { fmt, pct } from '../lib/format'
 import { ProgressBar, TargetChart } from '../ui/charts'
-import { Badge, Button, Card, Money } from '../ui/kit'
+import { AmountInput, Badge, Button, Card, Money, Sheet } from '../ui/kit'
 import { ErrorNote } from '../ui/ModelForms'
 
 export function Home({
@@ -13,11 +13,14 @@ export function Home({
   onSettle,
   onToggleToday,
   goSettings,
+  onBackfill,
 }: {
   plan: Plan
   onSettle: (on: boolean) => void
   onToggleToday: () => void
   goSettings: () => void
+  /** 月中開始使用者補登 1 日到開始前一天的營業額 */
+  onBackfill?: (amount: number) => void
 }) {
   if (!plan.ok)
     return (
@@ -30,7 +33,7 @@ export function Home({
     )
   return (
     <div className="space-y-4">
-      <MonthCard plan={plan} />
+      <MonthCard plan={plan} onBackfill={onBackfill} />
       <TodayCard plan={plan} onSettle={onSettle} onToggleToday={onToggleToday} />
       <RemainingCard plan={plan} />
       <Card className="p-4" aria-label="營收趨勢">
@@ -43,7 +46,7 @@ export function Home({
 
 const goalWord = (p: Plan) => (p.T > 0 ? '目標' : '兩平')
 
-function MonthCard({ plan: p }: { plan: Plan }) {
+function MonthCard({ plan: p, onBackfill }: { plan: Plan; onBackfill?: (amount: number) => void }) {
   const rate = p.breakeven > 0 ? p.revenue / p.breakeven : 1
   const pace = p.D ? p.elapsedDays / p.D : 0
   const f = p.forecast
@@ -75,6 +78,7 @@ function MonthCard({ plan: p }: { plan: Plan }) {
           本月從 {mdLabel(p.partialFrom)} 開始使用，固定成本依剩餘營業日比例計入（{p.D}/{Math.round(p.D / p.ratio)} 天）。
         </p>
       )}
+      {p.partialFrom && onBackfill && <BackfillButton from={p.partialFrom} onSave={onBackfill} />}
       <div className="mt-3">
         <ProgressBar
           value={rate}
@@ -264,5 +268,44 @@ function Row({ k, v }: { k: string; v: ReactNode }) {
       <dt className="text-ink-2">{k}</dt>
       <dd className="text-right font-semibold">{v}</dd>
     </div>
+  )
+}
+
+function BackfillButton({ from, onSave }: { from: string; onSave: (amount: number) => void }) {
+  const [open, setOpen] = useState(false)
+  const [amount, setAmount] = useState<number | null>(null)
+  const before = addDays(from, -1)
+  return (
+    <>
+      <Button kind="secondary" className="mt-2 w-full" onClick={() => setOpen(true)}>
+        補登 {mdShort(`${from.slice(0, 7)}-01`)}～{mdShort(before)} 的營業額
+      </Button>
+      {open && (
+        <Sheet
+          title="補登本月先前營收"
+          onClose={() => setOpen(false)}
+          footer={
+            <Button
+              className="w-full"
+              disabled={!amount || amount <= 0}
+              onClick={() => {
+                if (amount && amount > 0) onSave(amount)
+                setOpen(false)
+              }}
+            >
+              補登並改用整個月計算
+            </Button>
+          }
+        >
+          <p className="text-sm leading-relaxed text-ink-2">
+            填入 {mdShort(`${from.slice(0, 7)}-01`)}～{mdShort(before)} 的營業額合計。補登後本月改用整個月計算固定成本，每天的目標會重新分攤。
+          </p>
+          <label className="mt-3 flex items-center justify-between gap-3 rounded-[var(--radius-ctl)] border border-line bg-surface px-4 py-3">
+            <span className="text-[15px]">先前營業額合計</span>
+            <AmountInput className="w-32" label="先前營業額合計" value={amount} onChange={setAmount} />
+          </label>
+        </Sheet>
+      )}
+    </>
   )
 }

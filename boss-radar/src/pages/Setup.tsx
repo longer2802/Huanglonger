@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
 import { fixedTotal, marginOf, simulate, businessDays, targetProfitOf, type DayOverrides, type Profile } from '../lib/breakeven'
 import { fmt } from '../lib/format'
+import { addDays, mdShort } from '../lib/date'
 import { AmountInput, Button, Card, inputCls } from '../ui/kit'
 import { DaysForm, ErrorNote, FixedForm, GoalForm, VariableForm } from '../ui/ModelForms'
 import { clearSetupDraft, loadSetupDraft, saveSetupDraft } from '../lib/setupDraft'
@@ -47,6 +48,8 @@ export function Setup({
   const allDays = businessDays(p, month, overrides)
   const D = allDays.length
   const pastDays = allDays.filter((d) => d < today).length
+  const monthStart = `${month}-01`
+  const yesterday = addDays(today, -1)
   const sim = simulate({ ...p, fixed: fixedTotal(p), days: D, targetProfit: targetProfitOf(p) })
   const blocked = (step === 1 && !mg.ok) || (step === 2 && D === 0)
   const last = step === STEPS.length - 1
@@ -84,6 +87,21 @@ export function Setup({
           <>
             <DaysForm p={p} onChange={setP} month={month} overrides={overrides} />
             {D === 0 && <ErrorNote text="本月沒有任何營業日，請至少選一天。" />}
+            {D > 0 && askBackfill && pastDays > 0 && (
+              <Card className="border-brand/40 p-4" aria-label="補登本月先前營收">
+                <h2 className="text-[15px] font-semibold">月中才開始？補登 1 日到昨天的營業額</h2>
+                <p className="mt-1 text-sm leading-relaxed text-ink-2">
+                  本月已經過了 {pastDays} 個營業日。填入 {mdShort(monthStart)}～{mdShort(yesterday)} 的營業額合計，倒數就會用整個月計算；今天的營收之後在首頁照常記。
+                </p>
+                <label className="mt-3 flex items-center justify-between gap-3 rounded-[var(--radius-ctl)] border border-line bg-surface px-4 py-3">
+                  <span className="text-[15px]">本月到昨天的營業額</span>
+                  <AmountInput className="w-32" label="本月到昨天的營業額" placeholder="不補登" value={backfill} onChange={setBackfill} />
+                </label>
+                <p className="mt-2 text-xs leading-relaxed text-muted">
+                  不知道可以先空著，之後在首頁也能補登。不補登的話本月從今天起算，固定成本依剩餘營業日比例計入，不會把之前的日子當成零營收。
+                </p>
+              </Card>
+            )}
           </>
         )}
         {step === 3 && <GoalForm p={p} onChange={setP} />}
@@ -109,22 +127,15 @@ export function Setup({
                 {p.goal === 'profit' ? `，並加上每月目標利潤 $${fmt(p.targetProfit)}` : ''}。份數依平均售價估算，實際會因商品不同而有差異。
                 {sim.price === null && ' 尚未填平均客單價，因此無法換算份數。'}
               </p>
+              {askBackfill && pastDays > 0 && (
+                <p className="mt-3 rounded-[var(--radius-ctl)] bg-bg px-3 py-2 text-sm text-ink-2">
+                  {backfill && backfill > 0 ? `已補登 1 日到昨天營業額 $${fmt(backfill)}，本月以整個月計算。` : '未補登先前營收，本月從今天起算（可回上一步補登）。'}
+                </p>
+              )}
             </Card>
           ) : (
             <ErrorNote text={sim.reason} />
           ))}
-        {step === 4 && sim.ok && askBackfill && pastDays > 0 && (
-          <Card className="p-4" aria-label="補登本月先前營收">
-            <h2 className="text-[15px] font-semibold">本月已經過了 {pastDays} 個營業日</h2>
-            <p className="mt-1 text-sm leading-relaxed text-ink-2">
-              有本月 1 日到昨天的營業額合計，可以補登，系統會用整個月計算。不補登的話，本月從今天起算，固定成本依剩餘營業日比例計入，不會把之前的日子當成零營收。
-            </p>
-            <label className="mt-3 flex items-center justify-between gap-3 rounded-[var(--radius-ctl)] border border-line bg-surface px-4 py-3">
-              <span className="text-[15px]">本月到昨天的營業額</span>
-              <AmountInput className="w-32" label="本月到昨天的營業額" placeholder="不補登" value={backfill} onChange={setBackfill} />
-            </label>
-          </Card>
-        )}
       </main>
 
       <footer className="pb-safe fixed inset-x-0 bottom-0 border-t border-line bg-surface">

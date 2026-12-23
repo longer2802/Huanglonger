@@ -19,3 +19,4 @@ export const mdLabel = (date: string) => {
   return `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）`
 }
 export const monthLabel = (m: string) => `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`
+export const mdShort = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`

@@ -81,7 +81,7 @@ export default function App() {
         month={month}
         overrides={overridesFor(data, month)}
         today={today}
-        askBackfill={!data.setupDone && !data.txns.some((t) => t.cat === 'income' && monthOf(t.date) === month)}
+        askBackfill={!data.setupDone && !data.txns.some((t) => t.cat === 'income' && monthOf(t.date) === month && t.date < today)}
         onCancel={data.setupDone ? () => setWizard(false) : undefined}
         onDone={(p, name, backfill) => {
           setData((d) => {
@@ -92,7 +92,7 @@ export default function App() {
                 paid: true, paidDate: addDays(today, -1), source: 'manual', createdAt: Date.now(),
               }
               next = { ...next, txns: [...next.txns, t] }
-            } else if (backfill === null && !d.setupDone && !d.txns.some((t) => t.cat === 'income' && monthOf(t.date) === month)) {
+            } else if (!backfill && !d.setupDone && !d.txns.some((t) => t.cat === 'income' && monthOf(t.date) === month && t.date < today)) {
               next = { ...next, startDate: today }
             }
             return next
@@ -194,7 +194,24 @@ export default function App() {
 
       <main className={`flex-1 px-4 pt-4 ${tab === 'home' ? 'pb-44' : 'pb-28'}`}>
         {tab === 'home' && (
-          <Home plan={plan} onSettle={(on) => settle(today, on)} onToggleToday={() => toggleDay(today)} goSettings={() => setTab('settings')} />
+          <Home
+            plan={plan}
+            onSettle={(on) => settle(today, on)}
+            onToggleToday={() => toggleDay(today)}
+            goSettings={() => setTab('settings')}
+            onBackfill={(amount) => {
+              setData((d) => {
+                const from = d.startDate
+                if (!from || monthOf(from) !== month) return d
+                const t: Txn = {
+                  id: newId(), date: addDays(from, -1), cat: 'income', sub: 'sales', name: '本月先前營收（補登）', amount,
+                  paid: true, paidDate: addDays(from, -1), source: 'manual', createdAt: Date.now(),
+                }
+                return { ...d, startDate: undefined, txns: [...d.txns, t] }
+              })
+              toastMsg('已補登，本月改用整個月計算')
+            }}
+          />
         )}
         {tab === 'records' && <Records data={data} today={today} onEdit={setEditTxn} onAdd={manual} onToggleDay={toggleDay} onSettle={settle} />}
         {tab === 'sim' && (
