@@ -139,7 +139,7 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   const card = player.getByRole('status', { name: 'Shazam 對準結果' })
   await page.waitForTimeout(4000) // 不能像提示泡泡一樣一閃而過
   const ct = (await card.innerText().catch(() => '')).replace(/\n/g, ' ／ ')
-  ok('重新跟曲後：說明卡片持續顯示「第幾句、幾秒、Shazam 聽到什麼」', /已重新跟曲：第 1 句（0:1[23]）/.test(ct) && /Shazam 聽到：「When I find myself in times of trouble」/.test(ct), ct)
+  ok('重新跟曲後：說明卡片持續顯示「第幾句、幾秒、Shazam 聽到什麼」', /已重新跟曲：第 1 句（0:1[23]）/.test(ct) && /Shazam 聽到：[\s\S]*「When I find myself in times of trouble」/.test(ct), ct)
   ok('重新跟曲不需重新翻譯', reqs.length === before2)
   await shot(page, '4-重新跟曲後')
   await player.getByRole('button', { name: '關閉歌詞' }).click()
@@ -165,6 +165,15 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   ok('捷徑打字錯誤時仍找到歌詞（secret base）', /secret base/i.test((await player.locator('h1').innerText().catch(() => '')) || '') && (await player.locator('li').count()) > 5)
   ok('捷徑打字錯誤時，卡片說明怎麼修', /捷徑設定要調整/.test(await player.getByRole('status', { name: 'Shazam 對準結果' }).innerText().catch(() => '')))
   await shot(page, '7-捷徑打字錯誤-說明')
+  await player.getByRole('button', { name: '關閉歌詞' }).click().catch(() => {})
+
+  // 7f) 實機回報：多行歌詞片段＋副歌重複（secret base），要對到第二次副歌、不是開頭
+  await page.goto(BASE + '/?from=shortcut&resync=1&result=' + encodeURIComponent(`${T} by 本間芽衣子（CV.茅野愛衣）\n二人の 秘密の 基地の中\n君と夏の終わり 将来の夢 大きな希望 忘れない`))
+  await active.waitFor({ timeout: 25000 }).catch(() => {})
+  const ct2 = (await player.getByRole('status', { name: 'Shazam 對準結果' }).innerText().catch(() => '')).replace(/\n/g, ' ')
+  const pos2 = Number(await player.getByLabel('播放位置').inputValue().catch(() => '0'))
+  ok('多行片段＋副歌重複：對到第二次副歌（約 1:37～1:52）', /已重新跟曲：第 \d+ 句/.test(ct2) && pos2 > 95 && pos2 < 120, `${ct2.slice(0, 40)}…（${pos2.toFixed(1)} 秒）`)
+  await shot(page, '8-多行片段-第二次副歌')
   await player.getByRole('button', { name: '關閉歌詞' }).click().catch(() => {})
 
   // 8) 沒有時間軸的歌詞：不假裝同步

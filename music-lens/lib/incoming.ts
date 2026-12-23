@@ -22,7 +22,8 @@ function stripMarkers(s: string): { text: string; found: boolean } {
     found = true
     return ' '
   })
-  return { text: text.replace(/\s+/g, ' ').trim(), found }
+  // 只合併同一行內的空白，保留換行（歌詞片段通常有好幾行）
+  return { text: text.split(/\r?\n/).map((l) => l.replace(/[ \t\u3000]+/g, ' ').trim()).filter(Boolean).join('\n'), found }
 }
 
 const URL_RE = /https?:\/\/\S+/gi

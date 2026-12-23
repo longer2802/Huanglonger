@@ -75,4 +75,11 @@ describe('捷徑把「標題／藝人／歌詞片段」打成文字（實機回�
     const r = readIncoming('?from=shortcut&result=' + encodeURIComponent('Stand by Me by Ben E. King'))
     expect(r).toMatchObject({ title: 'Stand by Me', artist: 'Ben E. King' })
   })
+  it('多行歌詞片段保留換行（不可被合併成一行）', () => {
+    const r = readIncoming('?from=shortcut&result=' + encodeURIComponent('Song by Singer\nline one here\nline two here'))
+    expect(r?.snippet).toBe('line one here\nline two here')
+    const r2 = readIncoming('?from=shortcut&result=' + encodeURIComponent('Song標題 by Singer藝人\nline one here\nline two here'))
+    expect(r2?.snippet).toBe('line one here\nline two here')
+  })
 })
+

@@ -39,9 +39,32 @@ function similarity(a: string[], b: string[]): number {
   return Math.max(dice, contain)
 }
 
+/** 把片段整段拿去跟「連續幾句歌詞」比，回傳最像的那段的最後一句（最接近辨識當下） */
+function windowMatch(lines: LyricLine[], snip: string[], last?: string[]): { end: number; score: number } {
+  let end = -1
+  let score = 0
+  const tl = lines.map((l) => (Number.isFinite(l.time) && l.text ? tokens(l.text) : []))
+  for (let i = 0; i < lines.length; i++) {
+    if (!tl[i].length) continue
+    let acc: string[] = []
+    for (let j = i; j < lines.length && j < i + 8; j++) {
+      acc = acc.concat(tl[j])
+      if (acc.length > snip.length * 1.6 + 4) break
+      // 片段有分行時，視窗的最後一句也要跟片段最後一行相符（避免同樣的字、不同順序）
+      const sc = last ? 0.5 * similarity(snip, acc) + 0.5 * similarity(last, tl[j]) : similarity(snip, acc)
+      if (sc > score + 1e-9) {
+        score = sc
+        end = j
+      }
+    }
+  }
+  return { end, score }
+}
+
 /**
- * 回傳最符合片段「最後一句」的歌詞索引；找不到可信的結果回傳 -1。
- * 片段可能有多行，取最後一行（最接近辨識當下）；若單行太短則合併前一行。
+ * 回傳正在唱的那句歌詞索引；找不到可信的結果回傳 -1。
+ * 片段可能有好幾行，或好幾句黏成一行：先用最後一行找；
+ * 對不上、或同一句重複出現（副歌）時，改用整段片段跟連續幾句歌詞比對。
  */
 export function alignSnippet(lines: LyricLine[], snippet: string, minScore = 0.6): number {
   const parts = snippet
@@ -60,24 +83,14 @@ export function alignSnippet(lines: LyricLine[], snippet: string, minScore = 0.6
       bestScore = sc
     }
   })
-  if (bestScore < minScore) return -1
-  // 同一句歌詞重複出現（副歌）時：若片段有前一行，用前一行來分辨
-  if (parts.length > 1) {
-    const prevT = tokens(parts[parts.length - 2])
-    const cands = lines.map((l, i) => i).filter((i) => lines[i].text && similarity(target, tokens(lines[i].text)) >= bestScore - 1e-9)
-    if (cands.length > 1) {
-      let pick = cands[0]
-      let ps = -1
-      for (const i of cands) {
-        const s = i > 0 ? similarity(prevT, tokens(lines[i - 1].text)) : 0
-        if (s > ps) {
-          ps = s
-          pick = i
-        }
-      }
-      return pick
-    }
+  const dupes = best >= 0 ? lines.filter((l) => l.text && similarity(target, tokens(l.text)) >= bestScore - 1e-9).length : 0
+  // 整段比對：片段有多行、單行對不上，或副歌重複時用來分辨
+  const all = tokens(parts.join(' '))
+  if (parts.length > 1 || bestScore < minScore || dupes > 1) {
+    const w = windowMatch(lines, all, parts.length > 1 ? target : undefined)
+    if (w.score >= minScore && (bestScore < minScore || w.score >= bestScore - 0.1 || dupes > 1)) return w.end
   }
+  if (bestScore < minScore) return -1
   return best
 }
 

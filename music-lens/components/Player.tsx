@@ -374,7 +374,20 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
                   ? '聽到的歌詞在這份歌詞裡找不到'
                   : 'Shazam 沒有傳回歌詞片段'}
             </p>
-            {info.snippet && <p className="text-ink/85 truncate">Shazam 聽到：「{info.snippet.split(/\r?\n/).filter(Boolean).pop()}」</p>}
+            {info.snippet && (
+              <div className="text-ink/85">
+                Shazam 聽到：
+                {info.snippet
+                  .split(/\r?\n/)
+                  .filter(Boolean)
+                  .slice(-3)
+                  .map((l, k) => (
+                    <p key={k} className="truncate pl-2">
+                      「{l}」
+                    </p>
+                  ))}
+              </div>
+            )}
             {info.kind === 'matched' && <p className="text-dim truncate">對到：「{lines[info.lineIndex ?? 0]?.text}」，已從這句開始同步</p>}
             {info.kind === 'nomatch' && <p className="text-dim">可能是不同版本的歌詞。請直接點你聽到的那一句對準。</p>}
             {info.badShortcut && (
