@@ -1,0 +1,143 @@
+'use client'
+import { useRef, useState } from 'react'
+import { Mic, Music2, Search } from 'lucide-react'
+import { demo, fromRecognition, type Current } from '@/lib/open'
+import { canRecord, recordClip, sendForRecognition, type ServerStatus } from '@/lib/recorder'
+import { clockFromRecognition } from '@/lib/sync'
+import { Btn, Card, Note, Sheet } from './ui'
+
+const PRIVACY_KEY = 'music-lens:mic-notice'
+
+export default function Listen({ status, onOpen, goSearch }: { status: ServerStatus | null; onOpen: (c: Current) => void; goSearch: () => void }) {
+  const [phase, setPhase] = useState<'idle' | 'notice' | 'recording' | 'sending' | 'matching'>('idle')
+  const [left, setLeft] = useState(0)
+  const [seconds, setSeconds] = useState(8)
+  const [error, setError] = useState('')
+  const abort = useRef<AbortController | null>(null)
+  const available = status?.recognition === 'available'
+
+  const start = async () => {
+    setError('')
+    if (!canRecord()) return setError('這個瀏覽器不支援錄音，請改用手動搜尋。')
+    if (!localStorage.getItem(PRIVACY_KEY)) return setPhase('notice')
+    abort.current = new AbortController()
+    try {
+      setPhase('recording')
+      const { blob, captureStart } = await recordClip(seconds, setLeft, abort.current.signal)
+      setPhase('sending')
+      const r = await sendForRecognition(blob)
+      if (!r.result) {
+        setPhase('idle')
+        return setError(r.message ?? '沒有辨識到歌曲。')
+      }
+      setPhase('matching')
+      const c = await fromRecognition(r.result)
+      if (r.result.timecodeSec != null && c.synced) c.startClock = clockFromRecognition(r.result.timecodeSec, captureStart, performance.now())
+      setPhase('idle')
+      onOpen(c)
+    } catch (e) {
+      setPhase('idle')
+      const name = (e as Error).name
+      if (name === 'AbortError') return
+      setError(name === 'NotAllowedError' ? '沒有麥克風權限。請到瀏覽器設定允許麥克風，或改用手動搜尋。' : '錄音失敗，請改用手動搜尋。')
+    }
+  }
+
+  const busy = phase === 'recording' || phase === 'sending' || phase === 'matching'
+  const label = phase === 'recording' ? `聆聽中… ${left}` : phase === 'sending' ? '辨識中…' : phase === 'matching' ? '尋找歌詞…' : '點一下開始聽歌'
+
+  return (
+    <div className="px-5 safe-top">
+      <header className="pt-4 pb-2">
+        <h1 className="text-[28px] font-bold tracking-tight">聽歌懂歌</h1>
+        <p className="text-dim text-[14px]">聽到歌，馬上看懂歌詞</p>
+      </header>
+
+      <section className="flex flex-col items-center py-5">
+        <button
+          type="button"
+          onClick={busy ? () => abort.current?.abort() : start}
+          disabled={!available && !busy}
+          aria-label={available ? (busy ? '停止聆聽' : '開始聽歌辨識') : '音樂辨識未開放'}
+          className={`relative w-40 h-40 rounded-full flex items-center justify-center transition ${available ? 'bg-teal/15 text-teal active:scale-95' : 'bg-panel text-faint'}`}
+        >
+          {phase === 'recording' && <span className="absolute inset-0 rounded-full border-2 border-teal animate-ping opacity-40" />}
+          <span className={`w-28 h-28 rounded-full flex items-center justify-center ${available ? 'bg-teal text-bg' : 'bg-panel2'}`}>
+            <Mic size={56} />
+          </span>
+        </button>
+        <p className="mt-4 text-[16px] font-medium" aria-live="polite">
+          {available ? label : '音樂辨識目前未開放'}
+        </p>
+        {available && !busy && (
+          <div className="mt-3 flex items-center gap-2 text-[13px] text-dim" role="radiogroup" aria-label="錄音長度">
+            錄音長度
+            {[5, 8, 12].map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={seconds === s} onClick={() => setSeconds(s)} className={`px-3 min-h-9 rounded-full ${seconds === s ? 'bg-teal/20 text-teal' : 'bg-panel2'}`}>
+                {s} 秒
+              </button>
+            ))}
+          </div>
+        )}
+        {error && <p className="mt-4 text-[14px] text-bad text-center">{error}</p>}
+      </section>
+
+      {!available && (
+        <Card className="mb-4">
+          <p className="text-[14px] text-ink/90 leading-relaxed">{status?.message ?? '正在確認辨識服務…'}</p>
+          <Note>為了維持零成本，音樂辨識預設關閉。你仍然可以搜尋歌名、匯入 LRC 檔，或先試試示範歌曲。</Note>
+          <Btn variant="primary" className="w-full mt-3" onClick={goSearch}>
+            <Search size={18} />
+            手動搜尋歌曲
+          </Btn>
+        </Card>
+      )}
+
+      <Card>
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-xl bg-teal/15 text-teal flex items-center justify-center">
+            <Music2 size={24} />
+          </div>
+          <div className="flex-1">
+            <p className="font-medium">先看看效果</p>
+            <p className="text-[13px] text-dim">用原創示範歌曲體驗雙語動態歌詞</p>
+          </div>
+          <Btn variant="soft" onClick={() => onOpen(demo())}>
+            開啟
+          </Btn>
+        </div>
+      </Card>
+
+      {available && status?.remaining && <p className="mt-4 text-center text-[12px] text-faint">今日剩餘免費辨識 {status.remaining.today} 次</p>}
+
+      {phase === 'notice' && (
+        <Sheet title="開始聽歌前" onClose={() => setPhase('idle')}>
+          <div className="space-y-3 text-[14px] leading-relaxed">
+            <p>按下後會錄下 {seconds} 秒周圍的聲音，傳到本 App 的伺服器，再轉交音樂辨識服務 AudD 比對歌曲。</p>
+            <ul className="list-disc pl-5 text-dim text-[13px] space-y-1">
+              <li>錄音只用來辨識，本 App 不保存音訊。</li>
+              <li>AudD 如何處理音訊，依其隱私權政策（audd.io）。</li>
+              <li>錄完會立刻關閉麥克風。</li>
+            </ul>
+            <div className="flex gap-2 pt-1">
+              <Btn variant="soft" className="flex-1" onClick={() => setPhase('idle')}>
+                取消
+              </Btn>
+              <Btn
+                variant="primary"
+                className="flex-1"
+                onClick={() => {
+                  localStorage.setItem(PRIVACY_KEY, '1')
+                  setPhase('idle')
+                  void start()
+                }}
+              >
+                我了解，開始
+              </Btn>
+            </div>
+          </div>
+        </Sheet>
+      )}
+    </div>
+  )
+}

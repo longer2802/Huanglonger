@@ -1,0 +1,93 @@
+'use client'
+import { useEffect, useState } from 'react'
+import { Trash2 } from 'lucide-react'
+import { MODELS } from '@/lib/models'
+import type { ServerStatus } from '@/lib/recorder'
+import { LRCLIB_ENABLED } from '@/lib/services'
+import { cachedModelBytes, clearModels } from '@/lib/translator'
+import { Btn, Card, Note } from './ui'
+
+const REC_LABEL: Record<ServerStatus['recognition'], string> = {
+  available: '可使用',
+  disabled: '未開放（零成本模式）',
+  no_token: '未設定金鑰',
+  daily: '今日額度已用完',
+  total: '免費額度已用完',
+  busy: '忙碌中',
+}
+
+export default function SettingsTab({ status, toast }: { status: ServerStatus | null; toast: (m: string) => void }) {
+  const [bytes, setBytes] = useState<number | null>(null)
+  useEffect(() => {
+    void cachedModelBytes().then(setBytes)
+  }, [])
+
+  return (
+    <div className="px-5 safe-top space-y-4">
+      <header className="pt-4">
+        <h1 className="text-[28px] font-bold tracking-tight">設定</h1>
+      </header>
+
+      <Card>
+        <h2 className="font-semibold mb-2">服務狀態</h2>
+        <dl className="text-[14px] grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          <dt className="text-dim">音樂辨識</dt>
+          <dd>{status ? REC_LABEL[status.recognition] : '確認中…'}</dd>
+          <dt className="text-dim">線上歌詞</dt>
+          <dd>{LRCLIB_ENABLED ? 'LRCLIB（免費社群資料庫）' : '未開放'}</dd>
+          <dt className="text-dim">翻譯</dt>
+          <dd>本機模型（不使用翻譯 API）</dd>
+        </dl>
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold mb-1">翻譯模型</h2>
+        <p className="text-[14px] text-dim">已下載：{bytes === null ? '計算中…' : bytes ? `約 ${(bytes / 1e6).toFixed(0)} MB` : '尚未下載'}</p>
+        <ul className="mt-2 text-[13px] text-dim space-y-1">
+          {Object.values(MODELS).map((m) => (
+            <li key={m.id}>
+              ・{m.note}，約 {m.sizeMB} MB
+            </li>
+          ))}
+        </ul>
+        <Btn
+          variant="danger"
+          className="w-full mt-3"
+          disabled={!bytes}
+          onClick={async () => {
+            await clearModels()
+            setBytes(0)
+            toast('已刪除翻譯模型')
+          }}
+        >
+          <Trash2 size={18} />
+          刪除已下載的模型
+        </Btn>
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold mb-2">隱私與資料</h2>
+        <ul className="text-[13px] text-dim leading-relaxed space-y-1.5">
+          <li>・聽歌辨識時，錄音會經本 App 伺服器轉交 AudD 辨識；本 App 不保存音訊。</li>
+          <li>・搜尋歌詞時，你的瀏覽器會直接向 LRCLIB 查詢；歌曲封面與資訊來自 MusicBrainz、Cover Art Archive。</li>
+          <li>・翻譯在手機上執行，歌詞不會傳給翻譯服務。</li>
+          <li>・收藏、紀錄、時間校正只存在這支手機（IndexedDB），可在「收藏」匯出或清除。</li>
+          <li>・本 App 沒有帳號、沒有廣告追蹤。</li>
+        </ul>
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold mb-2">資料來源與授權</h2>
+        <ul className="text-[13px] text-dim leading-relaxed space-y-1.5">
+          <li>・歌詞：LRCLIB 社群資料庫。歌詞著作權屬原權利人，本 App 只即時顯示並標示來源，不保存、不改寫。</li>
+          <li>・歌曲資訊：MusicBrainz（CC0）；封面：Cover Art Archive，圖片權利屬原權利人。</li>
+          <li>・翻譯模型：Helsinki-NLP OPUS-MT（Apache-2.0），由 Transformers.js 在瀏覽器執行。</li>
+          <li>・繁簡轉換：OpenCC。</li>
+        </ul>
+        <Note>機器翻譯可能不準確，僅供理解參考。</Note>
+      </Card>
+
+      <p className="text-center text-[12px] text-faint pb-4">聽歌懂歌 Music Lens 0.1・AI 數位森林</p>
+    </div>
+  )
+}
