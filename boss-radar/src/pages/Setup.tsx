@@ -1,10 +1,11 @@
 // 首次使用：分步建立店家損益模型
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, CircleCheck } from 'lucide-react'
 import { fixedTotal, marginOf, simulate, businessDays, targetProfitOf, type DayOverrides, type Profile } from '../lib/breakeven'
 import { fmt } from '../lib/format'
 import { AmountInput, Button, Card, inputCls } from '../ui/kit'
 import { DaysForm, ErrorNote, FixedForm, GoalForm, VariableForm } from '../ui/ModelForms'
+import { clearSetupDraft, loadSetupDraft, saveSetupDraft } from '../lib/setupDraft'
 
 const STEPS = [
   { title: '每月固定成本', sub: '不論賣多少，每個月都要付的錢' },
@@ -34,10 +35,14 @@ export function Setup({
   onDone: (p: Profile, shopName: string, backfill: number | null) => void
   onCancel?: () => void
 }) {
-  const [step, setStep] = useState(0)
-  const [p, setP] = useState<Profile>(initial)
-  const [name, setName] = useState(shopName)
-  const [backfill, setBackfill] = useState<number | null>(null)
+  // 有填到一半的草稿就接著填（切到別的 App 查資料再回來，網頁可能被系統重新載入）
+  const [draft] = useState(() => loadSetupDraft(month))
+  const [step, setStep] = useState(() => Math.min(Math.max(draft?.step ?? 0, 0), STEPS.length - 1))
+  const [p, setP] = useState<Profile>(() => draft?.p ?? initial)
+  const [name, setName] = useState(() => draft?.name ?? shopName)
+  const [backfill, setBackfill] = useState<number | null>(() => draft?.backfill ?? null)
+  useEffect(() => saveSetupDraft({ month, step, p, name, backfill }), [month, step, p, name, backfill])
+
   const mg = marginOf(p)
   const allDays = businessDays(p, month, overrides)
   const D = allDays.length
@@ -129,14 +134,23 @@ export function Setup({
               上一步
             </Button>
           ) : onCancel ? (
-            <Button kind="secondary" onClick={onCancel}>
+            <Button
+              kind="secondary"
+              onClick={() => {
+                clearSetupDraft()
+                onCancel()
+              }}
+            >
               取消
             </Button>
           ) : (
             <span />
           )}
           {last ? (
-            <Button icon={CircleCheck} disabled={!sim.ok} onClick={() => onDone(p, name.trim(), askBackfill && pastDays > 0 ? backfill : null)}>
+            <Button icon={CircleCheck} disabled={!sim.ok} onClick={() => {
+                clearSetupDraft()
+                onDone(p, name.trim(), askBackfill && pastDays > 0 ? backfill : null)
+              }}>
               完成，開始使用
             </Button>
           ) : (

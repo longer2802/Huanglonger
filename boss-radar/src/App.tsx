@@ -15,6 +15,7 @@ import { Settings } from './pages/Settings'
 import { Setup } from './pages/Setup'
 import { Simulator } from './pages/Simulator'
 import { blankDraft } from './lib/drafts'
+import { loadSetupDraft } from './lib/setupDraft'
 import { Button } from './ui/kit'
 import { TxnSheet } from './ui/TxnSheet'
 
@@ -37,7 +38,8 @@ export default function App() {
   const [capture, setCapture] = useState<{ mode: 'voice' | 'text'; text: string } | null>(null)
   const [review, setReview] = useState<ReviewState | null>(null)
   const [editTxn, setEditTxn] = useState<Txn | null>(null)
-  const [wizard, setWizard] = useState(false)
+  // 修改損益模型到一半被系統重新載入時，回來仍停在精靈裡
+  const [wizard, setWizard] = useState(() => loadSetupDraft(monthOf(todayStr())) !== null)
 
   const toastMsg = (s: string) => {
     setToastState(s)
