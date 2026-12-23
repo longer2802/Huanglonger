@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseSharedText, readIncoming } from '@/lib/incoming'
+import { parseSharedText, readIncoming, readShortcutStatus } from '@/lib/incoming'
+import { isIOS, shortcutRunUrl } from '@/lib/shortcut'
 
 describe('外部帶入歌曲', () => {
   it('iPhone 捷徑：title + artist', () => {
@@ -25,7 +26,32 @@ describe('外部帶入歌曲', () => {
     expect(parseSharedText('Bohemian Rhapsody')).toEqual({ free: 'Bohemian Rhapsody' })
     expect(readIncoming('?text=Bohemian%20Rhapsody')).toEqual({ title: 'Bohemian Rhapsody', free: 'Bohemian Rhapsody', from: 'share' })
   })
+  it('捷徑回傳 result（歌名 by 歌手）', () => {
+    expect(readIncoming('?from=shortcut&result=' + encodeURIComponent('晴天 by 周杰倫'))).toEqual({ title: '晴天', artist: '周杰倫', from: 'shortcut' })
+    expect(readIncoming('?from=shortcut&result=')).toBeNull()
+  })
+  it('捷徑取消或失敗', () => {
+    expect(readShortcutStatus('?from=shortcut-cancel')).toBe('cancel')
+    expect(readShortcutStatus('?from=shortcut-error')).toBe('error')
+    expect(readShortcutStatus('?from=shortcut')).toBeNull()
+  })
   it('只有網址（非 Google）不當成歌名', () => {
     expect(parseSharedText('https://www.shazam.com/track/123')).toBeNull()
+  })
+})
+
+describe('捷徑網址', () => {
+  it('x-callback-url 帶回本站', () => {
+    const u = shortcutRunUrl('https://example.app')
+    expect(u.startsWith('shortcuts://x-callback-url/run-shortcut?name=%E8%81%BD%E6%AD%8C%E6%87%82%E6%AD%8C')).toBe(true)
+    const p = new URLSearchParams(u.split('?')[1])
+    expect(p.get('x-success')).toBe('https://example.app/?from=shortcut')
+    expect(p.get('x-cancel')).toBe('https://example.app/?from=shortcut-cancel')
+  })
+  it('判斷 iPhone／iPad', () => {
+    expect(isIOS('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5)).toBe(true)
+    expect(isIOS('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5)).toBe(true)
+    expect(isIOS('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0)).toBe(false)
+    expect(isIOS('Mozilla/5.0 (Linux; Android 14)', 5)).toBe(false)
   })
 })

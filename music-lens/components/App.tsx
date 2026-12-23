@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Heart, Mic, Search, Settings } from 'lucide-react'
 import { upsertSong } from '@/lib/db'
-import { type Incoming, readIncoming } from '@/lib/incoming'
+import { type Incoming, readIncoming, readShortcutStatus } from '@/lib/incoming'
 import type { Current } from '@/lib/open'
 import { fetchStatus, type ServerStatus } from '@/lib/recorder'
 import Library from './Library'
@@ -27,11 +27,20 @@ export default function App() {
   const [incoming, setIncoming] = useState<Incoming | null>(null)
 
   useEffect(() => {
+    const sc = readShortcutStatus(window.location.search)
+    if (sc) {
+      history.replaceState(null, '', '/')
+      window.setTimeout(() => toast(sc === 'cancel' ? '已取消辨識' : '捷徑執行失敗，請確認捷徑名稱是「聽歌懂歌」'), 300)
+    }
     const inc = readIncoming(window.location.search)
     if (inc) {
       setIncoming(inc)
       setTab('search')
       history.replaceState(null, '', '/')
+    } else if (new URLSearchParams(window.location.search).get('from') === 'shortcut') {
+      // 捷徑跑完但沒有輸出（Shazam 沒聽出來）
+      history.replaceState(null, '', '/')
+      window.setTimeout(() => toast('Shazam 沒有辨識到歌曲，請靠近音源再試一次'), 300)
     }
     void fetchStatus().then(setStatus)
     if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('/sw.js').catch(() => {})

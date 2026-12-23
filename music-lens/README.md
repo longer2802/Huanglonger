@@ -72,8 +72,8 @@ Vercel Hobby 有頻寬與函式用量上限，超過只會被限制，不會自�
 
 ## 測試結果
 
-- 單元測試（vitest）：35/35 通過（含分享文字解析） — LRC 解析（多時間標籤、offset、雙語、逐字）、同步引擎、辨識時間換算、額度管制、AudD 回應轉換、版本比對、語言判斷。
-- 手機端對端（Playwright，iPhone 13）：41/41 通過（不含模型下載步驟；含模型下載的完整版先前 35/35 通過），含真實網路：LRCLIB 搜尋、MusicBrainz 封面、捷徑網址與分享文字帶入後自動開啟歌詞。
+- 單元測試（vitest）：39/39 通過（含分享文字與捷徑回傳解析） — LRC 解析（多時間標籤、offset、雙語、逐字）、同步引擎、辨識時間換算、額度管制、AudD 回應轉換、版本比對、語言判斷。
+- 手機端對端（Playwright，iPhone 13）：48/48 通過（不含模型下載步驟；含 iPhone 捷徑、Android、電腦三種模式；含模型下載的完整版先前 35/35 通過），含真實網路：LRCLIB 搜尋、MusicBrainz 封面、捷徑網址與分享文字帶入後自動開啟歌詞。
 - 錄音流程端對端：10/10 通過 — Chromium 假麥克風錄音 → `/api/recognize` → 真實 AudD（官方免帳號測試金鑰 `test`）回應；來源檢查、大小限制、狀態 API 不洩漏金鑰。
 - **未測試**：真正的歌曲辨識成功（需要真實音樂錄音＋使用者自己的 AudD 帳號）；實體 iPhone Safari／Android Chrome（僅以 Chromium 模擬手機尺寸）；WebGPU 路徑（測試環境無 GPU，走 WASM）。
 
@@ -91,9 +91,9 @@ Vercel Hobby 有頻寬與函式用量上限，超過只會被限制，不會自�
 
 ## 用手機內建辨識帶入歌曲（免費、不限次數）
 
-- iPhone：「捷徑」App 的「辨識音樂」（Shazam）→ URL 編碼標題與藝人 → 打開 `https://<網站>/?from=shortcut&title=<標題>&artist=<藝人>`。App 會自動搜尋並開啟最符合的歌詞。步驟在 App「聽歌 → 看教學」或「設定」。
+- iPhone：建立名為「聽歌懂歌」的捷徑（「辨識音樂」→「停止並輸出」，共 3 步）。之後在 App 按麥克風，會用 `shortcuts://x-callback-url/run-shortcut` 叫出捷徑，Shazam 辨識完由 iOS 打開 `x-success` 並附上 `result`，App 自動搜尋並開啟歌詞。也支援 `/?title=&artist=` 網址參數。
 - Android：安裝 PWA 後，在 Google「搜尋歌曲」、Google 助理、畫圈搜尋或 Shazam App 的結果按「分享 → 聽歌懂歌」（manifest `share_target`）。分享文字沒有官方格式，`lib/incoming.ts` 盡量解析，拆不出歌手就用整串文字搜尋。
-- 限制：兩種方式都拿不到歌曲播放位置，需點一下正在聽的那句歌詞對準。iPhone 捷徑會用 Safari 開啟，Safari 與主畫面 App 的收藏分開保存。未在實機驗證 Shazam／Google 實際分享的文字格式。
+- 限制：兩種方式都拿不到歌曲播放位置，需點一下正在聽的那句歌詞對準。iPhone 捷徑會用 Safari 開啟，Safari 與主畫面 App 的收藏分開保存。未在實機驗證：x-callback-url 回傳 result 的行為、Shazam 媒體輸出的文字內容、Shazam／Google 實際分享的文字格式。
 
 ## PWA 安裝
 

@@ -25,9 +25,19 @@ const ok = (name, cond, extra = '') => {
   await page.goto(BASE)
   ok('首頁標題', (await page.locator('h1').first().textContent()) === '聽歌懂歌')
   ok('四個分頁', (await page.locator('nav[aria-label="主選單"] button').count()) === 4)
-  await page.getByText('音樂辨識目前未開放').first().waitFor()
-  ok('預設辨識關閉，麥克風鍵停用', await page.getByRole('button', { name: '音樂辨識未開放' }).isDisabled())
-  ok('提供手動搜尋入口', await page.getByRole('button', { name: '手動搜尋歌曲' }).isVisible())
+  // iPhone：伺服器辨識關閉時，麥克風改用捷徑（Shazam）
+  const micBtn = page.getByRole('button', { name: '用 Shazam 辨識' })
+  ok('iPhone 麥克風鍵可按（捷徑模式）', (await seen(micBtn)) && (await micBtn.isEnabled()))
+  ok('尚未設定時提示設定', await seen(page.getByText('點一下設定 Shazam 辨識')))
+  await micBtn.click()
+  const setupSheet = page.getByRole('dialog', { name: '設定 Shazam 辨識（只要一次）' })
+  ok('第一次按先顯示 3 步驟設定', (await seen(setupSheet.getByText('辨識音樂'))) && (await setupSheet.locator('ol > li').count()) === 3)
+  await setupSheet.getByRole('button', { name: '我設定好了，開始辨識' }).click()
+  await page.waitForTimeout(300)
+  const scUrl = await page.evaluate(() => window.__lastShortcutUrl || '')
+  ok('按下後叫出捷徑（x-callback-url）', scUrl.startsWith('shortcuts://x-callback-url/run-shortcut?name=%E8%81%BD%E6%AD%8C%E6%87%82%E6%AD%8C') && scUrl.includes(encodeURIComponent(BASE + '/?from=shortcut')), scUrl.slice(0, 80))
+  await page.goto(BASE)
+  ok('設定過後顯示「點一下用 Shazam 辨識」', await seen(page.getByText('點一下用 Shazam 辨識')))
   const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   ok('首頁沒有水平溢出', noOverflow)
 
@@ -75,14 +85,14 @@ const ok = (name, cond, extra = '') => {
   ok('收藏成功提示', true)
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
-  await page.getByRole('button', { name: '收藏' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
   await page.getByRole('region', { name: '我的收藏' }).waitFor()
   const favText = await page.getByRole('region', { name: '我的收藏' }).textContent()
   ok('收藏清單有示範歌曲、可離線、記住校正', /森林裡的晨光/.test(favText) && /可離線/.test(favText) && /校正 \+0\.5s/.test(favText), favText)
 
   // 重新整理後仍在（IndexedDB）
   await page.reload()
-  await page.getByRole('button', { name: '收藏' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
   await page.getByRole('region', { name: '我的收藏' }).waitFor()
   ok('重新整理後收藏仍在', true)
   // 從收藏開啟，校正值仍在
@@ -154,12 +164,12 @@ const ok = (name, cond, extra = '') => {
   ok('未輸入歌名提示', await page.getByText('請輸入歌名').isVisible())
 
   // 設定頁
-  await page.getByRole('button', { name: '設定' }).click()
+  await page.getByRole('button', { name: '設定', exact: true }).click()
   ok('設定頁顯示辨識未開放', await page.getByText('未開放（零成本模式）').isVisible())
   ok('隱私說明', await page.getByText(/本 App 不保存音訊/).isVisible())
 
   // 離線：收藏仍可看
-  await page.getByRole('button', { name: '收藏' }).click()
+  await page.getByRole('button', { name: '收藏', exact: true }).click()
   await page.getByRole('region', { name: '我的收藏' }).waitFor()
   await ctx.setOffline(true)
   await page.getByRole('region', { name: '我的收藏' }).getByRole('button', { name: /^森林裡的晨光/ }).click()
@@ -173,15 +183,20 @@ const ok = (name, cond, extra = '') => {
   await page.getByText('還沒有收藏').waitFor()
   ok('全部清除', true)
 
-  // 手機內建辨識教學
-  await page.getByRole('button', { name: '聽歌' }).click()
-  await page.getByRole('button', { name: '看教學' }).click()
-  const guide = page.getByRole('dialog', { name: '用手機內建辨識帶入歌曲' })
-  ok('教學：iPhone 捷徑步驟', await seen(guide.getByText('辨識音樂')))
-  ok('教學：捷徑網址含本站', await seen(guide.getByText(BASE + '/?from=shortcut&title=', { exact: true })))
-  await guide.getByRole('tab', { name: 'Android' }).click()
-  ok('教學：Android 分享步驟', await seen(guide.getByText('搜尋歌曲')))
-  await guide.getByRole('button', { name: '完成' }).click()
+  // 設定頁的教學
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  ok('教學：iPhone 捷徑 3 步驟', await seen(page.getByRole('region', { name: 'iPhone 捷徑設定' }).getByText('停止並輸出')))
+  await page.getByRole('tab', { name: 'Android' }).click()
+  ok('教學：Android 分享步驟', await seen(page.getByText('搜尋歌曲')))
+
+  // [真實網路] 捷徑辨識完回來（x-success 附 result）
+  await page.goto(BASE + '/?from=shortcut&result=' + encodeURIComponent('Hey Jude by The Beatles'))
+  ok('[真實網路] 捷徑回傳結果自動開啟歌詞', await seen(player.getByRole('heading', { name: /Hey Jude/i }), 20000))
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+  await page.goto(BASE + '/?from=shortcut')
+  ok('Shazam 沒聽出來時提示', await seen(page.getByRole('status').filter({ hasText: '沒有辨識到' })))
+  await page.goto(BASE + '/?from=shortcut-cancel')
+  ok('取消捷徑時提示', await seen(page.getByRole('status').filter({ hasText: '已取消' })))
 
   // [真實網路] iPhone 捷徑帶入 → 自動開啟歌詞
   await page.goto(BASE + '/?from=shortcut&title=Yesterday&artist=The%20Beatles')
@@ -197,6 +212,21 @@ const ok = (name, cond, extra = '') => {
   ok('[真實網路] 只有歌名也能找到', (await seen(player, 20000)) || (await seen(page.getByRole('region', { name: '搜尋結果' }))))
   const mf = await (await page.request.get(BASE + '/manifest.webmanifest')).json()
   ok('manifest 有分享目標', mf.share_target?.action === '/' && mf.share_target.params.text === 'text')
+
+  // Android：麥克風打開分享教學
+  const actx = await browser.newContext({ ...devices['Pixel 7'], locale: 'zh-TW' })
+  const ap = await actx.newPage()
+  await ap.goto(BASE)
+  await ap.getByRole('button', { name: '用手機內建辨識' }).click()
+  const ag = ap.getByRole('dialog', { name: '用手機內建辨識帶入歌曲' })
+  ok('Android 按麥克風顯示分享教學（自動選 Android）', await seen(ag.getByText('搜尋歌曲')))
+  await actx.close()
+  // 電腦：辨識關閉，提供教學與手動搜尋
+  const dctx = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const dp = await dctx.newPage()
+  await dp.goto(BASE)
+  ok('電腦版麥克風停用並提供手動搜尋', (await seen(dp.getByRole('button', { name: '手動搜尋歌曲' }))) && (await dp.getByRole('button', { name: '音樂辨識未開放' }).isDisabled()))
+  await dctx.close()
 
   ok('沒有頁面錯誤', errors.length === 0, errors.join(' | ').slice(0, 400))
   await page.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/last.png' : '/dev/null' }).catch(() => {})

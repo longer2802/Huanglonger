@@ -1,7 +1,8 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Mic, Music2, Search, Smartphone } from 'lucide-react'
-import Guide from './Guide'
+import Guide, { ShortcutSteps } from './Guide'
+import { isAndroid, isIOS, SETUP_KEY, shortcutRunUrl } from '@/lib/shortcut'
 import { demo, fromRecognition, type Current } from '@/lib/open'
 import { canRecord, recordClip, sendForRecognition, type ServerStatus } from '@/lib/recorder'
 import { clockFromRecognition } from '@/lib/sync'
@@ -17,6 +18,28 @@ export default function Listen({ status, onOpen, goSearch, toast }: { status: Se
   const [error, setError] = useState('')
   const abort = useRef<AbortController | null>(null)
   const available = status?.recognition === 'available'
+  // 伺服器辨識未開放時：iPhone 改用捷徑（Shazam），Android 引導用分享
+  const [device, setDevice] = useState<'ios' | 'android' | 'other'>('other')
+  const [shortcutReady, setShortcutReady] = useState(false)
+  const [setup, setSetup] = useState(false)
+  useEffect(() => {
+    setDevice(isIOS() ? 'ios' : isAndroid() ? 'android' : 'other')
+    setShortcutReady(!!localStorage.getItem(SETUP_KEY))
+  }, [])
+  const mode: 'server' | 'shortcut' | 'share' | 'off' = available ? 'server' : device === 'ios' ? 'shortcut' : device === 'android' ? 'share' : 'off'
+  const runShortcut = () => {
+    localStorage.setItem(SETUP_KEY, '1')
+    setShortcutReady(true)
+    setSetup(false)
+    const url = shortcutRunUrl(window.location.origin)
+    ;(window as Window & { __lastShortcutUrl?: string }).__lastShortcutUrl = url // 供自動化測試檢查
+    window.location.href = url
+  }
+  const onMic = () => {
+    if (mode === 'shortcut') return shortcutReady ? runShortcut() : setSetup(true)
+    if (mode === 'share') return setGuide(true)
+    return start()
+  }
 
   const start = async () => {
     setError('')
@@ -58,19 +81,24 @@ export default function Listen({ status, onOpen, goSearch, toast }: { status: Se
       <section className="flex flex-col items-center py-5">
         <button
           type="button"
-          onClick={busy ? () => abort.current?.abort() : start}
-          disabled={!available && !busy}
-          aria-label={available ? (busy ? '停止聆聽' : '開始聽歌辨識') : '音樂辨識未開放'}
-          className={`relative w-40 h-40 rounded-full flex items-center justify-center transition ${available ? 'bg-teal/15 text-teal active:scale-95' : 'bg-panel text-faint'}`}
+          onClick={busy ? () => abort.current?.abort() : onMic}
+          disabled={mode === 'off' && !busy}
+          aria-label={mode === 'server' ? (busy ? '停止聆聽' : '開始聽歌辨識') : mode === 'shortcut' ? '用 Shazam 辨識' : mode === 'share' ? '用手機內建辨識' : '音樂辨識未開放'}
+          className={`relative w-40 h-40 rounded-full flex items-center justify-center transition ${mode !== 'off' ? 'bg-teal/15 text-teal active:scale-95' : 'bg-panel text-faint'}`}
         >
           {phase === 'recording' && <span className="absolute inset-0 rounded-full border-2 border-teal animate-ping opacity-40" />}
-          <span className={`w-28 h-28 rounded-full flex items-center justify-center ${available ? 'bg-teal text-bg' : 'bg-panel2'}`}>
+          <span className={`w-28 h-28 rounded-full flex items-center justify-center ${mode !== 'off' ? 'bg-teal text-bg' : 'bg-panel2'}`}>
             <Mic size={56} />
           </span>
         </button>
         <p className="mt-4 text-[16px] font-medium" aria-live="polite">
-          {available ? label : '音樂辨識目前未開放'}
+          {mode === 'server' ? label : mode === 'shortcut' ? (shortcutReady ? '點一下用 Shazam 辨識' : '點一下設定 Shazam 辨識') : mode === 'share' ? '點一下看怎麼用內建辨識' : '音樂辨識目前未開放'}
         </p>
+        {mode === 'shortcut' && shortcutReady && (
+          <button type="button" onClick={() => setSetup(true)} className="mt-1 text-[13px] text-dim underline underline-offset-4">
+            捷徑設定說明
+          </button>
+        )}
         {available && !busy && (
           <div className="mt-3 flex items-center gap-2 text-[13px] text-dim" role="radiogroup" aria-label="錄音長度">
             錄音長度
@@ -84,6 +112,7 @@ export default function Listen({ status, onOpen, goSearch, toast }: { status: Se
         {error && <p className="mt-4 text-[14px] text-bad text-center">{error}</p>}
       </section>
 
+      {mode === 'off' && (
       <Card className="mb-4">
         <div className="flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-teal/15 text-teal flex items-center justify-center">
@@ -98,8 +127,9 @@ export default function Listen({ status, onOpen, goSearch, toast }: { status: Se
           </Btn>
         </div>
       </Card>
+      )}
 
-      {!available && (
+      {mode === 'off' && (
         <Card className="mb-4">
           <p className="text-[14px] text-ink/90 leading-relaxed">{status?.message ?? '正在確認辨識服務…'}</p>
           <Note>為了維持零成本，音樂辨識預設關閉。你仍然可以搜尋歌名、匯入 LRC 檔，或先試試示範歌曲。</Note>
@@ -126,6 +156,20 @@ export default function Listen({ status, onOpen, goSearch, toast }: { status: Se
       </Card>
 
       {available && status?.remaining && <p className="mt-4 text-center text-[12px] text-faint">今日剩餘免費辨識 {status.remaining.today} 次</p>}
+
+      {setup && (
+        <Sheet title="設定 Shazam 辨識（只要一次）" onClose={() => setSetup(false)}>
+          <div className="text-[14px] leading-relaxed">
+            <ShortcutSteps toast={toast} />
+          </div>
+          <Btn variant="primary" className="w-full mt-4" onClick={runShortcut}>
+            我設定好了，開始辨識
+          </Btn>
+          <Btn variant="ghost" className="w-full mt-1" onClick={() => setSetup(false)}>
+            稍後再說
+          </Btn>
+        </Sheet>
+      )}
 
       {guide && (
         <Sheet title="用手機內建辨識帶入歌曲" onClose={() => setGuide(false)}>

@@ -1,25 +1,15 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { Copy } from 'lucide-react'
+import { SHORTCUT_NAME } from '@/lib/shortcut'
 import { Btn, Note } from './ui'
 
 /** 用手機內建的免費辨識（iPhone 捷徑的 Shazam、Android 的 Google／Shazam 分享）帶入歌曲 */
 export default function Guide({ toast }: { toast: (m: string) => void }) {
   const [os, setOs] = useState<'ios' | 'android'>('ios')
-  const [origin, setOrigin] = useState('')
   useEffect(() => {
-    setOrigin(location.origin)
     if (/android/i.test(navigator.userAgent)) setOs('android')
   }, [])
-  const base = `${origin}/?from=shortcut&title=`
-  const copy = async (t: string) => {
-    try {
-      await navigator.clipboard.writeText(t)
-      toast('已複製')
-    } catch {
-      toast('無法自動複製，請長按文字手動複製')
-    }
-  }
 
   return (
     <div className="space-y-4 text-[14px] leading-relaxed">
@@ -38,39 +28,7 @@ export default function Guide({ toast }: { toast: (m: string) => void }) {
 
       {os === 'ios' ? (
         <section aria-label="iPhone 捷徑設定">
-          <p className="text-ink/90">用 iPhone「捷徑」App 內建的 Shazam 辨識，按一下就聽歌、自動打開聽歌懂歌找歌詞。免費、不限次數。</p>
-          <ol className="mt-3 space-y-2.5 list-decimal pl-5 text-ink/90">
-            <li>
-              打開「<b>捷徑</b>」App → 右上角「＋」新增捷徑。
-            </li>
-            <li>
-              搜尋並加入動作「<b>辨識音樂</b>」（Shazam）。
-            </li>
-            <li>
-              加入動作「<b>URL 編碼</b>」，輸入選「Shazam 媒體」，點它改成「<b>標題</b>」。
-            </li>
-            <li>
-              再加一個「<b>URL 編碼</b>」，輸入選「Shazam 媒體」，改成「<b>藝人</b>」。
-            </li>
-            <li>
-              加入動作「<b>URL</b>」，貼上下面的網址，接著插入第 3 步的結果，再打 <code className="text-teal">&amp;artist=</code>，插入第 4 步的結果。
-              <div className="mt-2 flex items-center gap-2">
-                <code className="flex-1 min-w-0 break-all rounded-lg bg-panel2 px-2 py-1.5 text-[12px] text-teal">{base}</code>
-                <Btn variant="soft" className="shrink-0 px-3" onClick={() => copy(base)} aria-label="複製捷徑網址">
-                  <Copy size={16} />
-                </Btn>
-              </div>
-            </li>
-            <li>
-              最後加入動作「<b>打開 URL</b>」，把捷徑命名為「聽歌懂歌」。
-            </li>
-            <li>可以把捷徑加到主畫面、控制中心，或設定成「動作按鈕」。</li>
-          </ol>
-          <Note>動作名稱可能因 iOS 版本與語言略有不同（英文為 Recognize Music、URL Encode、Open URLs）。</Note>
-          <Note tone="warn">
-            捷徑會用 Safari 打開聽歌懂歌。iPhone 上「Safari」和「主畫面上的 App」的收藏是分開保存的，想把收藏放在一起，請固定在同一邊使用。
-          </Note>
-          <Note>捷徑拿不到歌曲目前播到第幾秒，打開後點一下你正在聽到的那句歌詞即可對準。</Note>
+          <ShortcutSteps toast={toast} />
         </section>
       ) : (
         <section aria-label="Android 分享設定">
@@ -94,6 +52,44 @@ export default function Guide({ toast }: { toast: (m: string) => void }) {
           <Note>分享拿不到歌曲目前播到第幾秒，打開後點一下你正在聽到的那句歌詞即可對準。</Note>
         </section>
       )}
+    </div>
+  )
+}
+
+/** iPhone 捷徑：只要 3 個動作，設定一次之後在 App 按麥克風就會叫出 Shazam 辨識 */
+export function ShortcutSteps({ toast }: { toast: (m: string) => void }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(SHORTCUT_NAME)
+      toast('已複製捷徑名稱')
+    } catch {
+      toast('無法自動複製，請手動輸入「聽歌懂歌」')
+    }
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-ink/90">只要設定一次。之後在 App 按麥克風，就會用 iPhone 內建的 Shazam 聽歌，辨識完自動回來顯示歌詞。免費、不限次數。</p>
+      <ol className="space-y-2.5 list-decimal pl-5 text-ink/90">
+        <li>
+          打開「<b>捷徑</b>」App → 右上角「＋」，把捷徑命名為
+          <span className="inline-flex items-center gap-1 align-middle mx-1">
+            <b className="text-teal">{SHORTCUT_NAME}</b>
+            <button type="button" onClick={copy} aria-label="複製捷徑名稱" className="p-1 text-dim">
+              <Copy size={14} />
+            </button>
+          </span>
+          （名稱要完全一樣）。
+        </li>
+        <li>
+          搜尋並加入動作「<b>辨識音樂</b>」。
+        </li>
+        <li>
+          再加入動作「<b>停止並輸出</b>」（會自動帶入 Shazam 媒體），按「完成」。
+        </li>
+      </ol>
+      <Note>想讓找歌更準：在第 2、3 步之間加入「文字」動作，內容插入「標題」、打「 by 」、再插入「藝人」，並讓「停止並輸出」輸出這段文字。</Note>
+      <Note>動作名稱可能因 iOS 版本略有不同（英文為 Recognize Music、Stop and Output）。第一次按麥克風時，iPhone 可能會詢問是否允許打開「捷徑」。</Note>
+      <Note tone="warn">辨識完會用 Safari 回到聽歌懂歌。iPhone 上 Safari 和主畫面 App 的收藏是分開保存的，建議 iPhone 直接用 Safari 開啟本站。</Note>
     </div>
   )
 }

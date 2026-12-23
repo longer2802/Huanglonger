@@ -60,8 +60,23 @@ export function parseSharedText(raw: string): { title: string; artist?: string }
   return { free: s }
 }
 
+export type ShortcutStatus = 'cancel' | 'error' | null
+
+/** 捷徑被取消或失敗時（x-cancel / x-error） */
+export function readShortcutStatus(search: string): ShortcutStatus {
+  const f = new URLSearchParams(search).get('from')
+  return f === 'shortcut-cancel' ? 'cancel' : f === 'shortcut-error' ? 'error' : null
+}
+
 export function readIncoming(search: string): Incoming | null {
   const p = new URLSearchParams(search)
+  // 捷徑的輸出（x-callback-url 的 result），內容是「歌名 by 歌手」
+  const result = p.get('result')
+  if (result !== null) {
+    const r = parseSharedText(result)
+    if (!r) return null
+    return 'free' in r ? { title: r.free, free: r.free, from: 'shortcut' } : { ...r, from: 'shortcut' }
+  }
   const from = (p.get('from') as Incoming['from']) || (p.has('text') || p.has('url') ? 'share' : 'link')
   const title = (p.get('title') ?? '').trim()
   const artist = (p.get('artist') ?? '').trim()
