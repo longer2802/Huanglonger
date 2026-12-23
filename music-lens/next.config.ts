@@ -17,6 +17,22 @@ const csp = [
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // 伺服器端翻譯用 onnxruntime-node；排除用不到的 GPU／其他平台檔案，維持在 Vercel 免費方案函式大小限制內
+  serverExternalPackages: ['@huggingface/transformers', 'onnxruntime-node', 'sharp'],
+  outputFileTracingExcludes: {
+    '/api/translate': [
+      'node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime_providers_cuda.so',
+      'node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime_providers_tensorrt.so',
+      'node_modules/onnxruntime-node/bin/napi-v3/linux/arm64/**',
+      'node_modules/onnxruntime-node/bin/napi-v3/darwin/**',
+      'node_modules/onnxruntime-node/bin/napi-v3/win32/**',
+      'node_modules/onnxruntime-web/**',
+      'node_modules/@img/sharp-libvips-linuxmusl*/**',
+      'node_modules/@img/sharp-linuxmusl*/**',
+      'public/ort/**',
+      '.cache/**',
+    ],
+  },
   poweredByHeader: false,
   async headers() {
     return [

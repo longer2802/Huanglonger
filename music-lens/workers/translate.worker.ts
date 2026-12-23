@@ -28,6 +28,8 @@ function load(id: string): Promise<TranslationPipeline> {
     p = (async () => {
       const opts = {
         dtype: 'q8' as const,
+        // 降低記憶體：iPhone Safari 分頁記憶體有限，預設的記憶體池會讓網頁當掉
+        session_options: { enableCpuMemArena: false, enableMemPattern: false, graphOptimizationLevel: 'basic' },
         progress_callback: (e: { status: string; file?: string; loaded?: number; total?: number }) => {
           if (e.status === 'progress') post({ type: 'progress', model: id, file: e.file, loaded: e.loaded, total: e.total })
         },

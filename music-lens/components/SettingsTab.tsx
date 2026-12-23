@@ -4,7 +4,7 @@ import { Trash2 } from 'lucide-react'
 import { MODELS } from '@/lib/models'
 import type { ServerStatus } from '@/lib/recorder'
 import { LRCLIB_ENABLED } from '@/lib/services'
-import { cachedModelBytes, clearModels } from '@/lib/translator'
+import { cachedModelBytes, clearModels, MODE_KEY } from '@/lib/translator'
 import Guide from './Guide'
 import { loadShortcutDebug, type ShortcutDebug } from '@/lib/incoming'
 import { Btn, Card, Note } from './ui'
@@ -22,7 +22,9 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
   const [bytes, setBytes] = useState<number | null>(null)
   const [dbg, setDbg] = useState<ShortcutDebug | null>(null)
   const [auto, setAuto] = useState(true)
+  const [local, setLocal] = useState(false)
   useEffect(() => {
+    setLocal(localStorage.getItem(MODE_KEY) === 'local')
     setAuto(localStorage.getItem('music-lens:auto-translate') !== '0')
     setDbg(loadShortcutDebug())
     void cachedModelBytes().then(setBytes)
@@ -42,7 +44,7 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
           <dt className="text-dim">線上歌詞</dt>
           <dd>{LRCLIB_ENABLED ? 'LRCLIB（免費社群資料庫）' : '未開放'}</dd>
           <dt className="text-dim">翻譯</dt>
-          <dd>本機模型（不使用翻譯 API）</dd>
+          <dd>本 App 伺服器上的開源模型（不使用付費翻譯 API）</dd>
         </dl>
       </Card>
 
@@ -79,6 +81,22 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
             className="w-5 h-5 accent-teal"
           />
         </label>
+        <label className="flex items-center justify-between gap-3 py-2 text-[14px]">
+          <span>
+            改在手機上翻譯（進階）
+            <span className="block text-[12px] text-warn">歌詞不會傳到伺服器，但需下載約 120 MB 模型、約用 1 GB 記憶體，iPhone 可能當掉。</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={local}
+            onChange={(e) => {
+              setLocal(e.target.checked)
+              localStorage.setItem(MODE_KEY, e.target.checked ? 'local' : 'server')
+            }}
+            className="w-5 h-5 accent-teal shrink-0"
+          />
+        </label>
+        <Note>預設由本 App 的伺服器翻譯：歌詞只在伺服器記憶體中處理，不保存、不傳給其他公司。</Note>
         <p className="text-[14px] text-dim">已下載：{bytes === null ? '計算中…' : bytes ? `約 ${(bytes / 1e6).toFixed(0)} MB` : '尚未下載'}</p>
         <ul className="mt-2 text-[13px] text-dim space-y-1">
           {Object.values(MODELS).map((m) => (
@@ -107,7 +125,7 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
         <ul className="text-[13px] text-dim leading-relaxed space-y-1.5">
           <li>・聽歌辨識時，錄音會經本 App 伺服器轉交 AudD 辨識；本 App 不保存音訊。</li>
           <li>・搜尋歌詞時，你的瀏覽器會直接向 LRCLIB 查詢；歌曲封面與資訊來自 MusicBrainz、Cover Art Archive。</li>
-          <li>・翻譯在手機上執行，歌詞不會傳給翻譯服務。</li>
+          <li>・翻譯預設在本 App 伺服器執行，歌詞只在記憶體中處理、不保存、不傳給其他公司；也可在設定改成手機上翻譯。</li>
           <li>・收藏、紀錄、時間校正只存在這支手機（IndexedDB），可在「收藏」匯出或清除。</li>
           <li>・本 App 沒有帳號、沒有廣告追蹤。</li>
         </ul>
@@ -118,7 +136,7 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
         <ul className="text-[13px] text-dim leading-relaxed space-y-1.5">
           <li>・歌詞：LRCLIB 社群資料庫。歌詞著作權屬原權利人，本 App 只即時顯示並標示來源，不保存、不改寫。</li>
           <li>・歌曲資訊：MusicBrainz（CC0）；封面：Cover Art Archive，圖片權利屬原權利人。</li>
-          <li>・翻譯模型：Helsinki-NLP OPUS-MT（Apache-2.0），由 Transformers.js 在瀏覽器執行。</li>
+          <li>・翻譯模型：Helsinki-NLP OPUS-MT（Apache-2.0），由 Transformers.js 執行。</li>
           <li>・繁簡轉換：OpenCC。</li>
         </ul>
         <Note>機器翻譯可能不準確，僅供理解參考。</Note>

@@ -10,7 +10,7 @@ import type { Current } from '@/lib/open'
 import { recordClip, sendForRecognition } from '@/lib/recorder'
 import { coverUrl, mbSearchRecording } from '@/lib/services'
 import { type ClockState, clockFromRecognition, newClock, pause, play, positionAt, seek } from '@/lib/sync'
-import { onWorker, toTraditional, translateLines } from '@/lib/translator'
+import { LOCAL_INFLIGHT_KEY, MODE_KEY, onWorker, toTraditional, translateLines, translateMode, translateViaServer } from '@/lib/translator'
 import { Btn, Note, Sheet } from './ui'
 
 const CONSENT_KEY = 'music-lens:model-consent'
@@ -140,9 +140,27 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const models = modelsFor(lang)
   const sizeMB = models.reduce((a, m) => a + (MODELS[m]?.sizeMB ?? 0), 0)
   const startTranslate = useCallback(() => {
-    localStorage.setItem(CONSENT_KEY, '1')
     setTState('loading')
     setTError('')
+    const local = translateMode() === 'local'
+    const finish = (out: string[]) => {
+      setTState('idle')
+      setDl(null)
+      if (song.favorite && keepLyrics(current.license)) void persist(song, out)
+    }
+    if (!local) {
+      // 預設：伺服器翻譯（手機不用下載模型、不吃記憶體）
+      setTState('running')
+      translateViaServer(lang, lines.map((l) => l.text), (partial) => setTrans(lines.map((_, i) => partial[i] ?? '')))
+        .promise.then(finish)
+        .catch(() => {
+          setTState('error')
+          setTError('翻譯服務暫時無法使用，請稍後再按「重新翻譯」。')
+        })
+      return
+    }
+    localStorage.setItem(CONSENT_KEY, '1')
+    localStorage.setItem(LOCAL_INFLIGHT_KEY, '1') // 若翻譯途中網頁當掉，下次開啟會自動改回伺服器翻譯
     const files = new Map<string, { loaded: number; total: number }>()
     const off = onWorker((m) => {
       if (m.type === 'progress' && m.file) {
@@ -163,17 +181,16 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
       setTrans(lines.map((_, i) => partial[i] ?? ''))
     })
     job.promise
-      .then((out) => {
-        setTState('idle')
-        setDl(null)
-        if (song.favorite && keepLyrics(current.license)) void persist(song, out)
-      })
+      .then(finish)
       .catch((e: Error) => {
         setTState('error')
         setTError(e.message.includes('memory') ? '手機記憶體不足，無法載入翻譯模型。' : '翻譯模型載入失敗，請確認網路後再試。')
       })
-      .finally(off)
-  }, [models, lines, song, current.license, persist])
+      .finally(() => {
+        localStorage.removeItem(LOCAL_INFLIGHT_KEY)
+        off()
+      })
+  }, [models, lines, song, current.license, persist, lang])
 
   // 預設：開啟歌曲就自動翻成中文（第一次會先詢問是否下載模型）
   useEffect(() => {
@@ -181,8 +198,14 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
     if (autoDone.current) return
     autoDone.current = true
     const needs = (lang === 'en' || lang === 'ja' || lang === 'ko') && !lines.filter((l) => l.text).every((l) => l.translation)
+    if (localStorage.getItem(LOCAL_INFLIGHT_KEY)) {
+      // 上次在手機上翻譯時網頁當掉 → 改回伺服器翻譯
+      localStorage.removeItem(LOCAL_INFLIGHT_KEY)
+      localStorage.setItem(MODE_KEY, 'server')
+      toast('上次在手機上翻譯時記憶體不足，已改用伺服器翻譯')
+    }
     if (!needs || localStorage.getItem(AUTO_KEY) === '0') return
-    if (localStorage.getItem(CONSENT_KEY)) startTranslate()
+    if (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY)) startTranslate()
     else setTState('consent')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -198,7 +221,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   }
 
   const onTranslate = () => {
-    if (localStorage.getItem(CONSENT_KEY)) startTranslate()
+    if (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY)) startTranslate()
     else setTState('consent')
   }
   const toTw = async () => {
@@ -321,7 +344,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
           <p className="pb-6 text-center text-[12px] text-faint">
             歌詞來源：{current.sourceLabel}
             {current.license === 'lrclib' && '・著作權屬原權利人，本 App 不保存'}
-            {trans && '・翻譯：本機模型自動翻譯，僅供參考'}
+            {trans && '・翻譯：OPUS-MT 機器翻譯，僅供參考'}
           </p>
         )}
       </div>
@@ -343,7 +366,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         {tState === 'running' && (
           <p className="text-[13px] text-dim mb-2 flex items-center gap-2" role="status">
             <Loader2 size={14} className="animate-spin" />
-            翻譯成中文中…（第一次會比較久）
+            翻譯成中文中…（第一次約需 10～30 秒）
           </p>
         )}
         {tState === 'error' && <p className="text-[13px] text-bad mb-2">{tError}</p>}

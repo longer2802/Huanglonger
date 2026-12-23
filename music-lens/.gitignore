@@ -9,3 +9,4 @@ public/ort
 next-env.d.ts
 .vercel
 test-results
+.cache

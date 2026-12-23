@@ -112,28 +112,23 @@ const ok = (name, cond, extra = '') => {
   await page.getByRole('button', { name: '開啟', exact: true }).click()
   await player.waitFor()
   ok('貼上 LRC 開啟', await player.getByText('Test Import').isVisible())
-  ok('英文歌詞開啟時自動詢問下載中文翻譯模型（含大小）', await seen(page.getByText(/約 120 MB/)))
-
-  if (SKIP_MODEL) {
-    await page.getByRole('button', { name: '取消', exact: true }).click()
-    ok('取消後仍可手動翻譯', await seen(player.getByRole('button', { name: '翻譯英文' })))
-  } else {
-    // [真實網路] 下載 Hugging Face 模型並在瀏覽器內翻譯
-    const t0 = Date.now()
-    await page.getByRole('button', { name: '下載並翻譯' }).click()
-    try {
-      await player.locator('li').nth(1).locator('p').nth(1).waitFor({ timeout: 300000 })
-      const tr = await player.locator('li').first().locator('p').first().textContent()
-      ok('[真實網路] 本機模型翻譯完成（繁體）', !!tr && /[\u4e00-\u9fff]/.test(tr), `${tr}（${Math.round((Date.now() - t0) / 1000)} 秒）`)
-      const first = await player.locator('li').first().locator('p').first().textContent()
-      ok('預設中文為主（中文在上、原文在下）', /[\u4e00-\u9fff]/.test(first || ''), first)
-      await player.getByRole('button', { name: /改成原文為主/ }).click()
-      ok('可切換成原文為主', /night is young/i.test((await player.locator('li').first().locator('p').first().textContent()) || ''))
-      await player.getByRole('button', { name: /改成中文為主/ }).click()
-    } catch (e) {
-      ok('[真實網路] 本機模型翻譯完成', false, String(e).slice(0, 200))
-    }
+  // 預設：伺服器翻譯，開啟即自動翻成中文，不需下載模型
+  ok('不再跳出模型下載詢問', !(await seen(page.getByText(/約 120 MB/), 1500)))
+  const t0 = Date.now()
+  try {
+    await player.locator('li').nth(1).locator('p').nth(1).waitFor({ timeout: 120000 })
+    const tr = await player.locator('li').first().locator('p').first().textContent()
+    ok('[真實網路] 伺服器自動翻譯完成（繁體、中文為主）', !!tr && /[\u4e00-\u9fff]/.test(tr), `${tr}（${Math.round((Date.now() - t0) / 1000)} 秒）`)
+    await player.getByRole('button', { name: /改成原文為主/ }).click()
+    ok('可切換成原文為主', /night is young/i.test((await player.locator('li').first().locator('p').first().textContent()) || ''))
+    await player.getByRole('button', { name: /改成中文為主/ }).click()
+  } catch (e) {
+    ok('[真實網路] 伺服器自動翻譯完成', false, String(e).slice(0, 200))
   }
+  const bad = await page.request.post(BASE + '/api/translate', { headers: { Origin: 'https://other-site.example' }, data: { lang: 'en', lines: ['hi'] } })
+  ok('翻譯 API 拒絕其他網站', bad.status() === 403)
+  const big = await page.request.post(BASE + '/api/translate', { data: { lang: 'en', lines: Array(17).fill('hi') } })
+  ok('翻譯 API 限制每批句數', big.status() === 400)
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
   // [真實網路] LRCLIB 搜尋
