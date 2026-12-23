@@ -85,7 +85,9 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
     const sc = scroller.current
     const el = i >= 0 ? lineRefs.current[i] : null
     if (!sc) return
-    const top = el ? el.offsetTop + el.offsetHeight / 2 - sc.clientHeight * 0.38 : 0
+    // 以整個畫面高度計算（上方有說明卡片時也不會被往下推）
+    const scTop = sc.getBoundingClientRect().top
+    const top = el ? el.offsetTop + el.offsetHeight / 2 - (window.innerHeight * 0.38 - scTop) : 0
     sc.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' })
   }, [])
 

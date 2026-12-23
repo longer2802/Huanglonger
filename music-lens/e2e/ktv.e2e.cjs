@@ -43,7 +43,9 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
     document.querySelector('input[aria-label="播放位置"]')?.value || '0',
     (document.querySelector('li[data-active]')?.textContent || ''),
   ])
-  const expect0 = Number(pos0) < 55.56 ? /broken-hearted/ : /Living in the world/
+  // LRCLIB 搜尋可能挑到時間略有差異的版本：換句邊界附近 ±0.4 秒兩句都算對
+  const p0 = Number(pos0)
+  const expect0 = p0 < 55.16 ? /broken-hearted/ : p0 > 55.96 ? /Living in the world/ : /broken-hearted|Living in the world/
   ok('辨識後立刻標亮正在唱的那一句（不等翻譯，且與目前秒數一致）', expect0.test(a0), `${a0}（${Number(pos0).toFixed(1)} 秒）`)
   ok('翻譯還沒回來時顯示淡色「翻譯中…」', (await player.locator('[data-pending]').count()) > 0)
   await page.waitForTimeout(700)
