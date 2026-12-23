@@ -2,7 +2,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileUp, Loader2, Search } from 'lucide-react'
 import { formatTime } from '@/lib/lrc'
-import type { Incoming } from '@/lib/incoming'
+import { alignSnippet, RETURN_LEAD_SEC } from '@/lib/align'
+import { type Incoming, saveShortcutDebug } from '@/lib/incoming'
+import { newClock } from '@/lib/sync'
 import { type LrcRecord, pickBest, scoreRecord } from '@/lib/match'
 import { fromImport, fromRecord, type Current } from '@/lib/open'
 import { LRCLIB_ENABLED, lrclibSearch } from '@/lib/services'
@@ -17,7 +19,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   const [paste, setPaste] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; autoOpen?: boolean }) => {
+  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean }) => {
     e?.preventDefault()
     const t = (opts?.title ?? title).trim()
     const a = (opts ? opts.artist ?? '' : artist).trim()
@@ -31,8 +33,20 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
       setResults(list.slice(0, 20))
       if (opts?.autoOpen) {
         const best = opts.free ? list.find((r) => r.syncedLyrics) ?? null : pickBest(list, q)
-        if (best) onOpen(fromRecord(best))
-        else if (list.length) toast('找到幾個可能的版本，請選一個')
+        if (best) {
+          const c = fromRecord(best)
+          if (opts.snippet) {
+            // Shazam 有給歌詞片段：找到那句，從那句開始＋回到 App 經過的時間，立即同步
+            const idx = c.synced ? alignSnippet(c.lines, opts.snippet) : -1
+            saveShortcutDebug({ matchedLine: idx >= 0 ? c.lines[idx].text : null })
+            if (idx >= 0) {
+              const now = performance.now()
+              c.startClock = newClock(c.lines[idx].time + RETURN_LEAD_SEC + now / 1000, true, now)
+              toast('已依 Shazam 歌詞片段自動對準')
+            } else toast('收到歌詞片段但對不上，請點正在唱的那句對準')
+          }
+          onOpen(c)
+        } else if (list.length) toast('找到幾個可能的版本，請選一個')
       }
     } catch (err) {
       const s = (err as { status?: number }).status
@@ -48,7 +62,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   useEffect(() => {
     if (!incoming || handled.current) return
     handled.current = true
-    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, autoOpen: true }).finally(() => onIncomingDone?.())
+    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true }).finally(() => onIncomingDone?.())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming])
 

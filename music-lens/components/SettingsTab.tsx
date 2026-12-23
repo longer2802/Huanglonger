@@ -6,6 +6,7 @@ import type { ServerStatus } from '@/lib/recorder'
 import { LRCLIB_ENABLED } from '@/lib/services'
 import { cachedModelBytes, clearModels } from '@/lib/translator'
 import Guide from './Guide'
+import { loadShortcutDebug, type ShortcutDebug } from '@/lib/incoming'
 import { Btn, Card, Note } from './ui'
 
 const REC_LABEL: Record<ServerStatus['recognition'], string> = {
@@ -19,7 +20,9 @@ const REC_LABEL: Record<ServerStatus['recognition'], string> = {
 
 export default function SettingsTab({ status, toast }: { status: ServerStatus | null; toast: (m: string) => void }) {
   const [bytes, setBytes] = useState<number | null>(null)
+  const [dbg, setDbg] = useState<ShortcutDebug | null>(null)
   useEffect(() => {
+    setDbg(loadShortcutDebug())
     void cachedModelBytes().then(setBytes)
   }, [])
 
@@ -39,6 +42,20 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
           <dt className="text-dim">翻譯</dt>
           <dd>本機模型（不使用翻譯 API）</dd>
         </dl>
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold mb-2">捷徑最後一次傳回的內容</h2>
+        {dbg ? (
+          <div className="space-y-2 text-[13px]" aria-label="捷徑傳回內容">
+            <p className="text-dim">{new Date(dbg.at).toLocaleString('zh-TW')}</p>
+            <pre className="whitespace-pre-wrap break-all rounded-lg bg-panel2 p-2 text-ink/90 font-mono">{dbg.raw || '（空白：Shazam 沒有辨識到）'}</pre>
+            <p>{dbg.snippet ? <span className="text-teal">有收到歌詞片段</span> : <span className="text-warn">沒有收到歌詞片段（只有歌名，無法立即同步）</span>}</p>
+            {dbg.snippet && <p className="text-dim">{dbg.matchedLine ? `對準到：「${dbg.matchedLine}」` : '片段在歌詞裡找不到對應的句子'}</p>}
+          </div>
+        ) : (
+          <Note>還沒有從捷徑辨識過。</Note>
+        )}
       </Card>
 
       <Card>

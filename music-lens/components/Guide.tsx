@@ -87,7 +87,24 @@ export function ShortcutSteps({ toast }: { toast: (m: string) => void }) {
           再加入動作「<b>停止並輸出</b>」（會自動帶入 Shazam 媒體），按「完成」。
         </li>
       </ol>
-      <Note>想讓找歌更準：在第 2、3 步之間加入「文字」動作，內容插入「標題」、打「 by 」、再插入「藝人」，並讓「停止並輸出」輸出這段文字。</Note>
+      <div className="rounded-xl border border-teal/40 bg-teal/10 p-3 space-y-2" aria-label="立即同步設定">
+        <p className="font-semibold text-teal">進階：辨識完立即同步到唱到的那句（測試中）</p>
+        <ol className="space-y-1.5 list-decimal pl-5 text-ink/90 text-[13px]">
+          <li>
+            在「辨識音樂」和「停止並輸出」中間，加入動作「<b>文字</b>」。
+          </li>
+          <li>
+            在文字框第一行：點上方變數列的「Shazam 媒體」→ 選「<b>標題</b>」，打「 by 」，再插入「Shazam 媒體」→「<b>藝人</b>」。
+          </li>
+          <li>
+            按換行，第二行插入「Shazam 媒體」→ 選「<b>歌詞片段</b>」（若清單裡名稱不同，選有「歌詞」字樣的那一個）。
+          </li>
+          <li>
+            點「停止並輸出」裡的「Shazam 媒體」，改成「<b>文字</b>」。
+          </li>
+        </ol>
+        <p className="text-[12px] text-dim">設定好後辨識一次，到「設定」頁的「捷徑最後一次傳回的內容」就能看到有沒有收到歌詞片段。</p>
+      </div>
       <Note>動作名稱可能因 iOS 版本略有不同（英文為 Recognize Music、Stop and Output）。第一次按麥克風時，iPhone 可能會詢問是否允許打開「捷徑」。</Note>
       <Note tone="warn">辨識完會用 Safari 回到聽歌懂歌。iPhone 上 Safari 和主畫面 App 的收藏是分開保存的，建議 iPhone 直接用 Safari 開啟本站。</Note>
     </div>

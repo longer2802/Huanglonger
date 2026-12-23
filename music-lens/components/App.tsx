@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Heart, Mic, Search, Settings } from 'lucide-react'
 import { upsertSong } from '@/lib/db'
-import { type Incoming, readIncoming, readShortcutStatus } from '@/lib/incoming'
+import { type Incoming, readIncoming, readShortcutStatus, saveShortcutDebug } from '@/lib/incoming'
 import type { Current } from '@/lib/open'
 import { fetchStatus, type ServerStatus } from '@/lib/recorder'
 import Library from './Library'
@@ -31,6 +31,11 @@ export default function App() {
     if (sc) {
       history.replaceState(null, '', '/')
       window.setTimeout(() => toast(sc === 'cancel' ? '已取消辨識' : '捷徑執行失敗，請確認捷徑名稱是「聽歌懂歌」'), 300)
+    }
+    const qs = new URLSearchParams(window.location.search)
+    if (qs.get('from') === 'shortcut') {
+      const inc0 = readIncoming(window.location.search)
+      saveShortcutDebug({ at: new Date().toISOString(), raw: qs.get('result'), snippet: inc0?.snippet ?? null, matchedLine: null })
     }
     const inc = readIncoming(window.location.search)
     if (inc) {

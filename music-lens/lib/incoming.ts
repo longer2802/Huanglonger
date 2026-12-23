@@ -5,6 +5,8 @@ export interface Incoming {
   artist?: string
   /** 無法拆出歌名歌手時，用整串文字搜尋 */
   free?: string
+  /** Shazam 辨識當下唱的歌詞（捷徑有提供時） */
+  snippet?: string
   from: 'shortcut' | 'share' | 'link'
 }
 
@@ -73,9 +75,13 @@ export function readIncoming(search: string): Incoming | null {
   // 捷徑的輸出（x-callback-url 的 result），內容是「歌名 by 歌手」
   const result = p.get('result')
   if (result !== null) {
-    const r = parseSharedText(result)
+    // 第一行：歌名 by 歌手；第二行起：Shazam 的歌詞片段（選用）
+    const [head, ...rest] = result.split(/\r?\n/)
+    const r = parseSharedText(head)
     if (!r) return null
-    return 'free' in r ? { title: r.free, free: r.free, from: 'shortcut' } : { ...r, from: 'shortcut' }
+    const snippet = rest.join('\n').trim()
+    const base: Incoming = 'free' in r ? { title: r.free, free: r.free, from: 'shortcut' } : { ...r, from: 'shortcut' }
+    return snippet ? { ...base, snippet } : base
   }
   const from = (p.get('from') as Incoming['from']) || (p.has('text') || p.has('url') ? 'share' : 'link')
   const title = (p.get('title') ?? '').trim()
@@ -86,4 +92,28 @@ export function readIncoming(search: string): Incoming | null {
   if (!r) return null
   if ('free' in r) return { title: r.free, free: r.free, from }
   return { ...r, from }
+}
+
+// 捷徑測試用：記錄最後一次收到的原始內容，顯示在「設定」頁
+export const DEBUG_KEY = 'music-lens:last-shortcut'
+export interface ShortcutDebug {
+  at: string
+  raw: string | null
+  snippet: string | null
+  matchedLine?: string | null
+}
+export function saveShortcutDebug(patch: Partial<ShortcutDebug>) {
+  try {
+    const prev = JSON.parse(localStorage.getItem(DEBUG_KEY) || 'null') as ShortcutDebug | null
+    localStorage.setItem(DEBUG_KEY, JSON.stringify({ ...(prev ?? { at: '', raw: null, snippet: null }), ...patch }))
+  } catch {
+    /* ignore */
+  }
+}
+export function loadShortcutDebug(): ShortcutDebug | null {
+  try {
+    return JSON.parse(localStorage.getItem(DEBUG_KEY) || 'null') as ShortcutDebug | null
+  } catch {
+    return null
+  }
 }
