@@ -38,8 +38,11 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await active.waitFor({ timeout: 20000 })
   const t0 = Date.now()
   // 片段那句在 52.62 秒，捷徑往返補 1.5 秒；下一句 55.56 秒。依載入花的時間，應標亮其中之一，且與時鐘一致
-  const pos0 = await player.getByLabel('播放位置').inputValue()
-  const a0 = (await active.innerText()).split('\n')[0]
+  // 同一瞬間讀秒數與標亮的句子，避免兩次讀取之間歌詞已往下走
+  const [pos0, a0] = await page.evaluate(() => [
+    document.querySelector('input[aria-label="播放位置"]')?.value || '0',
+    (document.querySelector('li[data-active]')?.textContent || ''),
+  ])
   const expect0 = Number(pos0) < 55.56 ? /broken-hearted/ : /Living in the world/
   ok('辨識後立刻標亮正在唱的那一句（不等翻譯，且與目前秒數一致）', expect0.test(a0), `${a0}（${Number(pos0).toFixed(1)} 秒）`)
   ok('翻譯還沒回來時顯示淡色「翻譯中…」', (await player.locator('[data-pending]').count()) > 0)
@@ -49,7 +52,8 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   const center = box ? (box.y + box.height / 2) / vh : -1
   ok('目前這句停在畫面中間偏上', center > 0.25 && center < 0.5, `中心在畫面 ${(center * 100).toFixed(0)}% 高度`)
   await shot(page, '1-原文已同步-中文翻譯中')
-  ok('第一批翻譯從目前這句開始', reqs.length > 0 && /broken-hearted/.test(reqs[0][0] || ''), reqs[0]?.[0])
+  // 第一批送出時唱到哪句就從哪句開始（載入較慢時可能已進到下一句）
+  ok('第一批翻譯從目前這句開始', reqs.length > 0 && /broken-hearted|Living in the world/.test(reqs[0][0] || ''), reqs[0]?.[0])
 
   // 2) 同步不被翻譯擋住：翻譯還在延遲時，下一句照時間軸自己亮起
   await page.waitForFunction(() => /Living in the world/.test(document.querySelector('li[data-active]')?.textContent || ''), null, { timeout: 6000 }).catch(() => {})
