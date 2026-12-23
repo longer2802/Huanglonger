@@ -1,7 +1,8 @@
 /// <reference lib="webworker" />
-// 翻譯 Web Worker：模型在使用者瀏覽器內執行（WebGPU 優先，否則 WASM），不呼叫任何翻譯 API。
+// 翻譯 Web Worker：模型在使用者瀏覽器內以 WASM 執行，不呼叫任何翻譯 API。
 import { env, pipeline as rawPipeline, type TranslationPipeline } from '@huggingface/transformers'
 import * as OpenCC from 'opencc-js'
+import { cleanTranslation } from '../lib/translateGuard'
 
 env.allowLocalModels = false
 env.useBrowserCache = true
@@ -12,7 +13,7 @@ const pipeline = rawPipeline as unknown as (task: 'translation', model: string, 
 
 const toTw = OpenCC.Converter({ from: 'cn', to: 'twp' })
 const pipes = new Map<string, Promise<TranslationPipeline>>()
-let device: 'webgpu' | 'wasm' = 'wasm'
+const device = 'wasm'
 
 type InMsg =
   | { type: 'load'; models: string[] }
@@ -20,15 +21,6 @@ type InMsg =
   | { type: 'toTraditional'; jobId: number; lines: string[] }
 
 const post = (m: unknown) => (self as unknown as Worker).postMessage(m)
-
-async function hasWebGPU() {
-  try {
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown> } }).gpu
-    return !!(gpu && (await gpu.requestAdapter()))
-  } catch {
-    return false
-  }
-}
 
 function load(id: string): Promise<TranslationPipeline> {
   let p = pipes.get(id)
@@ -40,16 +32,7 @@ function load(id: string): Promise<TranslationPipeline> {
           if (e.status === 'progress') post({ type: 'progress', model: id, file: e.file, loaded: e.loaded, total: e.total })
         },
       }
-      if (await hasWebGPU()) {
-        try {
-          const pp = (await pipeline('translation', id, { ...opts, device: 'webgpu' })) as TranslationPipeline
-          device = 'webgpu'
-          return pp
-        } catch {
-          /* 退回 WASM */
-        }
-      }
-      device = 'wasm'
+      // 只用 WASM：實機測試發現 q8 量化模型在 iPhone WebGPU 上會輸出亂碼
       return (await pipeline('translation', id, { ...opts, device: 'wasm' })) as TranslationPipeline
     })()
     pipes.set(id, p)
@@ -79,7 +62,7 @@ self.onmessage = async (ev: MessageEvent<InMsg>) => {
             const r = (await (p as unknown as Translate)(text, GEN)) as { translation_text: string }[]
             text = r[0]?.translation_text ?? ''
           }
-          text = toTw(text)
+          text = cleanTranslation(msg.lines[i], toTw(text))
         } else text = ''
         out.push(text)
         if (i % 4 === 3 || i === msg.lines.length - 1) post({ type: 'result', jobId: msg.jobId, lines: out.slice(), done: i === msg.lines.length - 1 })

@@ -21,7 +21,9 @@ const REC_LABEL: Record<ServerStatus['recognition'], string> = {
 export default function SettingsTab({ status, toast }: { status: ServerStatus | null; toast: (m: string) => void }) {
   const [bytes, setBytes] = useState<number | null>(null)
   const [dbg, setDbg] = useState<ShortcutDebug | null>(null)
+  const [auto, setAuto] = useState(true)
   useEffect(() => {
+    setAuto(localStorage.getItem('music-lens:auto-translate') !== '0')
     setDbg(loadShortcutDebug())
     void cachedModelBytes().then(setBytes)
   }, [])
@@ -64,7 +66,19 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
       </Card>
 
       <Card>
-        <h2 className="font-semibold mb-1">翻譯模型</h2>
+        <h2 className="font-semibold mb-1">翻譯</h2>
+        <label className="flex items-center justify-between gap-3 py-2 text-[14px]">
+          開啟歌曲時自動翻成中文
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              setAuto(e.target.checked)
+              localStorage.setItem('music-lens:auto-translate', e.target.checked ? '1' : '0')
+            }}
+            className="w-5 h-5 accent-teal"
+          />
+        </label>
         <p className="text-[14px] text-dim">已下載：{bytes === null ? '計算中…' : bytes ? `約 ${(bytes / 1e6).toFixed(0)} MB` : '尚未下載'}</p>
         <ul className="mt-2 text-[13px] text-dim space-y-1">
           {Object.values(MODELS).map((m) => (

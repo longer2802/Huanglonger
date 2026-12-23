@@ -112,18 +112,24 @@ const ok = (name, cond, extra = '') => {
   await page.getByRole('button', { name: '開啟', exact: true }).click()
   await player.waitFor()
   ok('貼上 LRC 開啟', await player.getByText('Test Import').isVisible())
-  ok('英文歌詞出現翻譯按鈕', await player.getByRole('button', { name: '翻譯英文' }).isVisible())
+  ok('英文歌詞開啟時自動詢問下載中文翻譯模型（含大小）', await seen(page.getByText(/約 120 MB/)))
 
-  if (!SKIP_MODEL) {
+  if (SKIP_MODEL) {
+    await page.getByRole('button', { name: '取消', exact: true }).click()
+    ok('取消後仍可手動翻譯', await seen(player.getByRole('button', { name: '翻譯英文' })))
+  } else {
     // [真實網路] 下載 Hugging Face 模型並在瀏覽器內翻譯
-    await player.getByRole('button', { name: '翻譯英文' }).click()
-    ok('第一次翻譯先顯示下載說明（含大小）', await page.getByText(/約 120 MB/).first().isVisible())
     const t0 = Date.now()
     await page.getByRole('button', { name: '下載並翻譯' }).click()
     try {
       await player.locator('li').nth(1).locator('p').nth(1).waitFor({ timeout: 300000 })
-      const tr = await player.locator('li').first().locator('p').nth(1).textContent()
+      const tr = await player.locator('li').first().locator('p').first().textContent()
       ok('[真實網路] 本機模型翻譯完成（繁體）', !!tr && /[\u4e00-\u9fff]/.test(tr), `${tr}（${Math.round((Date.now() - t0) / 1000)} 秒）`)
+      const first = await player.locator('li').first().locator('p').first().textContent()
+      ok('預設中文為主（中文在上、原文在下）', /[\u4e00-\u9fff]/.test(first || ''), first)
+      await player.getByRole('button', { name: /改成原文為主/ }).click()
+      ok('可切換成原文為主', /night is young/i.test((await player.locator('li').first().locator('p').first().textContent()) || ''))
+      await player.getByRole('button', { name: /改成中文為主/ }).click()
     } catch (e) {
       ok('[真實網路] 本機模型翻譯完成', false, String(e).slice(0, 200))
     }

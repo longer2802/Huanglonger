@@ -14,6 +14,8 @@ import { onWorker, toTraditional, translateLines } from '@/lib/translator'
 import { Btn, Note, Sheet } from './ui'
 
 const CONSENT_KEY = 'music-lens:model-consent'
+const DISPLAY_KEY = 'music-lens:display' // 'zh'（中文為主，預設）或 'orig'
+const AUTO_KEY = 'music-lens:auto-translate' // '0' 表示關閉自動翻譯
 const keepLyrics = (license: Current['license']) => license === 'demo' || license === 'imported'
 
 export default function Player({ current, onClose, canRecognize, toast }: { current: Current; onClose: () => void; canRecognize: boolean; toast: (m: string) => void }) {
@@ -31,6 +33,9 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const [listening, setListening] = useState<number | null>(null)
   const [manual, setManual] = useState('')
   const lastTouch = useRef(0)
+  const [zhFirst, setZhFirst] = useState(true)
+  const [away, setAway] = useState(false)
+  const autoDone = useRef(false)
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const scroller = useRef<HTMLDivElement>(null)
 
@@ -65,6 +70,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
 
   useEffect(() => {
     if (idx < 0 || Date.now() - lastTouch.current < 3000) return
+    setAway(false)
     lineRefs.current[idx]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [idx])
 
@@ -169,6 +175,28 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
       .finally(off)
   }, [models, lines, song, current.license, persist])
 
+  // 預設：開啟歌曲就自動翻成中文（第一次會先詢問是否下載模型）
+  useEffect(() => {
+    setZhFirst(localStorage.getItem(DISPLAY_KEY) !== 'orig')
+    if (autoDone.current) return
+    autoDone.current = true
+    const needs = (lang === 'en' || lang === 'ja' || lang === 'ko') && !lines.filter((l) => l.text).every((l) => l.translation)
+    if (!needs || localStorage.getItem(AUTO_KEY) === '0') return
+    if (localStorage.getItem(CONSENT_KEY)) startTranslate()
+    else setTState('consent')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const toggleZh = () => {
+    const next = !zhFirst
+    setZhFirst(next)
+    localStorage.setItem(DISPLAY_KEY, next ? 'zh' : 'orig')
+  }
+  const backToNow = () => {
+    lastTouch.current = 0
+    setAway(false)
+    if (idx >= 0) lineRefs.current[idx]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }
+
   const onTranslate = () => {
     if (localStorage.getItem(CONSENT_KEY)) startTranslate()
     else setTState('consent')
@@ -222,6 +250,11 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
           <h1 className="font-semibold truncate">{song.title}</h1>
           <p className="text-[13px] text-dim truncate">{song.artist}</p>
         </div>
+        {(trans || lines.some((l) => l.translation)) && (
+          <button type="button" onClick={toggleZh} aria-pressed={zhFirst} aria-label={zhFirst ? '目前中文為主，改成原文為主' : '目前原文為主，改成中文為主'} className="px-2.5 min-h-9 rounded-full bg-panel2 text-[13px] text-dim">
+            {zhFirst ? '中文為主' : '原文為主'}
+          </button>
+        )}
         <button type="button" aria-label={song.favorite ? '取消收藏' : '加入收藏'} aria-pressed={song.favorite} onClick={toggleFav} className="p-2 text-teal">
           <Heart size={24} fill={song.favorite ? 'currentColor' : 'none'} />
         </button>
@@ -230,8 +263,14 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
       <div
         ref={scroller}
         className="flex-1 overflow-y-auto no-scrollbar px-5"
-        onTouchStart={() => (lastTouch.current = Date.now())}
-        onWheel={() => (lastTouch.current = Date.now())}
+        onTouchStart={() => {
+          lastTouch.current = Date.now()
+          if (synced && clock.playing) setAway(true)
+        }}
+        onWheel={() => {
+          lastTouch.current = Date.now()
+          if (synced && clock.playing) setAway(true)
+        }}
         aria-label="歌詞"
       >
         {current.message && <p className="mt-16 text-center text-dim">{current.message}</p>}
@@ -249,22 +288,31 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
                 }}
                 onClick={() => tapLine(i)}
                 data-active={active || undefined}
-                className={`py-2.5 transition-all duration-300 ${synced ? 'cursor-pointer' : ''} ${active ? 'opacity-100' : passed ? 'opacity-40' : synced ? 'opacity-55' : 'opacity-90'}`}
+                className={`py-2.5 transition-all duration-300 ${synced ? 'cursor-pointer' : ''} ${active ? 'opacity-100 border-l-4 border-teal pl-3 -ml-4' : passed ? 'opacity-40' : synced ? 'opacity-55' : 'opacity-90'}`}
               >
-                {text ? (
-                  <p className={`leading-snug ${active ? 'text-[24px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90'}`}>
-                    {active && word >= 0 && l.words
-                      ? l.words.map((w, wi) => (
-                          <span key={wi} className={wi <= word ? 'text-teal' : ''}>
-                            {w.text}
-                          </span>
-                        ))
-                      : text}
-                  </p>
+                {zhFirst && showTrans(i) ? (
+                  <>
+                    <p className={`leading-snug ${active ? 'text-[24px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90'}`}>{showTrans(i)}</p>
+                    {text && <p className={`mt-1 leading-snug ${active ? 'text-[15px] text-teal' : 'text-[14px] text-dim'}`}>{text}</p>}
+                  </>
                 ) : (
-                  <p className="text-faint text-[19px]">♪</p>
+                  <>
+                    {text ? (
+                      <p className={`leading-snug ${active ? 'text-[24px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90'}`}>
+                        {active && word >= 0 && l.words
+                          ? l.words.map((w, wi) => (
+                              <span key={wi} className={wi <= word ? 'text-teal' : ''}>
+                                {w.text}
+                              </span>
+                            ))
+                          : text}
+                      </p>
+                    ) : (
+                      <p className="text-faint text-[19px]">♪</p>
+                    )}
+                    {showTrans(i) && <p className={`mt-1 leading-snug ${active ? 'text-[17px] text-teal' : 'text-[15px] text-dim'}`}>{showTrans(i)}</p>}
+                  </>
                 )}
-                {showTrans(i) && <p className={`mt-1 leading-snug ${active ? 'text-[17px] text-teal' : 'text-[15px] text-dim'}`}>{showTrans(i)}</p>}
               </li>
             )
           })}
@@ -278,6 +326,13 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         )}
       </div>
 
+      {away && synced && idx >= 0 && (
+        <div className="relative">
+          <button type="button" onClick={backToNow} className="absolute -top-14 left-1/2 -translate-x-1/2 rounded-full bg-teal text-bg px-4 min-h-10 text-[14px] font-semibold shadow-lg">
+            回到目前這句
+          </button>
+        </div>
+      )}
       <footer className="border-t border-line bg-panel px-4 pt-3 safe-bottom">
         {tState === 'loading' && (
           <p className="text-[13px] text-dim mb-2 flex items-center gap-2" role="status">
@@ -288,7 +343,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         {tState === 'running' && (
           <p className="text-[13px] text-dim mb-2 flex items-center gap-2" role="status">
             <Loader2 size={14} className="animate-spin" />
-            翻譯中（{device === 'webgpu' ? 'WebGPU 加速' : 'WASM'}）…
+            翻譯成中文中…（第一次會比較久）
           </p>
         )}
         {tState === 'error' && <p className="text-[13px] text-bad mb-2">{tError}</p>}

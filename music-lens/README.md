@@ -7,7 +7,7 @@ AI 數位森林出品。手機優先的 PWA：聽到歌 → 看懂歌詞。雙�
 ## 技術
 
 Next.js 15（App Router）、TypeScript、Tailwind CSS 4、Lucide、Dexie（IndexedDB）、MediaRecorder、
-自寫 LRC 解析器與同步引擎、Transformers.js（ONNX，Web Worker，WebGPU 優先／WASM 備援）、OpenCC、Vercel Serverless Functions。
+自寫 LRC 解析器與同步引擎、Transformers.js（ONNX，Web Worker，WASM；實機發現 WebGPU 會輸出亂碼，已停用）、OpenCC、Vercel Serverless Functions。
 
 ## 本機開發
 
@@ -75,7 +75,7 @@ Vercel Hobby 有頻寬與函式用量上限，超過只會被限制，不會自�
 - 單元測試（vitest）：39/39 通過（含分享文字與捷徑回傳解析） — LRC 解析（多時間標籤、offset、雙語、逐字）、同步引擎、辨識時間換算、額度管制、AudD 回應轉換、版本比對、語言判斷。
 - 手機端對端（Playwright，iPhone 13）：48/48 通過（不含模型下載步驟；含 iPhone 捷徑、Android、電腦三種模式；含模型下載的完整版先前 35/35 通過），含真實網路：LRCLIB 搜尋、MusicBrainz 封面、捷徑網址與分享文字帶入後自動開啟歌詞。
 - 錄音流程端對端：10/10 通過 — Chromium 假麥克風錄音 → `/api/recognize` → 真實 AudD（官方免帳號測試金鑰 `test`）回應；來源檢查、大小限制、狀態 API 不洩漏金鑰。
-- **未測試**：真正的歌曲辨識成功（需要真實音樂錄音＋使用者自己的 AudD 帳號）；實體 iPhone Safari／Android Chrome（僅以 Chromium 模擬手機尺寸）；WebGPU 路徑（測試環境無 GPU，走 WASM）。
+- **未測試**：真正的歌曲辨識成功（需要真實音樂錄音＋使用者自己的 AudD 帳號）；實體 iPhone Safari／Android Chrome（僅以 Chromium 模擬手機尺寸）。
 
 ## 已完成／未完成
 
