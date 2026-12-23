@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Heart, Mic, Search, Settings } from 'lucide-react'
 import { upsertSong } from '@/lib/db'
+import { type Incoming, readIncoming } from '@/lib/incoming'
 import type { Current } from '@/lib/open'
 import { fetchStatus, type ServerStatus } from '@/lib/recorder'
 import Library from './Library'
@@ -23,8 +24,15 @@ export default function App() {
   const [current, setCurrent] = useState<Current | null>(null)
   const [status, setStatus] = useState<ServerStatus | null>(null)
   const [msg, setMsg] = useState('')
+  const [incoming, setIncoming] = useState<Incoming | null>(null)
 
   useEffect(() => {
+    const inc = readIncoming(window.location.search)
+    if (inc) {
+      setIncoming(inc)
+      setTab('search')
+      history.replaceState(null, '', '/')
+    }
     void fetchStatus().then(setStatus)
     if ('serviceWorker' in navigator && location.hostname !== 'localhost') navigator.serviceWorker.register('/sw.js').catch(() => {})
   }, [])
@@ -50,8 +58,8 @@ export default function App() {
   return (
     <div className="min-h-dvh flex flex-col max-w-lg mx-auto">
       <main className="flex-1 pb-24">
-        {tab === 'listen' && <Listen status={status} onOpen={open} goSearch={() => setTab('search')} />}
-        {tab === 'search' && <SearchTab onOpen={open} toast={toast} />}
+        {tab === 'listen' && <Listen status={status} onOpen={open} goSearch={() => setTab('search')} toast={toast} />}
+        {tab === 'search' && <SearchTab onOpen={open} toast={toast} incoming={incoming} onIncomingDone={() => setIncoming(null)} />}
         {tab === 'library' && <Library onOpen={open} toast={toast} />}
         {tab === 'settings' && <SettingsTab status={status} toast={toast} />}
       </main>

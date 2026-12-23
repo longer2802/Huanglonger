@@ -1,0 +1,74 @@
+// 解析從外部帶進來的歌曲：iPhone 捷徑（?title=&artist=）或 Android 分享（?text=&url=&title=）
+// 注意：Shazam／Google 分享出來的文字格式沒有官方規格，這裡用常見寫法盡量解析，解析不出歌手時改用整串文字搜尋。
+export interface Incoming {
+  title: string
+  artist?: string
+  /** 無法拆出歌名歌手時，用整串文字搜尋 */
+  free?: string
+  from: 'shortcut' | 'share' | 'link'
+}
+
+const URL_RE = /https?:\/\/\S+/gi
+const clean = (s: string) =>
+  s
+    .replace(/[「」『』《》“”"]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s.,，。:：\-–—]+|[\s.,，。:：\-–—!！]+$/g, '')
+    .trim()
+
+/** 從 Google 搜尋網址取出 q */
+function fromGoogleUrl(u: string): string | null {
+  try {
+    const x = new URL(u)
+    if (/(^|\.)google\./.test(x.hostname)) return x.searchParams.get('q')
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+export function parseSharedText(raw: string): { title: string; artist?: string } | { free: string } | null {
+  if (!raw) return null
+  const urls = raw.match(URL_RE) ?? []
+  for (const u of urls) {
+    const q = fromGoogleUrl(u)
+    if (q) return parseSharedText(q)
+  }
+  let s = raw.replace(URL_RE, ' ')
+  // 去掉常見的分享前綴
+  s = s
+    .replace(/I used Shazam to discover/i, ' ')
+    .replace(/(我|我在)?(使用|用)\s*Shazam\s*(發現|找到|探索)了?/i, ' ')
+    .replace(/(在|透過|via)\s*Shazam\s*(上)?/gi, ' ')
+    .replace(/Shazam/gi, ' ')
+    .replace(/(歌詞|lyrics)$/i, ' ')
+  s = clean(s)
+  if (!s) return null
+  let m = s.match(/^(.+?)\s+by\s+(.+)$/i)
+  if (m) return { title: clean(m[1]), artist: clean(m[2]) }
+  m = raw.match(/[「《“"](.+?)[」》”"]/)
+  if (m) {
+    const title = clean(m[1])
+    const rest = clean(s.replace(title, ' ').replace(/的\s*$/, ''))
+    const artist = clean(rest.replace(/^(由|是)|的$/g, ''))
+    return artist ? { title, artist } : { title }
+  }
+  m = s.match(/^(.+?)\s+的\s*(.+)$/) || s.match(/^(.+?)的(.+)$/)
+  if (m && m[1].length <= 40) return { title: clean(m[2]), artist: clean(m[1]) }
+  m = s.match(/^(.+?)\s+[-–—]\s+(.+)$/)
+  if (m) return { title: clean(m[1]), artist: clean(m[2]) }
+  return { free: s }
+}
+
+export function readIncoming(search: string): Incoming | null {
+  const p = new URLSearchParams(search)
+  const from = (p.get('from') as Incoming['from']) || (p.has('text') || p.has('url') ? 'share' : 'link')
+  const title = (p.get('title') ?? '').trim()
+  const artist = (p.get('artist') ?? '').trim()
+  if (title && artist) return { title, artist, from: from === 'share' ? 'link' : from }
+  const text = [p.get('text'), p.get('url'), title].filter(Boolean).join(' ')
+  const r = parseSharedText(text)
+  if (!r) return null
+  if ('free' in r) return { title: r.free, free: r.free, from }
+  return { ...r, from }
+}

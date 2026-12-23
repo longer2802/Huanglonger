@@ -1,31 +1,39 @@
 'use client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { FileUp, Loader2, Search } from 'lucide-react'
 import { formatTime } from '@/lib/lrc'
-import { type LrcRecord, scoreRecord } from '@/lib/match'
+import type { Incoming } from '@/lib/incoming'
+import { type LrcRecord, pickBest, scoreRecord } from '@/lib/match'
 import { fromImport, fromRecord, type Current } from '@/lib/open'
 import { LRCLIB_ENABLED, lrclibSearch } from '@/lib/services'
 import { Btn, Card, Note, Sheet } from './ui'
 
-export default function SearchTab({ onOpen, toast }: { onOpen: (c: Current) => void; toast: (m: string) => void }) {
-  const [title, setTitle] = useState('')
-  const [artist, setArtist] = useState('')
+export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: { onOpen: (c: Current) => void; toast: (m: string) => void; incoming?: Incoming | null; onIncomingDone?: () => void }) {
+  const [title, setTitle] = useState(incoming?.title ?? '')
+  const [artist, setArtist] = useState(incoming?.artist ?? '')
   const [results, setResults] = useState<LrcRecord[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [paste, setPaste] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const search = async (e?: React.FormEvent) => {
+  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; autoOpen?: boolean }) => {
     e?.preventDefault()
-    if (!title.trim()) return setError('請輸入歌名')
+    const t = (opts?.title ?? title).trim()
+    const a = (opts ? opts.artist ?? '' : artist).trim()
+    if (!t) return setError('請輸入歌名')
     setError('')
     setLoading(true)
     try {
-      const list = await lrclibSearch({ title: title.trim(), artist: artist.trim() || undefined })
-      const q = { title: title.trim(), artist: artist.trim() || undefined }
-      list.sort((a, b) => scoreRecord(b, q) - scoreRecord(a, q))
+      const list = await lrclibSearch(opts?.free ? { title: t, free: opts.free } : { title: t, artist: a || undefined })
+      const q = { title: t, artist: a || undefined }
+      list.sort((x, y) => scoreRecord(y, q) - scoreRecord(x, q))
       setResults(list.slice(0, 20))
+      if (opts?.autoOpen) {
+        const best = opts.free ? list.find((r) => r.syncedLyrics) ?? null : pickBest(list, q)
+        if (best) onOpen(fromRecord(best))
+        else if (list.length) toast('找到幾個可能的版本，請選一個')
+      }
     } catch (err) {
       const s = (err as { status?: number }).status
       setResults(null)
@@ -34,6 +42,15 @@ export default function SearchTab({ onOpen, toast }: { onOpen: (c: Current) => v
       setLoading(false)
     }
   }
+
+  // 從 iPhone 捷徑或 Android 分享帶入：自動搜尋，找到最符合的版本就直接開啟
+  const handled = useRef(false)
+  useEffect(() => {
+    if (!incoming || handled.current) return
+    handled.current = true
+    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, autoOpen: true }).finally(() => onIncomingDone?.())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming])
 
   const onFile = async (f: File | undefined) => {
     if (!f) return

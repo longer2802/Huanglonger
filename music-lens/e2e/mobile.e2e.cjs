@@ -173,6 +173,31 @@ const ok = (name, cond, extra = '') => {
   await page.getByText('還沒有收藏').waitFor()
   ok('全部清除', true)
 
+  // 手機內建辨識教學
+  await page.getByRole('button', { name: '聽歌' }).click()
+  await page.getByRole('button', { name: '看教學' }).click()
+  const guide = page.getByRole('dialog', { name: '用手機內建辨識帶入歌曲' })
+  ok('教學：iPhone 捷徑步驟', await seen(guide.getByText('辨識音樂')))
+  ok('教學：捷徑網址含本站', await seen(guide.getByText(BASE + '/?from=shortcut&title=', { exact: true })))
+  await guide.getByRole('tab', { name: 'Android' }).click()
+  ok('教學：Android 分享步驟', await seen(guide.getByText('搜尋歌曲')))
+  await guide.getByRole('button', { name: '完成' }).click()
+
+  // [真實網路] iPhone 捷徑帶入 → 自動開啟歌詞
+  await page.goto(BASE + '/?from=shortcut&title=Yesterday&artist=The%20Beatles')
+  ok('[真實網路] 捷徑帶入自動開啟歌詞', await seen(player.getByRole('heading', { name: /Yesterday/i }), 20000))
+  ok('帶入後網址清乾淨', new URL(page.url()).search === '')
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+  // [真實網路] Android 分享（Shazam 英文分享文字格式）
+  await page.goto(BASE + '/?text=' + encodeURIComponent('I used Shazam to discover Let It Be by The Beatles. https://www.shazam.com/track/1'))
+  ok('[真實網路] 分享文字帶入自動開啟歌詞', await seen(player.getByRole('heading', { name: /Let It Be/i }), 20000))
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+  // 只有歌名
+  await page.goto(BASE + '/?text=' + encodeURIComponent('Bohemian Rhapsody'))
+  ok('[真實網路] 只有歌名也能找到', (await seen(player, 20000)) || (await seen(page.getByRole('region', { name: '搜尋結果' }))))
+  const mf = await (await page.request.get(BASE + '/manifest.webmanifest')).json()
+  ok('manifest 有分享目標', mf.share_target?.action === '/' && mf.share_target.params.text === 'text')
+
   ok('沒有頁面錯誤', errors.length === 0, errors.join(' | ').slice(0, 400))
   await page.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/last.png' : '/dev/null' }).catch(() => {})
   await browser.close()

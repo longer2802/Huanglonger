@@ -5,6 +5,7 @@ import { MODELS } from '@/lib/models'
 import type { ServerStatus } from '@/lib/recorder'
 import { LRCLIB_ENABLED } from '@/lib/services'
 import { cachedModelBytes, clearModels } from '@/lib/translator'
+import Guide from './Guide'
 import { Btn, Card, Note } from './ui'
 
 const REC_LABEL: Record<ServerStatus['recognition'], string> = {
@@ -38,6 +39,11 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
           <dt className="text-dim">翻譯</dt>
           <dd>本機模型（不使用翻譯 API）</dd>
         </dl>
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold mb-3">用手機內建辨識帶入歌曲</h2>
+        <Guide toast={toast} />
       </Card>
 
       <Card>

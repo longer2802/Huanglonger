@@ -1,6 +1,7 @@
 'use client'
 import { useRef, useState } from 'react'
-import { Mic, Music2, Search } from 'lucide-react'
+import { Mic, Music2, Search, Smartphone } from 'lucide-react'
+import Guide from './Guide'
 import { demo, fromRecognition, type Current } from '@/lib/open'
 import { canRecord, recordClip, sendForRecognition, type ServerStatus } from '@/lib/recorder'
 import { clockFromRecognition } from '@/lib/sync'
@@ -8,7 +9,8 @@ import { Btn, Card, Note, Sheet } from './ui'
 
 const PRIVACY_KEY = 'music-lens:mic-notice'
 
-export default function Listen({ status, onOpen, goSearch }: { status: ServerStatus | null; onOpen: (c: Current) => void; goSearch: () => void }) {
+export default function Listen({ status, onOpen, goSearch, toast }: { status: ServerStatus | null; onOpen: (c: Current) => void; goSearch: () => void; toast: (m: string) => void }) {
+  const [guide, setGuide] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'notice' | 'recording' | 'sending' | 'matching'>('idle')
   const [left, setLeft] = useState(0)
   const [seconds, setSeconds] = useState(8)
@@ -82,6 +84,21 @@ export default function Listen({ status, onOpen, goSearch }: { status: ServerSta
         {error && <p className="mt-4 text-[14px] text-bad text-center">{error}</p>}
       </section>
 
+      <Card className="mb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-xl bg-teal/15 text-teal flex items-center justify-center">
+            <Smartphone size={24} />
+          </div>
+          <div className="flex-1">
+            <p className="font-medium">用手機內建辨識</p>
+            <p className="text-[13px] text-dim">iPhone 捷徑（Shazam）或 Android 分享，免費不限次數</p>
+          </div>
+          <Btn variant="soft" onClick={() => setGuide(true)}>
+            看教學
+          </Btn>
+        </div>
+      </Card>
+
       {!available && (
         <Card className="mb-4">
           <p className="text-[14px] text-ink/90 leading-relaxed">{status?.message ?? '正在確認辨識服務…'}</p>
@@ -109,6 +126,15 @@ export default function Listen({ status, onOpen, goSearch }: { status: ServerSta
       </Card>
 
       {available && status?.remaining && <p className="mt-4 text-center text-[12px] text-faint">今日剩餘免費辨識 {status.remaining.today} 次</p>}
+
+      {guide && (
+        <Sheet title="用手機內建辨識帶入歌曲" onClose={() => setGuide(false)}>
+          <Guide toast={toast} />
+          <Btn variant="soft" className="w-full mt-4" onClick={() => setGuide(false)}>
+            完成
+          </Btn>
+        </Sheet>
+      )}
 
       {phase === 'notice' && (
         <Sheet title="開始聽歌前" onClose={() => setPhase('idle')}>
