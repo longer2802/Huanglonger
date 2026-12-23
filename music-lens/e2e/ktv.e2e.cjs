@@ -37,7 +37,11 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await page.goto(url)
   await active.waitFor({ timeout: 20000 })
   const t0 = Date.now()
-  ok('辨識後立刻標亮正在唱的那一句（不等翻譯）', /broken-hearted/.test(await active.innerText()), (await active.innerText()).split('\n')[0])
+  // 片段那句在 52.62 秒，捷徑往返補 1.5 秒；下一句 55.56 秒。依載入花的時間，應標亮其中之一，且與時鐘一致
+  const pos0 = await player.getByLabel('播放位置').inputValue()
+  const a0 = (await active.innerText()).split('\n')[0]
+  const expect0 = Number(pos0) < 55.56 ? /broken-hearted/ : /Living in the world/
+  ok('辨識後立刻標亮正在唱的那一句（不等翻譯，且與目前秒數一致）', expect0.test(a0), `${a0}（${Number(pos0).toFixed(1)} 秒）`)
   ok('翻譯還沒回來時顯示淡色「翻譯中…」', (await player.locator('[data-pending]').count()) > 0)
   await page.waitForTimeout(700)
   const box = await active.boundingBox()
@@ -131,9 +135,10 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await page.getByLabel('歌詞內容').fill('[ti:Word Test]\n[ar:Tester]\n[00:00.50]<00:00.50>Shine <00:01.50>bright <00:02.50>tonight <00:03.50>\n[00:04.00]<00:04.00>Hold <00:05.00>on <00:06.00>\n')
   await page.getByRole('button', { name: '開啟', exact: true }).click()
   await player.waitFor()
+  // 先切成原文為主（若有中文），再按播放，避免等待按鈕時歌曲已經往下走
+  await player.getByRole('button', { name: /改成原文為主/ }).click({ timeout: 3000 }).catch(() => {})
   await player.getByRole('button', { name: '播放' }).click()
   await page.waitForTimeout(1900)
-  await player.getByRole('button', { name: /改成原文為主/ }).click().catch(() => {})
   const spans = active.locator('p').first().locator('span')
   const n = await spans.count()
   const lit = await spans.evaluateAll((els) => els.filter((e) => e.className.includes('text-teal')).length)
