@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, ChevronDown, Heart, Languages, Loader2, Pause, Play, RefreshCw, Timer } from 'lucide-react'
+import { AudioLines, ChevronDown, Heart, Languages, Loader2, Pause, Play, RefreshCw, Timer, X } from 'lucide-react'
 import { type Song, upsertSong } from '@/lib/db'
 import { detectLang, LANG_LABEL } from '@/lib/lang'
 import { findLineIndex, findWordIndex, formatTime, parseClock } from '@/lib/lrc'
@@ -41,6 +41,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const [away, setAway] = useState(false)
   const autoDone = useRef(false)
   const [canRejoin, setCanRejoin] = useState(false)
+  const [info, setInfo] = useState(current.syncInfo)
   useEffect(() => setCanRejoin(isIOS()), [])
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const scroller = useRef<HTMLDivElement>(null)
@@ -357,6 +358,34 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         </button>
       </header>
 
+      {info && (
+        <div
+          role="status"
+          aria-label="Shazam 對準結果"
+          className={`mx-3 mt-2 rounded-xl border px-3 py-2.5 text-[13px] leading-relaxed flex gap-2 ${info.kind === 'matched' ? 'border-teal/40 bg-teal/10' : 'border-warn/40 bg-warn/10'}`}
+        >
+          <div className="flex-1 min-w-0">
+            <p className={`font-semibold text-[14px] ${info.kind === 'matched' ? 'text-teal' : 'text-warn'}`}>
+              {info.kind === 'matched'
+                ? `${info.resync ? '已重新跟曲' : '已自動對準'}：第 ${(info.lineIndex ?? 0) + 1} 句（${formatTime(info.lineTime ?? 0)}）`
+                : info.kind === 'nomatch'
+                  ? '聽到的歌詞在這份歌詞裡找不到'
+                  : 'Shazam 沒有傳回歌詞片段'}
+            </p>
+            {info.snippet && <p className="text-ink/85 truncate">Shazam 聽到：「{info.snippet.split(/\r?\n/).filter(Boolean).pop()}」</p>}
+            {info.kind === 'matched' && <p className="text-dim truncate">對到：「{lines[info.lineIndex ?? 0]?.text}」，已從這句開始同步</p>}
+            {info.kind === 'nomatch' && <p className="text-dim">可能是不同版本的歌詞。請直接點你聽到的那一句對準。</p>}
+            {info.kind === 'nosnippet' && (
+              <p className="text-dim">
+                只辨識出歌名{info.heard ? `（${info.heard}）` : ''}，所以不知道唱到哪一句。請點你聽到的那一句對準；若想自動對準，捷徑最後要輸出「文字」：第一行「標題 by 藝人」、第二行「歌詞片段」（設定 → 使用教學）。
+              </p>
+            )}
+          </div>
+          <button type="button" aria-label="關閉對準說明" onClick={() => setInfo(undefined)} className="p-1 -m-1 text-dim self-start">
+            <X size={16} />
+          </button>
+        </div>
+      )}
       <div
         ref={scroller}
         className="relative flex-1 overflow-y-auto no-scrollbar px-5"

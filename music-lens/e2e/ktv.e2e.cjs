@@ -134,7 +134,10 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   const rs = await active.innerText()
   const rpos = Number(await player.getByLabel('播放位置').inputValue())
   ok('重新跟曲後對準新位置（原文＋中文一起）', /times of trouble/.test(rs) && CJK.test(rs) && rpos > 13 && rpos < 17.17, `${rs.replace(/\n/g, ' ／ ')}（${rpos.toFixed(1)} 秒）`)
-  ok('重新跟曲後提示已對準', await page.getByText('已重新跟曲').first().isVisible())
+  const card = player.getByRole('status', { name: 'Shazam 對準結果' })
+  await page.waitForTimeout(4000) // 不能像提示泡泡一樣一閃而過
+  const ct = (await card.innerText().catch(() => '')).replace(/\n/g, ' ／ ')
+  ok('重新跟曲後：說明卡片持續顯示「第幾句、幾秒、Shazam 聽到什麼」', /已重新跟曲：第 1 句（0:1[23]）/.test(ct) && /Shazam 聽到：「When I find myself in times of trouble」/.test(ct), ct)
   ok('重新跟曲不需重新翻譯', reqs.length === before2)
   await shot(page, '4-重新跟曲後')
   await player.getByRole('button', { name: '關閉歌詞' }).click()
@@ -142,8 +145,15 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   // 7c) 捷徑沒傳回歌詞片段：明確告知，不假裝對準
   await page.goto(BASE + '/?from=shortcut&result=' + encodeURIComponent('Let It Be by The Beatles'))
   await player.waitFor({ timeout: 20000 })
-  ok('沒有歌詞片段時明確告知', await page.getByText(/沒有傳回歌詞片段/).first().isVisible())
+  await page.waitForTimeout(4000)
+  ok('沒有歌詞片段時：說明卡片持續顯示原因', /Shazam 沒有傳回歌詞片段/.test(await player.getByRole('status', { name: 'Shazam 對準結果' }).innerText().catch(() => '')))
   ok('沒有歌詞片段時不假裝同步（停在開頭、未播放）', (await player.getByRole('button', { name: '播放' }).count()) === 1)
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+
+  // 7d) 捷徑傳回的歌名拆不出歌手（整串文字），且沒有片段：也要說明，不能沒反應
+  await page.goto(BASE + '/?from=shortcut&result=' + encodeURIComponent('Let It Be The Beatles'))
+  await player.waitFor({ timeout: 20000 })
+  ok('歌名拆不出歌手時仍說明沒有歌詞片段', /Shazam 沒有傳回歌詞片段/.test(await player.getByRole('status', { name: 'Shazam 對準結果' }).innerText().catch(() => '')))
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
   // 8) 沒有時間軸的歌詞：不假裝同步

@@ -16,6 +16,17 @@ export interface Current {
   hasWordTiming: boolean
   startClock?: ClockState
   message?: string
+  /** 從 Shazam 捷徑回來時的對準結果，顯示在播放器上方 */
+  syncInfo?: SyncInfo
+}
+
+export interface SyncInfo {
+  kind: 'matched' | 'nomatch' | 'nosnippet'
+  resync?: boolean
+  heard?: string // 捷徑傳回的歌名歌手
+  snippet?: string
+  lineIndex?: number
+  lineTime?: number
 }
 
 // favorite / offsetSec 不預設，存檔時才會保留使用者之前的收藏與校正

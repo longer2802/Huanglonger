@@ -19,7 +19,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   const [paste, setPaste] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean; viaShortcut?: boolean; resync?: boolean }) => {
+  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean; viaShortcut?: boolean; resync?: boolean; heard?: string }) => {
     e?.preventDefault()
     const t = (opts?.title ?? title).trim()
     const a = (opts ? opts.artist ?? '' : artist).trim()
@@ -39,17 +39,19 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
             // Shazam 有給歌詞片段：找到那句，從那句開始＋回到 App 經過的時間，立即同步
             const idx = c.synced ? alignSnippet(c.lines, opts.snippet) : -1
             saveShortcutDebug({ matchedLine: idx >= 0 ? c.lines[idx].text : null })
+            const base = { resync: opts.resync, heard: opts.heard, snippet: opts.snippet }
             if (idx >= 0) {
               const now = performance.now()
               c.startClock = newClock(c.lines[idx].time + RETURN_LEAD_SEC + now / 1000, true, now)
-              toast(opts.resync ? '已重新跟曲，歌詞對準目前唱的位置' : '已依 Shazam 歌詞片段自動對準')
-            } else toast('收到歌詞片段但對不上歌詞，請點你聽到的那一句對準')
+              c.syncInfo = { ...base, kind: 'matched', lineIndex: idx, lineTime: c.lines[idx].time }
+            } else c.syncInfo = { ...base, kind: 'nomatch' }
           } else if (opts.viaShortcut && c.synced) {
-            // 捷徑沒有傳回歌詞片段：無法知道唱到哪，明確告知
-            toast('Shazam 這次沒有傳回歌詞片段，無法自動對準。請點你聽到的那一句，或再按一次「重新跟曲」')
+            // 捷徑沒有傳回歌詞片段：無法知道唱到哪，明確告知（顯示在播放器上方，不會一閃而過）
+            c.syncInfo = { kind: 'nosnippet', resync: opts.resync, heard: opts.heard }
           }
           onOpen(c)
         } else if (list.length) toast('找到幾個可能的版本，請選一個')
+        else if (opts.viaShortcut) toast(`LRCLIB 找不到「${opts.heard ?? t}」的歌詞`)
       }
     } catch (err) {
       const s = (err as { status?: number }).status
@@ -65,7 +67,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   useEffect(() => {
     if (!incoming || handled.current) return
     handled.current = true
-    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true, viaShortcut: incoming.from === 'shortcut' && !incoming.free, resync: incoming.resync }).finally(() => onIncomingDone?.())
+    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true, viaShortcut: incoming.from === 'shortcut', resync: incoming.resync, heard: incoming.free ?? [incoming.title, incoming.artist].filter(Boolean).join(' by ') }).finally(() => onIncomingDone?.())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming])
 
