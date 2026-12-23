@@ -1,0 +1,213 @@
+// 手機畫面（390×844）完整操作測試：本機預覽模式，全部使用虛構資料
+// 用法：先 npm run build && npx next start -p 3400，再 BASE=http://localhost:3400 node e2e/app.e2e.cjs
+const { chromium, devices } = require('playwright')
+const BASE = process.env.BASE || 'http://localhost:3400'
+const SHOTS = process.env.SHOTS || ''
+let pass = 0
+let fail = 0
+const ok = (name, cond, extra = '') => {
+  if (cond) pass++
+  else fail++
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`)
+}
+const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` })
+
+;(async () => {
+  const browser = await chromium.launch()
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('dialog', (d) => d.accept())
+  const sheet = (name) => page.getByRole('dialog', { name })
+  const fill = async (scope, label, value) => scope.getByLabel(label, { exact: true }).fill(value)
+
+  // 1) 沒有 Firebase 金鑰：顯示預覽模式引導，不是白畫面
+  await page.goto(BASE)
+  await page.getByRole('heading', { name: '長輩安心照護管家' }).waitFor()
+  ok('未設定金鑰時顯示友善的本機預覽引導', await page.getByText('本機預覽模式').first().isVisible())
+  await shot(page, '01-歡迎')
+  await page.goto(BASE + '/setup')
+  ok('設定說明頁列出缺少的環境變數', await page.getByText(/尚未設定：NEXT_PUBLIC_FIREBASE_API_KEY/).isVisible())
+  await page.goto(BASE)
+  await page.getByRole('button', { name: '開始本機預覽' }).click()
+
+  // 2) 建立長輩照護檔案
+  await page.getByRole('button', { name: /建立長輩照護檔案/ }).click()
+  await page.getByLabel('稱謂').fill('阿嬤')
+  await page.getByLabel('長輩姓名').fill('王美玉')
+  await page.getByRole('button', { name: '建立照護空間' }).click()
+  await page.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
+  ok('建立照護空間後進入總覽', true)
+  ok('底部導覽列有四個分頁', (await page.getByRole('navigation', { name: '主要功能' }).getByRole('button').count()) === 4)
+
+  // 3) 長輩基本資料
+  await page.getByRole('button', { name: '編輯長輩資料' }).click()
+  const ps = sheet('長輩基本資料與病況')
+  await fill(ps, '出生年（西元）', '1946')
+  await ps.getByLabel('血型').selectOption('O')
+  await fill(ps, '重大慢性病', '高血壓、第二型糖尿病')
+  await fill(ps, '藥物／食物過敏史', '盤尼西林')
+  await fill(ps, '主要就診醫院', '測試醫院')
+  await fill(ps, '主治醫師', '心臟內科 林醫師')
+  await fill(ps, '近期病況重點提醒', '最近血壓偏高，早上要量')
+  await ps.getByRole('button', { name: '儲存' }).click()
+  await page.getByText('⚠').count()
+  ok('過敏以醒目紅底顯示', await page.getByText('盤尼西林').isVisible())
+  ok('病況重點顯示「誰更新」', await page.getByText(/我（預覽） 更新・剛剛/).first().isVisible())
+
+  // 4) 家人：加入沒有 App 的家人（用來分攤）
+  await page.getByRole('button', { name: '家人與邀請' }).click()
+  const fs = sheet('家人與邀請')
+  const code = (await fs.locator('p.tracking-\\[0\\.3em\\]').innerText()).trim()
+  ok('顯示 6 碼家庭邀請碼', /^[A-HJ-KM-NP-Z2-9]{6}$/.test(code), code)
+  ok('顯示邀請連結', await fs.getByText(`/?join=${code}`).isVisible())
+  await fs.getByLabel('家人稱呼').fill('二姊')
+  await fs.getByRole('button', { name: '新增家人' }).click()
+  await fs.getByText('二姊').waitFor()
+  await fs.getByLabel('家人稱呼').fill('小弟')
+  await fs.getByRole('button', { name: '新增家人' }).click()
+  await fs.getByText('小弟').waitFor()
+  await shot(page, '06-家人與邀請')
+  await fs.getByRole('button', { name: '關閉' }).click()
+
+  // 5) 看診紀錄（含下次回診）
+  const nav = page.getByRole('navigation', { name: '主要功能' })
+  await nav.getByRole('button', { name: '看診用藥' }).click()
+  await page.getByRole('button', { name: '新增看診紀錄' }).click()
+  const vs = sheet('新增看診紀錄')
+  ok('新增看診時自動帶入主要醫院', (await vs.getByLabel('醫院').inputValue()) === '測試醫院')
+  await fill(vs, '科別', '心臟內科')
+  await fill(vs, '醫師', '林醫師')
+  await fill(vs, '診斷', '高血壓控制不佳')
+  await fill(vs, '醫囑重點', '血壓藥加量，少吃鹹，兩週後回診')
+  const next = new Date(Date.now() + 5 * 86400000 + 8 * 3600000).toISOString().slice(0, 10)
+  await vs.getByLabel('下次回診日期').fill(next)
+  await fill(vs, '陪同就診的家人', '二姊')
+  await vs.getByRole('button', { name: '儲存' }).click()
+  await page.getByText('醫囑：').waitFor()
+  ok('看診紀錄顯示醫囑與下次回診', await page.getByText(/下次回診 .*還有 5 天/).isVisible())
+
+  // 6) 用藥
+  await page.getByRole('tab', { name: '目前用藥' }).click()
+  for (const [name, purpose, dose, times, notes] of [
+    ['降壓藥 A', '降血壓', '1 顆', ['早', '晚'], '飯後吃'],
+    ['降糖藥 B', '控制血糖', '半顆', ['早'], ''],
+    ['止痛藥 C', '腰痛時', '1 顆', ['需要時'], '一天最多 3 顆'],
+  ]) {
+    await page.getByRole('button', { name: '新增藥物' }).click()
+    const ms = sheet('新增藥物')
+    await fill(ms, '藥名', name)
+    await fill(ms, '用途', purpose)
+    await fill(ms, '劑量', dose)
+    for (const t of times) await ms.getByRole('button', { name: t, exact: true }).click()
+    if (notes) await fill(ms, '注意事項', notes)
+    await ms.getByRole('button', { name: '儲存' }).click()
+    await ms.waitFor({ state: 'detached' })
+  }
+  ok('用藥總表依時段列出', (await page.getByText('今天什麼時候吃什麼').isVisible()) && (await page.getByText('降壓藥 A 1 顆、降糖藥 B 半顆').isVisible()))
+  // 停藥
+  await page.getByRole('button', { name: '編輯 降糖藥 B' }).click()
+  await sheet('編輯藥物').getByLabel(/已停藥/).check()
+  await sheet('編輯藥物').getByRole('button', { name: '儲存' }).click()
+  await page.getByText('正在服用（2）').waitFor()
+  ok('停藥標記後移到「已停藥」', await page.getByRole('button', { name: /已停藥（1）/ }).isVisible())
+  await shot(page, '03-目前用藥')
+
+  // 7) 開銷分攤
+  await nav.getByRole('button', { name: '開銷分攤' }).click()
+  for (const [item, amt, cat] of [
+    ['看護費', '9000', '看護'],
+    ['營養品', '1500', '營養品'],
+  ]) {
+    await page.getByRole('button', { name: '記一筆開銷' }).click()
+    const es = sheet('記一筆開銷')
+    await fill(es, '項目', item)
+    await fill(es, '金額（元）', amt)
+    await es.getByLabel('分類').selectOption(cat)
+    await es.getByRole('button', { name: '儲存' }).click()
+    await es.waitFor({ state: 'detached' })
+  }
+  ok('本月總開銷', await page.getByText('$10,500').first().isVisible())
+  ok('誰墊付最多', (await page.getByText('我（預覽）').first().isVisible()) && (await page.getByText('$10,500').count()) >= 2)
+  ok('每人應攤金額', await page.getByText('每人 $3,000').isVisible())
+  ok('各家人未結清狀態', (await page.getByText('未結清 $3,500').count()) === 2 && (await page.getByText('待收 $7,000').isVisible()))
+  await page.getByRole('button', { name: /二姊 未結清，點一下切換/ }).first().click()
+  await page.getByText('未結清 $500').waitFor()
+  ok('標記單人已結清後金額更新', await page.getByText('未結清 $500').isVisible())
+  await page.getByRole('button', { name: '一鍵全部標記已結清' }).first().click()
+  await page.getByText('✓ 這筆已全部結清').first().waitFor()
+  ok('一鍵全部標記已結清', (await page.getByText('✓ 這筆已全部結清').count()) === 1)
+  await shot(page, '04-開銷分攤')
+
+  // 8) 緊急聯絡與備援
+  await nav.getByRole('button', { name: '緊急備援' }).click()
+  ok('119 一鍵直撥', (await page.getByRole('link', { name: /撥打 119/ }).getAttribute('href')) === 'tel:119')
+  await page.getByRole('button', { name: '新增' }).first().click()
+  const cs = sheet('新增緊急聯絡人')
+  await fill(cs, '名稱', '測試醫院急診')
+  await fill(cs, '電話', '02-0000-1234')
+  await cs.getByRole('button', { name: '儲存' }).click()
+  await page.getByRole('link', { name: '撥電話給 測試醫院急診' }).waitFor()
+  ok('聯絡人一鍵直撥 tel:', (await page.getByRole('link', { name: '撥電話給 測試醫院急診' }).getAttribute('href')) === 'tel:0200001234')
+  await page.getByRole('button', { name: '+ 健保卡' }).click()
+  await fill(sheet('物品放置位置'), '放在哪裡', '客廳電視櫃左邊抽屜')
+  await sheet('物品放置位置').getByRole('button', { name: '儲存' }).click()
+  ok('物品放置位置', await page.getByText('客廳電視櫃左邊抽屜').isVisible())
+  await shot(page, '05-緊急備援')
+
+  // 9) 一鍵產出交接現況
+  await nav.getByRole('button', { name: '總覽' }).click()
+  ok('首頁置頂顯示回診倒數', await page.getByLabel('最近一次回診').getByText('還有 5 天').isVisible())
+  await shot(page, '02-總覽')
+  await page.getByRole('button', { name: '一鍵產出交接現況' }).click()
+  const hs = sheet('長輩最新現況交接卡')
+  const text = await hs.getByLabel('交接卡內容').innerText()
+  const must = ['【阿嬤 王美玉 最新現況交接卡】', '⚠ 過敏：盤尼西林', '最近血壓偏高', '還有 5 天', '醫囑：血壓藥加量', '■ 目前用藥（2 種）', '降壓藥 A（降血壓）：1 顆・早、晚', '■ 待分攤開銷', '→ 我（預覽）：$', '測試醫院急診：02-0000-1234', '急救：119']
+  const missing = must.filter((m) => !text.includes(m))
+  ok('交接卡包含病況、用藥、醫囑、回診、待分攤、緊急電話', missing.length === 0, missing.join('、'))
+  ok('交接卡不含已停藥的藥', !text.includes('降糖藥 B'))
+  await hs.getByRole('button', { name: '一鍵複製文字' }).click()
+  const clip = await page.evaluate(() => navigator.clipboard.readText())
+  ok('一鍵複製文字', clip === text)
+  await shot(page, '07-交接卡')
+  await hs.getByRole('button', { name: '關閉' }).click()
+
+  // 10) 版面：390px 沒有橫向捲動
+  ok('390px 寬沒有橫向捲動', await page.evaluate(() => document.documentElement.scrollWidth <= 390))
+  // 11) 重新整理後資料還在
+  await page.reload()
+  await page.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
+  ok('重新整理後資料仍在', await page.getByText('還有 5 天').isVisible())
+
+  // 12) 同一支手機另一個分頁：即時同步（本機預覽模式）
+  const p2 = await ctx.newPage()
+  await p2.goto(BASE)
+  await p2.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
+  await page.getByRole('button', { name: '更新' }).click()
+  await fill(sheet('長輩基本資料與病況'), '近期病況重點提醒', '今天量血壓 128/80，穩定')
+  await sheet('長輩基本資料與病況').getByRole('button', { name: '儲存' }).click()
+  await p2.getByText('今天量血壓 128/80，穩定').waitFor({ timeout: 5000 }).catch(() => {})
+  ok('另一個分頁即時看到更新', await p2.getByText('今天量血壓 128/80，穩定').isVisible())
+
+  // 13) 邀請連結：另一個人（新的瀏覽器）用連結加入
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const q = await ctx2.newPage()
+  await q.goto(`${BASE}/?join=${code}`)
+  ok('邀請連結：登入前提示已收到邀請', await q.getByText(`你收到家人的邀請（${code}）`).waitFor({ timeout: 8000 }).then(() => true, () => false))
+  await ctx2.close()
+
+  // 14) PWA
+  const mf = await (await page.request.get(BASE + '/manifest.webmanifest')).json()
+  ok('PWA manifest（可加入主畫面）', mf.display === 'standalone' && mf.icons.some((i) => i.sizes === '512x512'))
+  ok('Service Worker 檔案存在', (await page.request.get(BASE + '/sw.js')).ok())
+
+  ok('沒有網頁錯誤', errors.length === 0, errors.join(' | '))
+  console.log(`${pass} passed, ${fail} failed`)
+  await browser.close()
+  process.exit(fail ? 1 : 0)
+})().catch((e) => {
+  console.error('FAIL', e.message)
+  process.exit(1)
+})

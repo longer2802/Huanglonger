@@ -1,0 +1,118 @@
+// 多人即時同步測試：兩位家人用不同 Google 帳號登入（Firebase Auth＋Firestore 模擬器，不連真的雲端）
+// 用法：npm run e2e:sync
+const { chromium } = require('playwright')
+const BASE = process.env.BASE || 'http://localhost:3410'
+const SHOTS = process.env.SHOTS || ''
+let pass = 0
+let fail = 0
+const ok = (name, cond, extra = '') => {
+  if (cond) pass++
+  else fail++
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`)
+}
+const seen = (loc, ms = 10000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false)
+
+/** 模擬器的測試用 Google 帳號（不連真的 Google） */
+async function googleLogin(page, name, email) {
+  await page.evaluate((u) => (window.__emuUser = u), { sub: email.split('@')[0], email, name })
+  await page.getByRole('button', { name: /使用 Google 帳號登入/ }).click()
+}
+
+;(async () => {
+  const browser = await chromium.launch()
+  const mk = async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })
+    const page = await ctx.newPage()
+    page.on('dialog', (d) => d.accept())
+    page.errors = []
+    page.on('pageerror', (e) => page.errors.push(e.message))
+    return page
+  }
+  const A = await mk() // 大哥
+  const B = await mk() // 二姊
+  const M = await mk() // 陌生人
+
+  // 大哥：Google 登入 → 建立照護空間
+  await A.goto(BASE)
+  ok('有金鑰時顯示 Google 登入（不是預覽模式）', await seen(A.getByRole('button', { name: /使用 Google 帳號登入/ })))
+  await googleLogin(A, '大哥', 'brother@example.com')
+  await A.getByRole('button', { name: /建立長輩照護檔案/ }).click()
+  await A.getByLabel('稱謂').fill('阿嬤')
+  await A.getByRole('button', { name: '建立照護空間' }).click()
+  ok('大哥建立照護空間', await seen(A.getByRole('heading', { name: '阿嬤' })))
+  await A.getByRole('button', { name: '家人與邀請' }).click()
+  const code = (await A.locator('p.tracking-\\[0\\.3em\\]').innerText()).trim()
+  ok('雲端產生 6 碼邀請碼', /^[A-Z2-9]{6}$/.test(code), code)
+  await A.getByRole('button', { name: '關閉' }).click()
+
+  // 陌生人：輸入錯的邀請碼 → 加不進去
+  await M.goto(BASE)
+  await googleLogin(M, '陌生人', 'stranger@example.com')
+  await M.getByRole('button', { name: /輸入家庭邀請碼/ }).click()
+  const wrong = code === 'ZZZZZZ' ? 'YYYYYY' : 'ZZZZZZ'
+  await M.getByLabel('家庭邀請碼').fill(wrong)
+  await M.getByRole('button', { name: '加入照護空間' }).click()
+  ok('陌生人用錯誤邀請碼加不進去', await seen(M.getByRole('alert').getByText(/找不到這個邀請碼/)))
+
+  // 二姊：點邀請連結 → Google 登入 → 自動加入
+  await B.goto(`${BASE}/?join=${code}`)
+  ok('邀請連結：登入前提示收到邀請', await seen(B.getByText(`你收到家人的邀請（${code}）`)))
+  await googleLogin(B, '二姊', 'sister@example.com')
+  ok('二姊用邀請連結登入後自動加入', await seen(B.getByRole('heading', { name: '阿嬤' }), 15000))
+
+  // 大哥更新病況 → 二姊即時看到（不用重新整理）
+  await A.getByRole('button', { name: '更新' }).click()
+  await A.getByRole('dialog', { name: '長輩基本資料與病況' }).getByLabel('近期病況重點提醒').fill('今天血壓 150/95，偏高')
+  await A.getByRole('dialog', { name: '長輩基本資料與病況' }).getByRole('button', { name: '儲存' }).click()
+  const t0 = Date.now()
+  ok('二姊即時看到大哥更新的病況', await seen(B.getByText('今天血壓 150/95，偏高')), `${Date.now() - t0} ms`)
+  ok('記錄是大哥更新的', await seen(B.getByText(/大哥 更新・/)))
+
+  // 二姊新增藥物 → 大哥即時看到，並顯示是二姊更新
+  await B.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '看診用藥' }).click()
+  await B.getByRole('tab', { name: '目前用藥' }).click()
+  await B.getByRole('button', { name: '新增藥物' }).click()
+  const ms = B.getByRole('dialog', { name: '新增藥物' })
+  await ms.getByLabel('藥名', { exact: true }).fill('降壓藥 A')
+  await ms.getByRole('button', { name: '早', exact: true }).click()
+  await ms.getByRole('button', { name: '儲存' }).click()
+  await A.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '看診用藥' }).click()
+  await A.getByRole('tab', { name: '目前用藥' }).click()
+  const medSeen = await seen(A.getByText('降壓藥 A').first())
+  if (!medSeen && SHOTS) { await A.screenshot({ path: `${SHOTS}/sync-debug-A.png` }); await B.screenshot({ path: `${SHOTS}/sync-debug-B.png` }) }
+  ok('大哥即時看到二姊新增的藥', medSeen)
+  ok('藥物標示由二姊更新', await seen(A.getByText(/二姊 更新・/)))
+
+  // 開銷分攤：大哥墊付，三人（含二姊）分攤
+  await A.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '開銷分攤' }).click()
+  await A.getByRole('button', { name: '記一筆開銷' }).click()
+  const es = A.getByRole('dialog', { name: '記一筆開銷' })
+  await es.getByLabel('項目').fill('看護費')
+  await es.getByLabel('金額（元）').fill('6000')
+  await es.getByRole('button', { name: '儲存' }).click()
+  await B.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '開銷分攤' }).click()
+  ok('二姊看到自己未結清 $3,000', await seen(B.getByText('未結清 $3,000')))
+  await B.getByRole('button', { name: /二姊 未結清，點一下切換/ }).click()
+  ok('二姊標記已結清 → 大哥即時看到「已結清」', await seen(A.getByText('已結清').first()))
+
+  // 交接卡：二姊產出，包含大哥寫的病況與自己加的藥
+  await B.getByRole('navigation', { name: '主要功能' }).getByRole('button', { name: '總覽' }).click()
+  await B.getByRole('button', { name: '一鍵產出交接現況' }).click()
+  const text = await B.getByLabel('交接卡內容').innerText()
+  ok('交接卡抓到雲端最新資料', text.includes('今天血壓 150/95，偏高') && text.includes('降壓藥 A'), text.split('\n').slice(0, 3).join(' / '))
+  if (SHOTS) await B.screenshot({ path: `${SHOTS}/sync-二姊交接卡.png` })
+
+  // 陌生人：還是看不到這個家庭
+  await M.reload()
+  await M.waitForTimeout(2500)
+  ok('陌生人仍看不到這個家庭', (await M.getByRole('heading', { name: '阿嬤' }).count()) === 0)
+
+  const errs = [...A.errors, ...B.errors, ...M.errors]
+  ok('沒有網頁錯誤', errs.length === 0, errs.join(' | '))
+  console.log(`${pass} passed, ${fail} failed`)
+  await browser.close()
+  process.exit(fail ? 1 : 0)
+})().catch((e) => {
+  console.error('FAIL', e.message)
+  process.exit(1)
+})

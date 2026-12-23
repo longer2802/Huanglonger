@@ -1,0 +1,73 @@
+rules_version = '2';
+
+// 長輩安心照護管家：只有該家庭 memberUids 陣列內的登入者可以讀寫
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function family(fid) {
+      return get(/databases/$(database)/documents/families/$(fid)).data;
+    }
+    function isMember(fid) {
+      return signedIn() && request.auth.uid in family(fid).memberUids;
+    }
+    // 每次寫入都要蓋上「誰、何時」：更新者必須是本人，時間必須是伺服器時間
+    function stamped() {
+      return request.resource.data.updatedBy.uid == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /families/{fid} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
+
+      // 建立：建立者是唯一成員
+      allow create: if signedIn()
+        && request.resource.data.memberUids == [request.auth.uid]
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && request.resource.data.inviteCode is string
+        && request.resource.data.inviteCode.size() == 6
+        && stamped();
+
+      // 成員更新：不能增減成員、不能改邀請碼
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.memberUids
+        && request.resource.data.memberUids == resource.data.memberUids
+        && request.resource.data.inviteCode == resource.data.inviteCode
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+        && stamped();
+
+      // 加入：非成員只能「把自己加進來」，且要出示正確的邀請碼
+      allow update: if signedIn()
+        && !(request.auth.uid in resource.data.memberUids)
+        && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
+        && request.resource.data.joinCode == resource.data.inviteCode
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'members', 'joinCode', 'updatedAt', 'updatedBy'])
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+        && stamped();
+
+      allow delete: if false;
+
+      // 看診、用藥、開銷、聯絡人、備援清單
+      match /{col}/{id} {
+        allow read: if isMember(fid);
+        allow create, update: if isMember(fid)
+          && col in ['visits', 'meds', 'expenses', 'contacts', 'backups']
+          && stamped();
+        allow delete: if isMember(fid);
+      }
+    }
+
+    // 邀請碼 → 家庭 ID；登入者只能用完整的碼查一筆，不能列出全部
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['familyId'])
+        && isMember(request.resource.data.familyId)
+        && family(request.resource.data.familyId).inviteCode == code;
+      allow update, delete: if false;
+    }
+  }
+}
