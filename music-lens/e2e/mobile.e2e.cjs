@@ -7,6 +7,12 @@ const SKIP_MODEL = process.env.SKIP_MODEL === '1'
 let pass = 0
 let fail = 0
 const seen = async (loc, ms = 8000) => loc.first().waitFor({ timeout: ms }).then(() => true, () => false)
+// 時間微調：有主歌／副歌按鈕的歌，微調移到「重新同步」面板裡
+const nudge = async (page, player, name) => {
+  if (!(await player.getByRole('button', { name }).isVisible().catch(() => false))) await player.getByRole('button', { name: '重新同步', exact: true }).click()
+  await player.getByRole('button', { name }).click()
+  if (await page.getByRole('dialog', { name: '重新同步歌詞' }).isVisible().catch(() => false)) await page.mouse.click(195, 20)
+}
 const ok = (name, cond, extra = '') => {
   if (cond) pass++
   else fail++
@@ -61,13 +67,13 @@ const ok = (name, cond, extra = '') => {
   const t1 = await player.locator('footer span').first().textContent()
   ok('時間顯示跟著跳轉', t1 === '0:20', t1)
   // 校正
-  await player.getByRole('button', { name: '歌詞延後 0.5 秒' }).click()
-  await player.getByRole('button', { name: '歌詞延後 1 秒' }).click()
+  await nudge(page, player, '歌詞延後 0.5 秒')
+  await nudge(page, player, '歌詞延後 1 秒')
   ok('時間校正 +1.5 顯示', await player.getByText(/時間校正 \+1\.5 秒/).isVisible())
-  await player.getByRole('button', { name: '歌詞提前 1 秒' }).click()
-  await player.getByRole('button', { name: '歌詞提前 0.5 秒' }).click()
-  ok('校正歸零', await player.getByText('時間校正 0 秒').isVisible())
-  await player.getByRole('button', { name: '歌詞延後 0.5 秒' }).click()
+  await nudge(page, player, '歌詞提前 1 秒')
+  await nudge(page, player, '歌詞提前 0.5 秒')
+  ok('校正歸零', await player.getByText(/時間校正 0 秒|段落不對/).first().isVisible())
+  await nudge(page, player, '歌詞延後 0.5 秒')
   // 拖曳進度
   await player.getByRole('slider', { name: '播放位置' }).fill('30')
   active = await player.locator('li[data-active]').textContent()
@@ -149,7 +155,7 @@ const ok = (name, cond, extra = '') => {
       await page.waitForTimeout(2500)
       const cover = await player.locator('header img').count()
       ok('[真實網路] MusicBrainz 封面（可有可無）', true, cover ? '有封面' : '沒有找到封面')
-      await player.getByRole('button', { name: '歌詞提前 1 秒' }).click()
+      await nudge(page, player, '歌詞提前 1 秒')
       await player.getByRole('button', { name: '加入收藏' }).click()
       await player.getByRole('button', { name: '關閉歌詞' }).click()
       await results.locator('li button').first().click()

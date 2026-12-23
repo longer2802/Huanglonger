@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AudioLines, ChevronDown, Heart, Languages, Loader2, Pause, Play, RefreshCw, Timer, X } from 'lucide-react'
+import { AudioLines, ChevronDown, Heart, Languages, Loader2, Mic, Music2, Pause, Play, RefreshCw, Timer, X } from 'lucide-react'
 import { type Song, upsertSong } from '@/lib/db'
 import { detectLang, LANG_LABEL } from '@/lib/lang'
 import { findLineIndex, findWordIndex, formatTime, parseClock } from '@/lib/lrc'
@@ -12,8 +12,9 @@ import { coverUrl, mbSearchRecording } from '@/lib/services'
 import { isIOS, SETUP_KEY, shortcutRunUrl } from '@/lib/shortcut'
 import { type ClockState, clockFromRecognition, newClock, pause, play, positionAt, seek } from '@/lib/sync'
 import { applyCache, needsTranslation, nextBatch } from '@/lib/ktv'
+import { detectSections, nextSection, whereAmI, type Section } from '@/lib/structure'
 import { dropTrans, loadTrans, saveTrans, transKey } from '@/lib/transCache'
-import { LOCAL_INFLIGHT_KEY, MODE_KEY, onWorker, toTraditional, translateBatchServer, translateLines, translateMode } from '@/lib/translator'
+import { LOCAL_INFLIGHT_KEY, MODE_KEY, onWorker, translateBatchServer, translateLines, translateMode } from '@/lib/translator'
 import { Btn, Note, Sheet } from './ui'
 
 const CONSENT_KEY = 'music-lens:model-consent'
@@ -43,6 +44,12 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const [canRejoin, setCanRejoin] = useState(false)
   const [info, setInfo] = useState(current.syncInfo)
   useEffect(() => setCanRejoin(isIOS()), [])
+  // 對準成功的卡片 3 秒後自動收起；有問題的卡片（黃色）保留，讓使用者看得到原因
+  useEffect(() => {
+    if (info?.kind !== 'matched') return
+    const t = setTimeout(() => setInfo(undefined), 3000)
+    return () => clearTimeout(t)
+  }, [info])
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const scroller = useRef<HTMLDivElement>(null)
   const idxRef = useRef(-1)
@@ -293,10 +300,31 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
     if (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY)) void startTranslate(fresh)
     else setTState('consent')
   }
-  const toTw = async () => {
-    const out = await toTraditional(lines.map((l) => l.text))
-    setDisplay(out)
+  // 中文歌詞一律顯示繁體（台灣用字），在手機上直接轉換，不經過伺服器
+  useEffect(() => {
+    if (lang !== 'zh' || !lines.length) return
+    let alive = true
+    import('opencc-js/cn2t')
+      .then((OpenCC) => {
+        const conv = OpenCC.Converter({ from: 'cn', to: 'tw' })
+        const out = lines.map((l) => conv(l.text))
+        if (alive && out.some((t, i) => t !== lines[i].text)) setDisplay(out)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [lang, lines])
+
+  // 主歌／副歌：看哪幾句重複出現自動判斷
+  const sections = useMemo<Section[]>(() => (synced ? detectSections(lines) : []), [lines, synced])
+  const here = idx >= 0 ? whereAmI(sections, idx) : null
+  const jump = (kind: Section['kind']) => {
+    const r = nextSection(sections, kind, idx, lyricPos)
+    if (r) tapLine(r.section.start)
   }
+  const hasVerse = sections.some((x) => x.kind === 'verse')
+  const hasChorus = sections.some((x) => x.kind === 'chorus')
 
   // 重新同步
   const relisten = async () => {
@@ -437,7 +465,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
             const orig = (big: boolean) =>
               text ? (
                 <p className={`leading-snug ${big ? (active ? 'text-[25px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90') : active ? 'mt-1 text-[16px] font-medium text-teal' : 'mt-1 text-[14px] text-dim'}`} lang={lang === 'other' ? undefined : lang}>
-                  {active && word >= 0 && l.words && !display
+                  {active && word >= 0 && l.words && (!display || display[i] === l.text)
                     ? l.words.map((w, wi) => (
                         <span key={wi} className={`transition-colors duration-150 ${wi <= word ? 'text-teal' : big ? 'text-ink/55' : 'text-dim'}`}>
                           {w.text}
@@ -533,26 +561,58 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
               />
               <span className="w-10 text-right">{formatTime(duration)}</span>
             </div>
+            {sections.length > 0 ? (
+              <div className="flex items-center justify-between gap-3 mt-2" aria-label="跳到主歌或副歌">
+                <button
+                  type="button"
+                  onClick={() => jump('verse')}
+                  disabled={!hasVerse}
+                  aria-label="跳到主歌"
+                  className={`flex-1 min-h-12 rounded-xl border text-[15px] font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 ${here?.kind === 'verse' ? 'border-teal text-teal bg-teal/10' : 'border-line text-ink/90'}`}
+                >
+                  <Mic size={17} />
+                  主歌{here?.kind === 'verse' ? ` ${here.n}／${here.total}` : ''}
+                </button>
+                <button type="button" onClick={togglePlay} aria-label={clock.playing ? '暫停' : '播放'} className="w-14 h-14 shrink-0 rounded-full bg-teal text-bg flex items-center justify-center">
+                  {clock.playing ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" className="ml-1" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => jump('chorus')}
+                  disabled={!hasChorus}
+                  aria-label="跳到副歌"
+                  className={`flex-1 min-h-12 rounded-xl border text-[15px] font-medium flex items-center justify-center gap-1.5 disabled:opacity-40 ${here?.kind === 'chorus' ? 'border-teal text-teal bg-teal/10' : 'border-line text-ink/90'}`}
+                >
+                  <Music2 size={17} />
+                  副歌{here?.kind === 'chorus' ? ` ${here.n}／${here.total}` : ''}
+                </button>
+              </div>
+            ) : (
             <div className="flex items-center justify-between mt-2" aria-label="時間校正">
-              <button type="button" onClick={() => setOffset(offset - 1)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞提前 1 秒">
-                −1s
-              </button>
-              <button type="button" onClick={() => setOffset(offset - 0.5)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞提前 0.5 秒">
-                −0.5
-              </button>
-              <button type="button" onClick={togglePlay} aria-label={clock.playing ? '暫停' : '播放'} className="w-14 h-14 rounded-full bg-teal text-bg flex items-center justify-center">
-                {clock.playing ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" className="ml-1" />}
-              </button>
-              <button type="button" onClick={() => setOffset(offset + 0.5)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞延後 0.5 秒">
-                +0.5
-              </button>
-              <button type="button" onClick={() => setOffset(offset + 1)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞延後 1 秒">
-                +1s
-              </button>
-            </div>
+                <button type="button" onClick={() => setOffset(offset - 1)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞提前 1 秒">
+                  −1s
+                </button>
+                <button type="button" onClick={() => setOffset(offset - 0.5)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞提前 0.5 秒">
+                  −0.5
+                </button>
+                <button type="button" onClick={togglePlay} aria-label={clock.playing ? '暫停' : '播放'} className="w-14 h-14 rounded-full bg-teal text-bg flex items-center justify-center">
+                  {clock.playing ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" className="ml-1" />}
+                </button>
+                <button type="button" onClick={() => setOffset(offset + 0.5)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞延後 0.5 秒">
+                  +0.5
+                </button>
+                <button type="button" onClick={() => setOffset(offset + 1)} className="min-w-11 min-h-11 text-[14px] text-dim" aria-label="歌詞延後 1 秒">
+                  +1s
+                </button>
+              </div>
+            )}
             <p className="text-center text-[12px] text-faint" aria-live="polite">
-              {offset === 0 ? '時間校正 0 秒' : `時間校正 ${offset > 0 ? '+' : ''}${offset.toFixed(1)} 秒（${offset > 0 ? '歌詞延後' : '歌詞提前'}，已記住）`}
-              {!clock.playing && pos === 0 && '・歌曲開始時按播放，或點你聽到的那一句'}
+              {sections.length > 0 && offset === 0
+                ? '段落不對？按主歌／副歌直接跳，再按跳下一段'
+                : offset === 0
+                  ? '時間校正 0 秒'
+                  : `時間校正 ${offset > 0 ? '+' : ''}${offset.toFixed(1)} 秒（${offset > 0 ? '歌詞延後' : '歌詞提前'}，已記住）`}
+              {!clock.playing && pos === 0 && sections.length === 0 && '・歌曲開始時按播放，或點你聽到的那一句'}
             </p>
           </>
         )}
@@ -567,12 +627,6 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
             <Btn variant="primary" className="flex-1" onClick={rejoin}>
               <AudioLines size={18} />
               重新跟曲
-            </Btn>
-          )}
-          {lines.length > 0 && lang === 'zh' && !display && (
-            <Btn variant="soft" className="flex-1" onClick={toTw}>
-              <Languages size={18} />
-              轉成繁體字
             </Btn>
           )}
           {synced && (
@@ -644,6 +698,19 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
                 </Btn>
               </div>
             </div>
+            {sections.length > 0 && (
+              <div>
+                <p className="text-[13px] text-dim">微調時間（歌詞比歌聲快或慢時）</p>
+                <div className="flex items-center justify-between mt-1" aria-label="時間校正">
+                  {([[-1, '歌詞提前 1 秒', '−1s'], [-0.5, '歌詞提前 0.5 秒', '−0.5'], [0.5, '歌詞延後 0.5 秒', '+0.5'], [1, '歌詞延後 1 秒', '+1s']] as const).map(([d, label, t]) => (
+                    <button key={label} type="button" onClick={() => setOffset(offset + d)} className="min-w-14 min-h-11 rounded-lg bg-panel2 text-[14px] text-ink/90" aria-label={label}>
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-center text-[12px] text-faint mt-1">{offset === 0 ? '時間校正 0 秒' : `時間校正 ${offset > 0 ? '+' : ''}${offset.toFixed(1)} 秒（已記住）`}</p>
+              </div>
+            )}
             <Btn variant="ghost" className="w-full" onClick={() => setOffset(0)}>
               時間校正歸零
             </Btn>

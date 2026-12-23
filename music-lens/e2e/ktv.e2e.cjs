@@ -7,6 +7,12 @@ const BASE = process.env.BASE || 'http://localhost:3311'
 const SHOTS = process.env.SHOTS || ''
 let pass = 0
 let fail = 0
+// 時間微調：有主歌／副歌按鈕的歌，微調移到「重新同步」面板裡
+const nudge = async (page, player, name) => {
+  if (!(await player.getByRole('button', { name }).isVisible().catch(() => false))) await player.getByRole('button', { name: '重新同步', exact: true }).click()
+  await player.getByRole('button', { name }).click()
+  if (await page.getByRole('dialog', { name: '重新同步歌詞' }).isVisible().catch(() => false)) await page.mouse.click(195, 20)
+}
 const ok = (name, cond, extra = '') => {
   if (cond) pass++
   else fail++
@@ -85,13 +91,13 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   ok('最多 16 句一批', reqs.every((b) => b.length <= 16))
 
   // 5) 時間校正、點句子對準後，原文與中文一起跟著新位置
-  await player.getByRole('button', { name: '歌詞延後 1 秒' }).click()
+  await nudge(page, player, '歌詞延後 1 秒')
   const target = player.locator('li').filter({ hasText: 'Mother Mary comes to me' }).first()
   await target.click()
   await page.waitForTimeout(300)
   const at = await active.innerText()
   ok('點句子對準：該句（中文＋原文）變成目前這句', /Mother Mary comes to me/.test(at) && CJK.test(at), at.replace(/\n/g, ' ／ '))
-  await player.getByRole('button', { name: '歌詞提前 1 秒' }).click()
+  await nudge(page, player, '歌詞提前 1 秒')
 
   // 6) 切換「原文為主」：原文大字在上、中文在下，仍一起高亮
   await player.getByRole('button', { name: /改成原文為主/ }).click()
@@ -137,11 +143,12 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   const rpos = Number(await player.getByLabel('播放位置').inputValue())
   ok('重新跟曲後對準新位置（原文＋中文一起）', /times of trouble/.test(rs) && CJK.test(rs) && rpos > 13 && rpos < 17.17, `${rs.replace(/\n/g, ' ／ ')}（${rpos.toFixed(1)} 秒）`)
   const card = player.getByRole('status', { name: 'Shazam 對準結果' })
-  await page.waitForTimeout(4000) // 不能像提示泡泡一樣一閃而過
   const ct = (await card.innerText().catch(() => '')).replace(/\n/g, ' ／ ')
-  ok('重新跟曲後：說明卡片持續顯示「第幾句、幾秒、Shazam 聽到什麼」', /已重新跟曲：第 1 句（0:1[23]）/.test(ct) && /Shazam 聽到：[\s\S]*「When I find myself in times of trouble」/.test(ct), ct)
-  ok('重新跟曲不需重新翻譯', reqs.length === before2)
+  ok('重新跟曲後：卡片顯示「第幾句、幾秒、Shazam 聽到什麼」', /已重新跟曲：第 1 句（0:1[23]）/.test(ct) && /Shazam 聽到：[\s\S]*「When I find myself in times of trouble」/.test(ct), ct)
   await shot(page, '4-重新跟曲後')
+  await page.waitForTimeout(3500)
+  ok('對準成功的卡片 3 秒後自動收起', (await card.count()) === 0)
+  ok('重新跟曲不需重新翻譯', reqs.length === before2)
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
   // 7c) 捷徑沒傳回歌詞片段：明確告知，不假裝對準
@@ -174,6 +181,26 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   const pos2 = Number(await player.getByLabel('播放位置').inputValue().catch(() => '0'))
   ok('多行片段＋副歌重複：對到第二次副歌（約 1:37～1:52）', /已重新跟曲：第 \d+ 句/.test(ct2) && pos2 > 95 && pos2 < 120, `${ct2.slice(0, 40)}…（${pos2.toFixed(1)} 秒）`)
   await shot(page, '8-多行片段-第二次副歌')
+  // 7g) 主歌／副歌按鈕：取代 ±1 秒；目前在副歌時再按跳下一次副歌
+  const chorusBtn = player.getByRole('button', { name: '跳到副歌' })
+  const verseBtn = player.getByRole('button', { name: '跳到主歌' })
+  ok('有重複段落的歌：顯示「主歌」「副歌」按鈕，不再顯示 ±1 秒', (await chorusBtn.isVisible()) && (await verseBtn.isVisible()) && !(await player.getByRole('button', { name: '歌詞延後 1 秒' }).isVisible().catch(() => false)))
+  await page.waitForTimeout(3500)
+  const q0 = Number(await player.getByLabel('播放位置').inputValue())
+  const lbl0 = (await chorusBtn.innerText()).replace(/\s+/g, '')
+  await chorusBtn.click()
+  await page.waitForTimeout(400)
+  const q1 = Number(await player.getByLabel('播放位置').inputValue())
+  const lbl1 = (await chorusBtn.innerText()).replace(/\s+/g, '')
+  ok('在副歌時按「副歌」：跳到下一次副歌，按鈕顯示第幾次', q1 > q0 + 20 && /副歌\d／\d/.test(lbl1) && lbl1 !== lbl0, `${q0.toFixed(0)}→${q1.toFixed(0)} 秒，${lbl0}→${lbl1}`)
+  await verseBtn.click()
+  await page.waitForTimeout(400)
+  const at3 = await active.innerText()
+  ok('按「主歌」跳到主歌', /主歌\d／\d/.test((await verseBtn.innerText()).replace(/\s+/g, '')), at3.split('\n')[0])
+  await shot(page, '9-主歌副歌按鈕')
+  await player.getByRole('button', { name: '重新同步', exact: true }).click()
+  ok('±秒微調移到「重新同步」面板', await player.getByRole('button', { name: '歌詞延後 1 秒' }).isVisible())
+  await page.mouse.click(195, 20)
   await player.getByRole('button', { name: '關閉歌詞' }).click().catch(() => {})
 
   // 8) 沒有時間軸的歌詞：不假裝同步
@@ -185,6 +212,17 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   ok('無時間軸：顯示「這首歌沒有同步歌詞」', await player.getByText('這首歌沒有同步歌詞').isVisible())
   ok('無時間軸：沒有任何一句被標成正在唱', (await active.count()) === 0)
   ok('無時間軸：沒有播放進度條', (await player.getByLabel('播放位置').count()) === 0)
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+
+  // 8b) 簡體中文歌詞：自動顯示繁體，沒有「轉成繁體字」按鈕
+  await page.getByRole('button', { name: '貼上歌詞' }).click()
+  await page.getByLabel('歌詞內容').fill('[00:01.00]我们一起听这首歌\n[00:05.00]风吹过门口的时候\n')
+  await page.getByRole('button', { name: '開啟', exact: true }).click()
+  await player.waitFor()
+  await page.waitForTimeout(1500)
+  const zhText = await player.locator('li').allInnerTexts()
+  ok('簡體歌詞自動顯示繁體', zhText.join('').includes('我們一起聽這首歌') && zhText.join('').includes('風吹過門口的時候'), zhText.join(' ／ '))
+  ok('沒有「轉成繁體字」按鈕', (await player.getByRole('button', { name: /轉成繁體/ }).count()) === 0)
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
   // 9) 有逐字時間的歌詞：原文逐字變色
