@@ -19,7 +19,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   const [paste, setPaste] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean }) => {
+  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean; viaShortcut?: boolean; resync?: boolean }) => {
     e?.preventDefault()
     const t = (opts?.title ?? title).trim()
     const a = (opts ? opts.artist ?? '' : artist).trim()
@@ -42,8 +42,11 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
             if (idx >= 0) {
               const now = performance.now()
               c.startClock = newClock(c.lines[idx].time + RETURN_LEAD_SEC + now / 1000, true, now)
-              toast('已依 Shazam 歌詞片段自動對準')
-            } else toast('收到歌詞片段但對不上，請點正在唱的那句對準')
+              toast(opts.resync ? '已重新跟曲，歌詞對準目前唱的位置' : '已依 Shazam 歌詞片段自動對準')
+            } else toast('收到歌詞片段但對不上歌詞，請點你聽到的那一句對準')
+          } else if (opts.viaShortcut && c.synced) {
+            // 捷徑沒有傳回歌詞片段：無法知道唱到哪，明確告知
+            toast('Shazam 這次沒有傳回歌詞片段，無法自動對準。請點你聽到的那一句，或再按一次「重新跟曲」')
           }
           onOpen(c)
         } else if (list.length) toast('找到幾個可能的版本，請選一個')
@@ -62,7 +65,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   useEffect(() => {
     if (!incoming || handled.current) return
     handled.current = true
-    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true }).finally(() => onIncomingDone?.())
+    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true, viaShortcut: incoming.from === 'shortcut' && !incoming.free, resync: incoming.resync }).finally(() => onIncomingDone?.())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming])
 

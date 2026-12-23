@@ -8,13 +8,14 @@ export function isIOS(ua = typeof navigator === 'undefined' ? '' : navigator.use
 }
 export const isAndroid = (ua = typeof navigator === 'undefined' ? '' : navigator.userAgent) => /Android/i.test(ua)
 
-export function shortcutRunUrl(origin: string, name = SHORTCUT_NAME): string {
+/** extra：附加在 x-success 網址後的參數，例如 '&resync=1'（播放器的「重新跟曲」） */
+export function shortcutRunUrl(origin: string, name = SHORTCUT_NAME, extra = ''): string {
   const e = encodeURIComponent
   return (
     'shortcuts://x-callback-url/run-shortcut?name=' +
     e(name) +
     '&x-success=' +
-    e(`${origin}/?from=shortcut`) +
+    e(`${origin}/?from=shortcut${extra}`) +
     '&x-cancel=' +
     e(`${origin}/?from=shortcut-cancel`) +
     '&x-error=' +

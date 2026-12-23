@@ -8,6 +8,8 @@ export interface Incoming {
   /** Shazam 辨識當下唱的歌詞（捷徑有提供時） */
   snippet?: string
   from: 'shortcut' | 'share' | 'link'
+  /** 從播放器按「重新跟曲」回來的 */
+  resync?: boolean
 }
 
 const URL_RE = /https?:\/\/\S+/gi

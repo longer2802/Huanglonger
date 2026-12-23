@@ -33,8 +33,10 @@ function similarity(a: string[], b: string[]): number {
       bag.set(t, n - 1)
     }
   }
-  // Dice 係數
-  return (2 * hit) / (a.length + b.length)
+  const dice = (2 * hit) / (a.length + b.length)
+  // 片段較短、整段包含在一句長歌詞裡（日文歌常見）：用「片段有多少比例出現在這句」
+  const contain = a.length >= 4 && b.length > a.length ? (hit / a.length) * 0.95 : 0
+  return Math.max(dice, contain)
 }
 
 /**

@@ -116,6 +116,30 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
       }),
   )
   ok('翻譯存在手機 IndexedDB（歌曲＋語言為索引）', stored.some((k) => /\|en\|zh-TW$/.test(k)), stored.join(','))
+  // 7b) 重新跟曲：按鈕叫出 Shazam 捷徑（回來網址帶 resync=1）
+  await page.evaluate(() => localStorage.setItem('music-lens:shortcut-ready', '1'))
+  await player.getByRole('button', { name: '重新跟曲' }).click()
+  await page.waitForTimeout(300)
+  const rj = await page.evaluate(() => window.__lastShortcutUrl || '')
+  ok('「重新跟曲」叫出捷徑，回來網址帶 resync=1', rj.startsWith('shortcuts://x-callback-url/run-shortcut') && decodeURIComponent(rj).includes('/?from=shortcut&resync=1'))
+  // 模擬 Shazam 再聽一次後回到 App：唱到後段的另一句
+  const before2 = reqs.length
+  await page.goto(BASE + '/?from=shortcut&resync=1&result=' + encodeURIComponent('Let It Be by The Beatles\nWhen I find myself in times of trouble'))
+  await active.waitFor({ timeout: 20000 })
+  await page.waitForTimeout(500)
+  const rs = await active.innerText()
+  const rpos = Number(await player.getByLabel('播放位置').inputValue())
+  ok('重新跟曲後對準新位置（原文＋中文一起）', /times of trouble/.test(rs) && CJK.test(rs) && rpos > 13 && rpos < 17.17, `${rs.replace(/\n/g, ' ／ ')}（${rpos.toFixed(1)} 秒）`)
+  ok('重新跟曲後提示已對準', await page.getByText('已重新跟曲').first().isVisible())
+  ok('重新跟曲不需重新翻譯', reqs.length === before2)
+  await shot(page, '4-重新跟曲後')
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+
+  // 7c) 捷徑沒傳回歌詞片段：明確告知，不假裝對準
+  await page.goto(BASE + '/?from=shortcut&result=' + encodeURIComponent('Let It Be by The Beatles'))
+  await player.waitFor({ timeout: 20000 })
+  ok('沒有歌詞片段時明確告知', await page.getByText(/沒有傳回歌詞片段/).first().isVisible())
+  ok('沒有歌詞片段時不假裝同步（停在開頭、未播放）', (await player.getByRole('button', { name: '播放' }).count()) === 1)
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
   // 8) 沒有時間軸的歌詞：不假裝同步

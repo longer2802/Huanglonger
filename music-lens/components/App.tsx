@@ -38,6 +38,7 @@ export default function App() {
       saveShortcutDebug({ at: new Date().toISOString(), raw: qs.get('result'), snippet: inc0?.snippet ?? null, matchedLine: null })
     }
     const inc = readIncoming(window.location.search)
+    if (inc && qs.get('resync') === '1') inc.resync = true
     if (inc) {
       setIncoming(inc)
       setTab('search')

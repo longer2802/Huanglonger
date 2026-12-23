@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Heart, Languages, Loader2, Pause, Play, RefreshCw, Timer } from 'lucide-react'
+import { AudioLines, ChevronDown, Heart, Languages, Loader2, Pause, Play, RefreshCw, Timer } from 'lucide-react'
 import { type Song, upsertSong } from '@/lib/db'
 import { detectLang, LANG_LABEL } from '@/lib/lang'
 import { findLineIndex, findWordIndex, formatTime, parseClock } from '@/lib/lrc'
@@ -9,6 +9,7 @@ import { MODELS, modelsFor } from '@/lib/models'
 import type { Current } from '@/lib/open'
 import { recordClip, sendForRecognition } from '@/lib/recorder'
 import { coverUrl, mbSearchRecording } from '@/lib/services'
+import { isIOS, SETUP_KEY, shortcutRunUrl } from '@/lib/shortcut'
 import { type ClockState, clockFromRecognition, newClock, pause, play, positionAt, seek } from '@/lib/sync'
 import { applyCache, needsTranslation, nextBatch } from '@/lib/ktv'
 import { dropTrans, loadTrans, saveTrans, transKey } from '@/lib/transCache'
@@ -39,6 +40,8 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const [zhFirst, setZhFirst] = useState(true)
   const [away, setAway] = useState(false)
   const autoDone = useRef(false)
+  const [canRejoin, setCanRejoin] = useState(false)
+  useEffect(() => setCanRejoin(isIOS()), [])
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const scroller = useRef<HTMLDivElement>(null)
   const idxRef = useRef(-1)
@@ -312,6 +315,13 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
       toast((e as Error).name === 'NotAllowedError' ? '沒有麥克風權限' : '重新同步失敗')
     }
   }
+  // 重新跟曲：再叫一次 Shazam 捷徑，回來時用新的歌詞片段重新對準（翻譯已存在手機，會直接顯示）
+  const rejoin = () => {
+    if (!localStorage.getItem(SETUP_KEY)) return toast('請先到「聽歌」分頁設定 Shazam 捷徑（只要一次）')
+    const url = shortcutRunUrl(window.location.origin, undefined, '&resync=1')
+    ;(window as Window & { __lastShortcutUrl?: string }).__lastShortcutUrl = url // 供自動化測試檢查
+    window.location.href = url
+  }
   const applyManual = () => {
     const s = parseClock(manual)
     if (!Number.isFinite(s)) return toast('請輸入像 1:23 這樣的時間')
@@ -498,10 +508,16 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
           </>
         )}
         <div className="flex gap-2 py-2">
-          {lines.length > 0 && canTranslate && !busy && (missing || (hasTrans && lines.some((l) => needsTranslation(l.text) && !l.translation))) && (
-            <Btn variant="soft" className="flex-1" onClick={() => onTranslate(!missing)}>
+          {lines.length > 0 && canTranslate && !busy && missing && (
+            <Btn variant="soft" className="flex-1" onClick={() => onTranslate(false)}>
               <Languages size={18} />
-              {missing ? (hasTrans ? '繼續翻譯' : `翻譯${LANG_LABEL[lang]}`) : '重新翻譯'}
+              {hasTrans ? '繼續翻譯' : `翻譯${LANG_LABEL[lang]}`}
+            </Btn>
+          )}
+          {synced && canRejoin && (
+            <Btn variant="primary" className="flex-1" onClick={rejoin}>
+              <AudioLines size={18} />
+              重新跟曲
             </Btn>
           )}
           {lines.length > 0 && lang === 'zh' && !display && (
@@ -550,6 +566,12 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         <Sheet title="重新同步歌詞" onClose={() => setResync(false)}>
           <div className="space-y-4">
             <p className="text-[14px] text-ink/90">最快的方法：直接點一下你現在聽到的那一句歌詞。</p>
+            {canRejoin && !canRecognize && (
+              <Btn variant="primary" className="w-full" onClick={rejoin}>
+                <AudioLines size={18} />
+                用 Shazam 重新跟曲
+              </Btn>
+            )}
             {canRecognize && (
               <Btn variant="primary" className="w-full" onClick={relisten} disabled={listening !== null}>
                 {listening !== null ? (listening > 0 ? `聆聽中… ${listening}` : '辨識中…') : '再聽一次，自動對準位置'}
@@ -576,6 +598,19 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
             <Btn variant="ghost" className="w-full" onClick={() => setOffset(0)}>
               時間校正歸零
             </Btn>
+            {canTranslate && hasTrans && !busy && (
+              <Btn
+                variant="ghost"
+                className="w-full"
+                onClick={() => {
+                  setResync(false)
+                  onTranslate(true)
+                }}
+              >
+                <Languages size={16} />
+                翻譯不好？重新翻譯整首
+              </Btn>
+            )}
           </div>
         </Sheet>
       )}
