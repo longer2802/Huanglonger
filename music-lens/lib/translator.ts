@@ -89,26 +89,16 @@ export const MODE_KEY = 'music-lens:translate-mode' // 'server'（預設）或 '
 export const LOCAL_INFLIGHT_KEY = 'music-lens:local-translating'
 export const translateMode = (): 'server' | 'local' => (localStorage.getItem(MODE_KEY) === 'local' ? 'local' : 'server')
 
-/** 伺服器翻譯：每批 16 句依序送出，邊翻邊顯示 */
-export function translateViaServer(lang: string, lines: string[], onPartial: (lines: string[], done: boolean) => void): { cancel: () => void; promise: Promise<string[]> } {
-  const ac = new AbortController()
-  const promise = (async () => {
-    const out: string[] = []
-    for (let i = 0; i < lines.length; i += 16) {
-      const batch = lines.slice(i, i + 16)
-      let res: Response | null = null
-      for (let attempt = 0; attempt < 3; attempt++) {
-        res = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang, lines: batch }), signal: ac.signal })
-        if (res.status !== 429 && res.status !== 503) break
-        await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
-      }
-      if (!res || !res.ok) throw new Error('server_' + (res?.status ?? 0))
-      const j = (await res.json()) as { lines: string[] }
-      out.push(...j.lines)
-      onPartial(out.slice(), i + 16 >= lines.length)
-    }
-    if (!lines.length) onPartial([], true)
-    return out
-  })()
-  return { cancel: () => ac.abort(), promise }
+/** 伺服器翻譯一批（最多 16 句）；遇到忙碌會稍等重試。結果與輸入一行對一行。 */
+export async function translateBatchServer(lang: string, lines: string[], signal?: AbortSignal): Promise<string[]> {
+  let res: Response | null = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch('/api/translate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang, lines }), signal })
+    if (res.status !== 429 && res.status !== 503) break
+    await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+  }
+  if (!res || !res.ok) throw new Error('server_' + (res?.status ?? 0))
+  const j = (await res.json()) as { lines: string[] }
+  if (!Array.isArray(j.lines) || j.lines.length !== lines.length) throw new Error('bad_response')
+  return j.lines
 }

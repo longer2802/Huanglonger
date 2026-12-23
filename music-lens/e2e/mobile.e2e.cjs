@@ -116,7 +116,7 @@ const ok = (name, cond, extra = '') => {
   ok('不再跳出模型下載詢問', !(await seen(page.getByText(/約 120 MB/), 1500)))
   const t0 = Date.now()
   try {
-    await player.locator('li').nth(1).locator('p').nth(1).waitFor({ timeout: 120000 })
+    await page.waitForFunction(() => /[\u4e00-\u9fff]/.test(document.querySelector('[aria-label="歌詞"] li p')?.textContent || ''), null, { timeout: 120000 })
     const tr = await player.locator('li').first().locator('p').first().textContent()
     ok('[真實網路] 伺服器自動翻譯完成（繁體、中文為主）', !!tr && /[\u4e00-\u9fff]/.test(tr), `${tr}（${Math.round((Date.now() - t0) / 1000)} 秒）`)
     await player.getByRole('button', { name: /改成原文為主/ }).click()

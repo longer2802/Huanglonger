@@ -1,4 +1,5 @@
 'use client'
+import { dropTrans } from '@/lib/transCache'
 import { useCallback, useEffect, useState } from 'react'
 import { Download, Heart, Trash2 } from 'lucide-react'
 import { exportAll, getDB, type Song } from '@/lib/db'
@@ -38,6 +39,7 @@ export default function Library({ onOpen, toast }: { onOpen: (c: Current) => voi
   }
   const clearAll = async () => {
     await getDB().songs.clear()
+    await dropTrans()
     setConfirm(false)
     toast('已清除所有收藏與紀錄')
     void load()

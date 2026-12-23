@@ -10,7 +10,9 @@ import type { Current } from '@/lib/open'
 import { recordClip, sendForRecognition } from '@/lib/recorder'
 import { coverUrl, mbSearchRecording } from '@/lib/services'
 import { type ClockState, clockFromRecognition, newClock, pause, play, positionAt, seek } from '@/lib/sync'
-import { LOCAL_INFLIGHT_KEY, MODE_KEY, onWorker, toTraditional, translateLines, translateMode, translateViaServer } from '@/lib/translator'
+import { applyCache, needsTranslation, nextBatch } from '@/lib/ktv'
+import { dropTrans, loadTrans, saveTrans, transKey } from '@/lib/transCache'
+import { LOCAL_INFLIGHT_KEY, MODE_KEY, onWorker, toTraditional, translateBatchServer, translateLines, translateMode } from '@/lib/translator'
 import { Btn, Note, Sheet } from './ui'
 
 const CONSENT_KEY = 'music-lens:model-consent'
@@ -23,7 +25,8 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const [song, setSong] = useState<Song>(current.song)
   const [clock, setClock] = useState<ClockState>(() => current.startClock ?? newClock(0, false, performance.now()))
   const [now, setNow] = useState(() => performance.now())
-  const [trans, setTrans] = useState<string[] | null>(() => (lines.some((l) => l.translation) ? lines.map((l) => l.translation ?? '') : null))
+  // 每句的中文：undefined = 還沒翻、'' = 翻不好不顯示；一行對一行，不影響時間軸
+  const [trans, setTrans] = useState<(string | undefined)[]>(() => lines.map((l) => l.translation || undefined))
   const [display, setDisplay] = useState<string[] | null>(null)
   const [tState, setTState] = useState<'idle' | 'consent' | 'loading' | 'running' | 'error'>('idle')
   const [tError, setTError] = useState('')
@@ -38,6 +41,9 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const autoDone = useRef(false)
   const lineRefs = useRef<(HTMLElement | null)[]>([])
   const scroller = useRef<HTMLDivElement>(null)
+  const idxRef = useRef(-1)
+  const runRef = useRef(0)
+  const firstScroll = useRef(true)
 
   const lang = useMemo(() => detectLang(lines.map((l) => l.text)), [lines])
   const lastTime = synced && lines.length ? lines[lines.length - 1].time : 0
@@ -68,11 +74,36 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const lyricPos = pos - offset
   const idx = synced ? findLineIndex(lines, lyricPos) : -1
 
+  idxRef.current = idx
+
+  // 讓目前這句停在畫面中間偏上（約 38% 高度）
+  const scrollToLine = useCallback((i: number, smooth: boolean) => {
+    const sc = scroller.current
+    const el = i >= 0 ? lineRefs.current[i] : null
+    if (!sc) return
+    const top = el ? el.offsetTop + el.offsetHeight / 2 - sc.clientHeight * 0.38 : 0
+    sc.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' })
+  }, [])
+
   useEffect(() => {
-    if (idx < 0 || Date.now() - lastTouch.current < 3000) return
+    if (!synced) return
+    if (firstScroll.current) {
+      firstScroll.current = false
+      scrollToLine(idx, false) // 一打開就直接跳到正在唱的那句，不等翻譯
+      return
+    }
+    if (Date.now() - lastTouch.current < 3000) return
     setAway(false)
-    lineRefs.current[idx]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-  }, [idx])
+    scrollToLine(idx, true)
+  }, [idx, synced, scrollToLine])
+
+  // 翻譯陸續出現會改變行高：沒在看別處時，讓目前這句維持在原位置
+  const transCount = trans.filter((t) => t !== undefined).length
+  useEffect(() => {
+    if (!synced || idx < 0 || away || Date.now() - lastTouch.current < 3000) return
+    scrollToLine(idx, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transCount, zhFirst])
 
   // 從 MusicBrainz 補上專輯封面（每秒最多 1 次請求；失敗就不顯示封面）
   useEffect(() => {
@@ -90,7 +121,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   }, [])
 
   const persist = useCallback(
-    async (next: Song, withTrans = trans) => {
+    async (next: Song, withTrans: (string | undefined)[] = trans) => {
       setSong(next)
       if (!next.favorite) return
       const keep = keepLyrics(current.license)
@@ -139,74 +170,104 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   // 翻譯
   const models = modelsFor(lang)
   const sizeMB = models.reduce((a, m) => a + (MODELS[m]?.sizeMB ?? 0), 0)
-  const startTranslate = useCallback(() => {
-    setTState('loading')
-    setTError('')
-    const local = translateMode() === 'local'
-    const finish = (out: string[]) => {
-      setTState('idle')
-      setDl(null)
-      if (song.favorite && keepLyrics(current.license)) void persist(song, out)
-    }
-    if (!local) {
-      // 預設：伺服器翻譯（手機不用下載模型、不吃記憶體）
-      setTState('running')
-      translateViaServer(lang, lines.map((l) => l.text), (partial) => setTrans(lines.map((_, i) => partial[i] ?? '')))
-        .promise.then(finish)
-        .catch(() => {
-          setTState('error')
-          setTError('翻譯服務暫時無法使用，請稍後再按「重新翻譯」。')
+  const tKey = transKey(song.title, song.artist, lang)
+  const canTranslate = lang === 'en' || lang === 'ja' || lang === 'ko'
+
+  // 背景翻譯：從目前唱到的那句開始，每批翻好就更新畫面並存在手機；不會擋住同步
+  const startTranslate = useCallback(
+    async (fresh = false) => {
+      const run = ++runRef.current
+      const texts = lines.map((l) => l.text)
+      let cur: (string | undefined)[] = lines.map((l) => l.translation || undefined)
+      if (fresh) await dropTrans(tKey)
+      else cur = applyCache(texts, cur, await loadTrans(tKey))
+      if (run !== runRef.current) return
+      setTrans(cur.slice())
+      setTError('')
+      const local = translateMode() === 'local'
+      let off = () => {}
+      let modelReady = !local
+      if (local) {
+        localStorage.setItem(CONSENT_KEY, '1')
+        localStorage.setItem(LOCAL_INFLIGHT_KEY, '1') // 若翻譯途中網頁當掉，下次開啟會自動改回伺服器翻譯
+        const files = new Map<string, { loaded: number; total: number }>()
+        off = onWorker((m) => {
+          if (m.type === 'progress' && m.file) {
+            files.set(m.model + m.file, { loaded: m.loaded ?? 0, total: m.total ?? 0 })
+            let loaded = 0
+            let total = 0
+            files.forEach((f) => {
+              loaded += f.loaded
+              total += f.total
+            })
+            setDl({ loaded, total })
+          } else if (m.type === 'loaded') {
+            modelReady = true
+            setDevice(m.device)
+            setTState('running')
+          }
         })
-      return
-    }
-    localStorage.setItem(CONSENT_KEY, '1')
-    localStorage.setItem(LOCAL_INFLIGHT_KEY, '1') // 若翻譯途中網頁當掉，下次開啟會自動改回伺服器翻譯
-    const files = new Map<string, { loaded: number; total: number }>()
-    const off = onWorker((m) => {
-      if (m.type === 'progress' && m.file) {
-        files.set(m.model + m.file, { loaded: m.loaded ?? 0, total: m.total ?? 0 })
-        let loaded = 0
-        let total = 0
-        files.forEach((f) => {
-          loaded += f.loaded
-          total += f.total
-        })
-        setDl({ loaded, total })
-      } else if (m.type === 'loaded') {
-        setDevice(m.device)
-        setTState('running')
       }
-    })
-    const job = translateLines(models, lines.map((l) => l.text), (partial) => {
-      setTrans(lines.map((_, i) => partial[i] ?? ''))
-    })
-    job.promise
-      .then(finish)
-      .catch((e: Error) => {
+      let size = 6 // 第一批小一點，讓目前這句的中文最快出現
+      try {
+        while (run === runRef.current) {
+          const batch = nextBatch(texts, cur, idxRef.current, size)
+          if (!batch.length) break
+          setTState(modelReady ? 'running' : 'loading')
+          const src = batch.map((i) => texts[i])
+          const out = local ? await translateLines(models, src, () => {}).promise : await translateBatchServer(lang, src)
+          if (run !== runRef.current) return
+          const add: Record<string, string> = {}
+          batch.forEach((li, k) => {
+            add[texts[li]] = out[k] ?? ''
+          })
+          // 一行對一行填回；重複的句子（例如副歌）直接共用同一個翻譯
+          texts.forEach((t, i) => {
+            if (cur[i] === undefined && Object.prototype.hasOwnProperty.call(add, t)) cur[i] = add[t]
+          })
+          setTrans(cur.slice())
+          void saveTrans(tKey, add)
+          size = 16
+        }
+        if (run !== runRef.current) return
+        setTState('idle')
+        setDl(null)
+        if (song.favorite && keepLyrics(current.license)) void persist(song, cur)
+      } catch (e) {
+        if (run !== runRef.current) return
         setTState('error')
-        setTError(e.message.includes('memory') ? '手機記憶體不足，無法載入翻譯模型。' : '翻譯模型載入失敗，請確認網路後再試。')
-      })
-      .finally(() => {
-        localStorage.removeItem(LOCAL_INFLIGHT_KEY)
-        off()
-      })
-  }, [models, lines, song, current.license, persist, lang])
+        setTError(local ? ((e as Error).message.includes('memory') ? '手機記憶體不足，無法載入翻譯模型。' : '翻譯模型載入失敗，請確認網路後再試。') : '翻譯服務暫時無法使用，請稍後再按「繼續翻譯」。')
+      } finally {
+        if (local) {
+          localStorage.removeItem(LOCAL_INFLIGHT_KEY)
+          off()
+        }
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [models, lines, song, current.license, persist, lang, tKey],
+  )
+  useEffect(() => () => void runRef.current++, [])
 
   // 預設：開啟歌曲就自動翻成中文（第一次會先詢問是否下載模型）
   useEffect(() => {
     setZhFirst(localStorage.getItem(DISPLAY_KEY) !== 'orig')
     if (autoDone.current) return
     autoDone.current = true
-    const needs = (lang === 'en' || lang === 'ja' || lang === 'ko') && !lines.filter((l) => l.text).every((l) => l.translation)
+    const needs = canTranslate && lines.some((l) => needsTranslation(l.text) && !l.translation)
     if (localStorage.getItem(LOCAL_INFLIGHT_KEY)) {
       // 上次在手機上翻譯時網頁當掉 → 改回伺服器翻譯
       localStorage.removeItem(LOCAL_INFLIGHT_KEY)
       localStorage.setItem(MODE_KEY, 'server')
       toast('上次在手機上翻譯時記憶體不足，已改用伺服器翻譯')
     }
-    if (!needs || localStorage.getItem(AUTO_KEY) === '0') return
-    if (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY)) startTranslate()
-    else setTState('consent')
+    if (!needs) return
+    if (localStorage.getItem(AUTO_KEY) !== '0' && (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY))) void startTranslate()
+    else {
+      // 不自動翻譯時，仍直接顯示之前翻好、存在手機裡的中文
+      void loadTrans(tKey).then((m) => setTrans((t) => applyCache(lines.map((l) => l.text), t, m)))
+      if (localStorage.getItem(AUTO_KEY) !== '0') setTState('consent')
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const toggleZh = () => {
@@ -217,11 +278,13 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   const backToNow = () => {
     lastTouch.current = 0
     setAway(false)
-    if (idx >= 0) lineRefs.current[idx]?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    scrollToLine(idx, true)
   }
 
-  const onTranslate = () => {
-    if (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY)) startTranslate()
+  const missing = canTranslate && lines.some((l, i) => needsTranslation(l.text) && trans[i] === undefined)
+  const hasTrans = trans.some((t) => t)
+  const onTranslate = (fresh: boolean) => {
+    if (translateMode() === 'server' || localStorage.getItem(CONSENT_KEY)) void startTranslate(fresh)
     else setTState('consent')
   }
   const toTw = async () => {
@@ -257,7 +320,8 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
   }
 
   const word = current.hasWordTiming && idx >= 0 ? findWordIndex(lines[idx].words, lyricPos) : -1
-  const showTrans = (i: number) => trans?.[i] || lines[i].translation
+  const showTrans = (i: number) => trans[i] || lines[i].translation || ''
+  const busy = tState === 'loading' || tState === 'running'
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-bg" role="dialog" aria-label="歌詞播放器">
@@ -273,7 +337,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
           <h1 className="font-semibold truncate">{song.title}</h1>
           <p className="text-[13px] text-dim truncate">{song.artist}</p>
         </div>
-        {(trans || lines.some((l) => l.translation)) && (
+        {hasTrans && (
           <button type="button" onClick={toggleZh} aria-pressed={zhFirst} aria-label={zhFirst ? '目前中文為主，改成原文為主' : '目前原文為主，改成中文為主'} className="px-2.5 min-h-9 rounded-full bg-panel2 text-[13px] text-dim">
             {zhFirst ? '中文為主' : '原文為主'}
           </button>
@@ -285,7 +349,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
 
       <div
         ref={scroller}
-        className="flex-1 overflow-y-auto no-scrollbar px-5"
+        className="relative flex-1 overflow-y-auto no-scrollbar px-5"
         onTouchStart={() => {
           lastTouch.current = Date.now()
           if (synced && clock.playing) setAway(true)
@@ -297,12 +361,44 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         aria-label="歌詞"
       >
         {current.message && <p className="mt-16 text-center text-dim">{current.message}</p>}
-        {!synced && lines.length > 0 && <p className="mt-4 text-[13px] text-warn text-center">這份歌詞沒有時間軸，只能一般顯示，無法自動同步。</p>}
-        <ol className={synced ? 'py-[38vh]' : 'py-6'}>
+        {!synced && lines.length > 0 && (
+          <div className="mt-4 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-[13px] leading-relaxed" role="note">
+            <p className="font-semibold text-warn text-[15px]">這首歌沒有同步歌詞</p>
+            <p className="text-ink/80 mt-1">這份歌詞沒有時間軸，只能一般顯示，不會跟著歌聲捲動。若有附時間軸的 LRC 檔，可到「搜尋」分頁匯入，匯入後就能同步，也能點你聽到的那一句對準。</p>
+          </div>
+        )}
+        <ol className={synced ? 'pt-[36vh] pb-[60vh]' : 'py-6'}>
           {lines.map((l, i) => {
             const active = i === idx
-            const passed = synced && i < idx
+            const passed = synced && idx >= 0 && i < idx
             const text = display?.[i] ?? l.text
+            const zh = showTrans(i)
+            const pendingZh = !zh && busy && trans[i] === undefined && needsTranslation(l.text)
+            // 原文：目前這句若有逐字時間就逐字變色，否則整句高亮
+            const orig = (big: boolean) =>
+              text ? (
+                <p className={`leading-snug ${big ? (active ? 'text-[25px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90') : active ? 'mt-1 text-[16px] font-medium text-teal' : 'mt-1 text-[14px] text-dim'}`} lang={lang === 'other' ? undefined : lang}>
+                  {active && word >= 0 && l.words && !display
+                    ? l.words.map((w, wi) => (
+                        <span key={wi} className={`transition-colors duration-150 ${wi <= word ? 'text-teal' : big ? 'text-ink/55' : 'text-dim'}`}>
+                          {w.text}
+                        </span>
+                      ))
+                    : text}
+                </p>
+              ) : (
+                <p className="text-faint text-[19px]">♪</p>
+              )
+            const zhLine = (big: boolean) =>
+              zh ? (
+                <p lang="zh-Hant-TW" className={`leading-snug ${big ? (active ? 'text-[25px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90') : active ? 'mt-1 text-[18px] font-semibold text-teal' : 'mt-1 text-[15px] text-dim'}`}>
+                  {zh}
+                </p>
+              ) : pendingZh ? (
+                <p className="mt-1 text-[14px] text-faint animate-pulse" data-pending>
+                  翻譯中…
+                </p>
+              ) : null
             return (
               <li
                 key={l.id}
@@ -311,29 +407,20 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
                 }}
                 onClick={() => tapLine(i)}
                 data-active={active || undefined}
-                className={`py-2.5 transition-all duration-300 ${synced ? 'cursor-pointer' : ''} ${active ? 'opacity-100 border-l-4 border-teal pl-3 -ml-4' : passed ? 'opacity-40' : synced ? 'opacity-55' : 'opacity-90'}`}
+                aria-current={active ? 'true' : undefined}
+                className={`my-1 rounded-2xl px-3 -mx-3 py-2.5 origin-left transition-all duration-300 ease-out ${synced ? 'cursor-pointer' : ''} ${
+                  active ? 'opacity-100 bg-teal/10 scale-[1.02]' : passed ? 'opacity-35' : synced ? 'opacity-75' : 'opacity-90'
+                }`}
               >
-                {zhFirst && showTrans(i) ? (
+                {zhFirst && zh ? (
                   <>
-                    <p className={`leading-snug ${active ? 'text-[24px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90'}`}>{showTrans(i)}</p>
-                    {text && <p className={`mt-1 leading-snug ${active ? 'text-[15px] text-teal' : 'text-[14px] text-dim'}`}>{text}</p>}
+                    {zhLine(true)}
+                    {orig(false)}
                   </>
                 ) : (
                   <>
-                    {text ? (
-                      <p className={`leading-snug ${active ? 'text-[24px] font-bold text-ink' : 'text-[19px] font-semibold text-ink/90'}`}>
-                        {active && word >= 0 && l.words
-                          ? l.words.map((w, wi) => (
-                              <span key={wi} className={wi <= word ? 'text-teal' : ''}>
-                                {w.text}
-                              </span>
-                            ))
-                          : text}
-                      </p>
-                    ) : (
-                      <p className="text-faint text-[19px]">♪</p>
-                    )}
-                    {showTrans(i) && <p className={`mt-1 leading-snug ${active ? 'text-[17px] text-teal' : 'text-[15px] text-dim'}`}>{showTrans(i)}</p>}
+                    {orig(true)}
+                    {zhLine(false)}
                   </>
                 )}
               </li>
@@ -344,7 +431,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
           <p className="pb-6 text-center text-[12px] text-faint">
             歌詞來源：{current.sourceLabel}
             {current.license === 'lrclib' && '・著作權屬原權利人，本 App 不保存'}
-            {trans && '・翻譯：OPUS-MT 機器翻譯，僅供參考'}
+            {hasTrans && '・翻譯：OPUS-MT 機器翻譯，僅供參考，只存在這支手機'}
           </p>
         )}
       </div>
@@ -366,7 +453,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
         {tState === 'running' && (
           <p className="text-[13px] text-dim mb-2 flex items-center gap-2" role="status">
             <Loader2 size={14} className="animate-spin" />
-            翻譯成中文中…（第一次約需 10～30 秒）
+            背景翻譯中文中（{trans.filter((t, i) => t !== undefined && needsTranslation(lines[i].text)).length}／{lines.filter((l) => needsTranslation(l.text)).length} 句），歌詞照常同步
           </p>
         )}
         {tState === 'error' && <p className="text-[13px] text-bad mb-2">{tError}</p>}
@@ -411,10 +498,10 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
           </>
         )}
         <div className="flex gap-2 py-2">
-          {lines.length > 0 && (lang === 'en' || lang === 'ja' || lang === 'ko') && !lines.filter((l) => l.text).every((l) => l.translation) && (
-            <Btn variant="soft" className="flex-1" onClick={onTranslate} disabled={tState === 'loading' || tState === 'running'}>
+          {lines.length > 0 && canTranslate && !busy && (missing || (hasTrans && lines.some((l) => needsTranslation(l.text) && !l.translation))) && (
+            <Btn variant="soft" className="flex-1" onClick={() => onTranslate(!missing)}>
               <Languages size={18} />
-              {trans ? '重新翻譯' : `翻譯${LANG_LABEL[lang]}`}
+              {missing ? (hasTrans ? '繼續翻譯' : `翻譯${LANG_LABEL[lang]}`) : '重新翻譯'}
             </Btn>
           )}
           {lines.length > 0 && lang === 'zh' && !display && (
@@ -451,7 +538,7 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
               <Btn variant="soft" className="flex-1" onClick={() => setTState('idle')}>
                 取消
               </Btn>
-              <Btn variant="primary" className="flex-1" onClick={startTranslate}>
+              <Btn variant="primary" className="flex-1" onClick={() => void startTranslate()}>
                 下載並翻譯
               </Btn>
             </div>

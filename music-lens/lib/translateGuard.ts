@@ -16,5 +16,11 @@ export function cleanTranslation(source: string, out: string): string {
   if (t.length > srcLen * 2.5 + 10) return ''
   // 4. 同一個字連續重複 4 次以上
   if (/(.)\1{3,}/u.test(t)) return ''
-  return t
+  return twPunct(t)
+}
+
+/** 台灣中文標點：中文字旁的半形標點改成全形 */
+export function twPunct(t: string): string {
+  const map: Record<string, string> = { ',': '，', ';': '；', '?': '？', '!': '！', ':': '：' }
+  return t.replace(/(?<=[\u4e00-\u9fff])\s*([,;?!:])\s*/g, (_, p: string) => map[p]).trim()
 }

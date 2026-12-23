@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { cleanTranslation } from '@/lib/translateGuard'
 
 describe('翻譯檢查', () => {
+  it('中文旁的半形標點改全形', () => {
+    expect(cleanTranslation('Living in the world agree', '生活在世界中,各方同意')).toBe('生活在世界中，各方同意')
+    expect(cleanTranslation('Is it you?', '是你嗎?')).toBe('是你嗎？')
+  })
   it('正常翻譯保留', () => {
     expect(cleanTranslation("Don't let go of my hand", '不要放開我的手')).toBe('不要放開我的手')
     expect(cleanTranslation('I love you', 'I 愛你')).toBe('I 愛你')

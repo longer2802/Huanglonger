@@ -1,0 +1,146 @@
+// KTV 式同步歌詞端對端測試（iPhone 13：390×844）。
+// 用法：先啟動 next start，再執行 BASE=http://localhost:3311 SHOTS=<截圖資料夾> node e2e/ktv.e2e.cjs
+// 歌詞為 [真實網路] LRCLIB；翻譯為本機 /api/translate（真實模型）。
+// 為了拍到「中文還在翻譯中」的畫面，測試會把每次翻譯請求延後 3 秒再送出（只影響測試，不改程式）。
+const { chromium, devices } = require('playwright')
+const BASE = process.env.BASE || 'http://localhost:3311'
+const SHOTS = process.env.SHOTS || ''
+let pass = 0
+let fail = 0
+const ok = (name, cond, extra = '') => {
+  if (cond) pass++
+  else fail++
+  console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`)
+}
+const CJK = /[\u4e00-\u9fff]/
+const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png` })
+
+;(async () => {
+  const proxy = process.env.HTTPS_PROXY ? { server: process.env.HTTPS_PROXY, bypass: 'localhost,127.0.0.1' } : undefined
+  const browser = await chromium.launch({ proxy })
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'zh-TW' })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const reqs = []
+  let delayMs = 3000
+  await page.route('**/api/translate', async (route) => {
+    reqs.push(JSON.parse(route.request().postData() || '{}').lines || [])
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs))
+    await route.continue()
+  })
+  const player = page.getByRole('dialog', { name: '歌詞播放器' })
+  const active = player.locator('li[data-active]')
+
+  // 1) 模擬辨識完成：捷徑傳回歌名＋目前唱到的那句
+  const url = BASE + '/?from=shortcut&result=' + encodeURIComponent('Let It Be by The Beatles\nAnd when the broken-hearted people')
+  await page.goto(url)
+  await active.waitFor({ timeout: 20000 })
+  const t0 = Date.now()
+  ok('辨識後立刻標亮正在唱的那一句（不等翻譯）', /broken-hearted/.test(await active.innerText()), (await active.innerText()).split('\n')[0])
+  ok('翻譯還沒回來時顯示淡色「翻譯中…」', (await player.locator('[data-pending]').count()) > 0)
+  await page.waitForTimeout(700)
+  const box = await active.boundingBox()
+  const vh = page.viewportSize().height
+  const center = box ? (box.y + box.height / 2) / vh : -1
+  ok('目前這句停在畫面中間偏上', center > 0.25 && center < 0.5, `中心在畫面 ${(center * 100).toFixed(0)}% 高度`)
+  await shot(page, '1-原文已同步-中文翻譯中')
+  ok('第一批翻譯從目前這句開始', reqs.length > 0 && /broken-hearted/.test(reqs[0][0] || ''), reqs[0]?.[0])
+
+  // 2) 同步不被翻譯擋住：翻譯還在延遲時，下一句照時間軸自己亮起
+  await page.waitForFunction(() => /Living in the world/.test(document.querySelector('li[data-active]')?.textContent || ''), null, { timeout: 6000 }).catch(() => {})
+  ok('翻譯未完成時歌詞照常往下一句走', /Living in the world/.test(await active.innerText()), `${Math.round((Date.now() - t0) / 100) / 10} 秒後`)
+
+  // 3) 中文出現後，原文與中文一起高亮
+  delayMs = 0
+  await page.waitForFunction(() => {
+    const li = document.querySelector('li[data-active]')
+    return li && /[\u4e00-\u9fff]/.test(li.textContent || '') && !li.querySelector('[data-pending]')
+  }, null, { timeout: 90000 })
+  const ps = active.locator('p')
+  const first = await ps.nth(0).innerText()
+  const second = await ps.nth(1).innerText()
+  const secondCls = (await ps.nth(1).getAttribute('class')) || ''
+  ok('目前這句：中文（大字）＋原文一起顯示', CJK.test(first) && /[A-Za-z]/.test(second), `${first} ／ ${second}`)
+  ok('原文跟著同一句一起高亮', secondCls.includes('text-teal'))
+  ok('已唱過的句子變暗', ((await player.locator('li').first().getAttribute('class')) || '').includes('opacity-35'))
+  await page.waitForTimeout(400)
+  await shot(page, '2-中文出現-原文中文一起高亮')
+
+  // 4) 等整首翻完，檢查每句仍是一行對一行
+  await player.getByText(/背景翻譯中文中/).waitFor({ state: 'detached', timeout: 120000 })
+  const nLines = await player.locator('li').count()
+  const sent = reqs.flat()
+  ok('整首翻完，相同的句子只送翻一次', new Set(sent).size === sent.length && sent.length < nLines, `${reqs.length} 批，共 ${sent.length} 句`)
+  ok('最多 16 句一批', reqs.every((b) => b.length <= 16))
+
+  // 5) 時間校正、點句子對準後，原文與中文一起跟著新位置
+  await player.getByRole('button', { name: '歌詞延後 1 秒' }).click()
+  const target = player.locator('li').filter({ hasText: 'Mother Mary comes to me' }).first()
+  await target.click()
+  await page.waitForTimeout(300)
+  const at = await active.innerText()
+  ok('點句子對準：該句（中文＋原文）變成目前這句', /Mother Mary comes to me/.test(at) && CJK.test(at), at.replace(/\n/g, ' ／ '))
+  await player.getByRole('button', { name: '歌詞提前 1 秒' }).click()
+
+  // 6) 切換「原文為主」：原文大字在上、中文在下，仍一起高亮
+  await player.getByRole('button', { name: /改成原文為主/ }).click()
+  const o1 = await active.locator('p').nth(0).innerText()
+  ok('原文為主：原文在上、中文在下', /[A-Za-z]/.test(o1) && CJK.test(await active.locator('p').nth(1).innerText()))
+  await player.getByRole('button', { name: /改成中文為主/ }).click()
+
+  // 7) 第二次打開同一首歌：直接用手機裡的翻譯，不再送翻
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+  const before = reqs.length
+  delayMs = 3000
+  await page.goto(url)
+  await active.waitFor({ timeout: 20000 })
+  await page.waitForTimeout(800)
+  const again = await active.innerText()
+  ok('第二次打開：中文直接出現', CJK.test(again) && (await player.locator('[data-pending]').count()) === 0, again.replace(/\n/g, ' ／ '))
+  ok('第二次打開：沒有再呼叫翻譯 API', reqs.length === before, `新增 ${reqs.length - before} 次`)
+  await shot(page, '3-第二次打開-中文直接出現')
+  const stored = await page.evaluate(
+    () =>
+      new Promise((res) => {
+        const r = indexedDB.open('music-lens-translations')
+        r.onsuccess = () => {
+          const tx = r.result.transaction('entries').objectStore('entries').getAll()
+          tx.onsuccess = () => res(tx.result.map((e) => e.key))
+        }
+        r.onerror = () => res([])
+      }),
+  )
+  ok('翻譯存在手機 IndexedDB（歌曲＋語言為索引）', stored.some((k) => /\|en\|zh-TW$/.test(k)), stored.join(','))
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+
+  // 8) 沒有時間軸的歌詞：不假裝同步
+  await page.getByRole('button', { name: '搜尋', exact: true }).click()
+  await page.getByRole('button', { name: '貼上歌詞' }).click()
+  await page.getByLabel('歌詞內容').fill('Plain test line one\nPlain test line two\n')
+  await page.getByRole('button', { name: '開啟', exact: true }).click()
+  await player.waitFor()
+  ok('無時間軸：顯示「這首歌沒有同步歌詞」', await player.getByText('這首歌沒有同步歌詞').isVisible())
+  ok('無時間軸：沒有任何一句被標成正在唱', (await active.count()) === 0)
+  ok('無時間軸：沒有播放進度條', (await player.getByLabel('播放位置').count()) === 0)
+  await player.getByRole('button', { name: '關閉歌詞' }).click()
+
+  // 9) 有逐字時間的歌詞：原文逐字變色
+  delayMs = 0
+  await page.getByRole('button', { name: '貼上歌詞' }).click()
+  await page.getByLabel('歌詞內容').fill('[ti:Word Test]\n[ar:Tester]\n[00:00.50]<00:00.50>Shine <00:01.50>bright <00:02.50>tonight <00:03.50>\n[00:04.00]<00:04.00>Hold <00:05.00>on <00:06.00>\n')
+  await page.getByRole('button', { name: '開啟', exact: true }).click()
+  await player.waitFor()
+  await player.getByRole('button', { name: '播放' }).click()
+  await page.waitForTimeout(1900)
+  await player.getByRole('button', { name: /改成原文為主/ }).click().catch(() => {})
+  const spans = active.locator('p').first().locator('span')
+  const n = await spans.count()
+  const lit = await spans.evaluateAll((els) => els.filter((e) => e.className.includes('text-teal')).length)
+  ok('逐字時間：唱到的字變色、還沒唱到的不變', n === 3 && lit >= 1 && lit < 3, `${lit}/${n} 個字已變色`)
+
+  ok('沒有網頁錯誤', errors.length === 0, errors.join(' | '))
+  console.log(`${pass} passed, ${fail} failed`)
+  await browser.close()
+  process.exit(fail ? 1 : 0)
+})()

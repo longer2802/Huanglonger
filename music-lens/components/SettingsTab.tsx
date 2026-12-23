@@ -126,7 +126,7 @@ export default function SettingsTab({ status, toast }: { status: ServerStatus | 
           <li>・聽歌辨識時，錄音會經本 App 伺服器轉交 AudD 辨識；本 App 不保存音訊。</li>
           <li>・搜尋歌詞時，你的瀏覽器會直接向 LRCLIB 查詢；歌曲封面與資訊來自 MusicBrainz、Cover Art Archive。</li>
           <li>・翻譯預設在本 App 伺服器執行，歌詞只在記憶體中處理、不保存、不傳給其他公司；也可在設定改成手機上翻譯。</li>
-          <li>・收藏、紀錄、時間校正只存在這支手機（IndexedDB），可在「收藏」匯出或清除。</li>
+          <li>・收藏、紀錄、時間校正、翻譯好的中文歌詞只存在這支手機（IndexedDB），可在「收藏」匯出或清除；伺服器不保存歌詞或翻譯。</li>
           <li>・本 App 沒有帳號、沒有廣告追蹤。</li>
         </ul>
       </Card>
