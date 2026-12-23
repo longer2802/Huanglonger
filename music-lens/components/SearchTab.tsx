@@ -19,7 +19,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   const [paste, setPaste] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean; viaShortcut?: boolean; resync?: boolean; heard?: string }) => {
+  const search = async (e?: React.FormEvent, opts?: { title: string; artist?: string; free?: string; snippet?: string; autoOpen?: boolean; viaShortcut?: boolean; resync?: boolean; heard?: string; badShortcut?: boolean }) => {
     e?.preventDefault()
     const t = (opts?.title ?? title).trim()
     const a = (opts ? opts.artist ?? '' : artist).trim()
@@ -27,7 +27,9 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
     setError('')
     setLoading(true)
     try {
-      const list = await lrclibSearch(opts?.free ? { title: t, free: opts.free } : { title: t, artist: a || undefined })
+      let list = await lrclibSearch(opts?.free ? { title: t, free: opts.free } : { title: t, artist: a || undefined })
+      // 自動帶入時找不到：改只用歌名再找一次（歌手寫法常跟資料庫不同）
+      if (opts?.autoOpen && !opts.free && a && !list.some((r) => r.syncedLyrics || r.plainLyrics)) list = await lrclibSearch({ title: t })
       const q = { title: t, artist: a || undefined }
       list.sort((x, y) => scoreRecord(y, q) - scoreRecord(x, q))
       setResults(list.slice(0, 20))
@@ -39,7 +41,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
             // Shazam 有給歌詞片段：找到那句，從那句開始＋回到 App 經過的時間，立即同步
             const idx = c.synced ? alignSnippet(c.lines, opts.snippet) : -1
             saveShortcutDebug({ matchedLine: idx >= 0 ? c.lines[idx].text : null })
-            const base = { resync: opts.resync, heard: opts.heard, snippet: opts.snippet }
+            const base = { resync: opts.resync, heard: opts.heard, snippet: opts.snippet, badShortcut: opts.badShortcut }
             if (idx >= 0) {
               const now = performance.now()
               c.startClock = newClock(c.lines[idx].time + RETURN_LEAD_SEC + now / 1000, true, now)
@@ -47,7 +49,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
             } else c.syncInfo = { ...base, kind: 'nomatch' }
           } else if (opts.viaShortcut && c.synced) {
             // 捷徑沒有傳回歌詞片段：無法知道唱到哪，明確告知（顯示在播放器上方，不會一閃而過）
-            c.syncInfo = { kind: 'nosnippet', resync: opts.resync, heard: opts.heard }
+            c.syncInfo = { kind: 'nosnippet', resync: opts.resync, heard: opts.heard, badShortcut: opts.badShortcut }
           }
           onOpen(c)
         } else if (list.length) toast('找到幾個可能的版本，請選一個')
@@ -67,7 +69,7 @@ export default function SearchTab({ onOpen, toast, incoming, onIncomingDone }: {
   useEffect(() => {
     if (!incoming || handled.current) return
     handled.current = true
-    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true, viaShortcut: incoming.from === 'shortcut', resync: incoming.resync, heard: incoming.free ?? [incoming.title, incoming.artist].filter(Boolean).join(' by ') }).finally(() => onIncomingDone?.())
+    void search(undefined, { title: incoming.title, artist: incoming.artist, free: incoming.free, snippet: incoming.snippet, autoOpen: true, viaShortcut: incoming.from === 'shortcut', resync: incoming.resync, badShortcut: incoming.badShortcut, heard: incoming.free ?? [incoming.title, incoming.artist].filter(Boolean).join(' by ') }).finally(() => onIncomingDone?.())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming])
 

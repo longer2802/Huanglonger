@@ -377,7 +377,12 @@ export default function Player({ current, onClose, canRecognize, toast }: { curr
             {info.snippet && <p className="text-ink/85 truncate">Shazam 聽到：「{info.snippet.split(/\r?\n/).filter(Boolean).pop()}」</p>}
             {info.kind === 'matched' && <p className="text-dim truncate">對到：「{lines[info.lineIndex ?? 0]?.text}」，已從這句開始同步</p>}
             {info.kind === 'nomatch' && <p className="text-dim">可能是不同版本的歌詞。請直接點你聽到的那一句對準。</p>}
-            {info.kind === 'nosnippet' && (
+            {info.badShortcut && (
+              <p className="text-ink/85 mt-1">
+                捷徑設定要調整：文字框裡的「標題」「藝人」「歌詞片段」是直接打字的，要改成<b>點藍色「辨識音樂」→ 從清單選該項目</b>（選完藍色標籤本身會變成「標題」等字樣）。
+              </p>
+            )}
+            {info.kind === 'nosnippet' && !info.badShortcut && (
               <p className="text-dim">
                 只辨識出歌名{info.heard ? `（${info.heard}）` : ''}，所以不知道唱到哪一句。請點你聽到的那一句對準；若想自動對準，捷徑最後要輸出「文字」：第一行「標題 by 藝人」、第二行「歌詞片段」（設定 → 使用教學）。
               </p>

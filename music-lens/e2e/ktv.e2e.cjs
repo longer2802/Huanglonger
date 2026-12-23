@@ -158,6 +158,15 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   ok('歌名拆不出歌手時仍說明沒有歌詞片段', /Shazam 沒有傳回歌詞片段/.test(await player.getByRole('status', { name: 'Shazam 對準結果' }).innerText().catch(() => '')))
   await player.getByRole('button', { name: '關閉歌詞' }).click()
 
+  // 7e) 實機回報：捷徑把「標題／藝人／歌詞片段」打成文字 → 仍找得到歌、說明怎麼修
+  const T = 'secret base ～君がくれたもの～ (10 years after Ver.)'
+  await page.goto(BASE + '/?from=shortcut&result=' + encodeURIComponent(`${T}標題 by${T}藝人\n${T}歌詞片段`))
+  await player.waitFor({ timeout: 25000 }).catch(() => {})
+  ok('捷徑打字錯誤時仍找到歌詞（secret base）', /secret base/i.test((await player.locator('h1').innerText().catch(() => '')) || '') && (await player.locator('li').count()) > 5)
+  ok('捷徑打字錯誤時，卡片說明怎麼修', /捷徑設定要調整/.test(await player.getByRole('status', { name: 'Shazam 對準結果' }).innerText().catch(() => '')))
+  await shot(page, '7-捷徑打字錯誤-說明')
+  await player.getByRole('button', { name: '關閉歌詞' }).click().catch(() => {})
+
   // 8) 沒有時間軸的歌詞：不假裝同步
   await page.getByRole('button', { name: '搜尋', exact: true }).click()
   await page.getByRole('button', { name: '貼上歌詞' }).click()

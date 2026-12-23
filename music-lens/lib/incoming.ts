@@ -10,6 +10,19 @@ export interface Incoming {
   from: 'shortcut' | 'share' | 'link'
   /** 從播放器按「重新跟曲」回來的 */
   resync?: boolean
+  /** 捷徑的「標題／藝人／歌詞片段」被打成文字，而不是從變數選屬性 */
+  badShortcut?: boolean
+}
+
+// 捷徑設定常見錯誤：在文字框直接打「標題」「藝人」「歌詞片段」，而不是點變數選屬性
+const MARKERS = /(標題|藝人|歌詞片段)/g
+function stripMarkers(s: string): { text: string; found: boolean } {
+  let found = false
+  const text = s.replace(MARKERS, () => {
+    found = true
+    return ' '
+  })
+  return { text: text.replace(/\s+/g, ' ').trim(), found }
 }
 
 const URL_RE = /https?:\/\/\S+/gi
@@ -48,7 +61,7 @@ export function parseSharedText(raw: string): { title: string; artist?: string }
     .replace(/(歌詞|lyrics)$/i, ' ')
   s = clean(s)
   if (!s) return null
-  let m = s.match(/^(.+?)\s+by\s+(.+)$/i)
+  let m = s.match(/^(.+)\s+by\s+(.+)$/i)
   if (m) return { title: clean(m[1]), artist: clean(m[2]) }
   m = raw.match(/[「《“"](.+?)[」》”"]/)
   if (m) {
@@ -78,11 +91,26 @@ export function readIncoming(search: string): Incoming | null {
   const result = p.get('result')
   if (result !== null) {
     // 第一行：歌名 by 歌手；第二行起：Shazam 的歌詞片段（選用）
-    const [head, ...rest] = result.split(/\r?\n/)
-    const r = parseSharedText(head)
+    const [head0, ...rest] = result.split(/\r?\n/)
+    const h = stripMarkers(head0)
+    // 標記被移除後，「by」可能黏著前後文字（…Ver.) bysecret…）
+    const head = h.found ? h.text.replace(/\s*\bby(?=\S)/i, ' by ').replace(/([^A-Za-z\s])by\s/i, '$1 by ') : head0
+    let r = parseSharedText(head)
     if (!r) return null
-    const snippet = rest.join('\n').trim()
+    let bad = h.found
+    // 變數本身輸出的是歌名：若「歌手」跟歌名一樣，代表捷徑沒選到藝人屬性 → 只用歌名搜尋
+    if (!('free' in r) && r.artist && r.artist.toLowerCase() === r.title.toLowerCase()) {
+      r = { title: r.title }
+      bad = true
+    }
+    const s = stripMarkers(rest.join('\n'))
+    let snippet = s.text
+    if (s.found) bad = true
+    // 片段其實只是歌名（變數沒選「歌詞片段」屬性）→ 不是歌詞，丟掉
+    const t = 'free' in r ? r.free : r.title
+    if (snippet && snippet.replace(/\s/g, '').toLowerCase() === t.replace(/\s/g, '').toLowerCase()) snippet = ''
     const base: Incoming = 'free' in r ? { title: r.free, free: r.free, from: 'shortcut' } : { ...r, from: 'shortcut' }
+    if (bad) base.badShortcut = true
     return snippet ? { ...base, snippet } : base
   }
   const from = (p.get('from') as Incoming['from']) || (p.has('text') || p.has('url') ? 'share' : 'link')

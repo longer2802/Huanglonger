@@ -55,3 +55,24 @@ describe('捷徑網址', () => {
     expect(isIOS('Mozilla/5.0 (Linux; Android 14)', 5)).toBe(false)
   })
 })
+
+describe('捷徑把「標題／藝人／歌詞片段」打成文字（實機回報）', () => {
+  const T = 'secret base ～君がくれたもの～ (10 years after Ver.)'
+  it('仍能取出歌名，歌手與歌名相同時只用歌名，片段只是歌名時丟掉，並標記設定有誤', () => {
+    const raw = `${T}標題 by${T}藝人\n${T}歌詞片段`
+    const r = readIncoming('?from=shortcut&result=' + encodeURIComponent(raw))
+    expect(r?.title).toBe(T)
+    expect(r?.artist).toBeUndefined()
+    expect(r?.snippet).toBeUndefined()
+    expect(r?.badShortcut).toBe(true)
+  })
+  it('設定正確時不受影響', () => {
+    const r = readIncoming('?from=shortcut&result=' + encodeURIComponent('Hey Jude by The Beatles\nTake a sad song and make it better'))
+    expect(r).toMatchObject({ title: 'Hey Jude', artist: 'The Beatles', snippet: 'Take a sad song and make it better' })
+    expect(r?.badShortcut).toBeUndefined()
+  })
+  it('歌名本身含 by 時，用最後一個 by 拆歌手', () => {
+    const r = readIncoming('?from=shortcut&result=' + encodeURIComponent('Stand by Me by Ben E. King'))
+    expect(r).toMatchObject({ title: 'Stand by Me', artist: 'Ben E. King' })
+  })
+})

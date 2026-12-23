@@ -27,6 +27,8 @@ export interface SyncInfo {
   snippet?: string
   lineIndex?: number
   lineTime?: number
+  /** 捷徑的標題／藝人／歌詞片段是打字的，不是從變數選 */
+  badShortcut?: boolean
 }
 
 // favorite / offsetSec 不預設，存檔時才會保留使用者之前的收藏與校正
