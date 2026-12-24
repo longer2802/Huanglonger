@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { Mic, Music2, Search, Smartphone } from 'lucide-react'
+import { Layers, Mic, Music2, Search, Smartphone } from 'lucide-react'
 import Guide, { ShortcutSteps } from './Guide'
 import { isAndroid, isIOS, SETUP_KEY, shortcutRunUrl } from '@/lib/shortcut'
 import { demo, fromRecognition, type Current } from '@/lib/open'
@@ -73,9 +73,22 @@ export default function Listen({ status, onOpen, goSearch, toast }: { status: Se
 
   return (
     <div className="px-5 safe-top">
-      <header className="pt-4 pb-2">
-        <h1 className="text-[28px] font-bold tracking-tight">聽歌懂歌</h1>
-        <p className="text-dim text-[14px]">聽到歌，馬上看懂歌詞</p>
+      <header className="flex items-start justify-between gap-3 pt-4 pb-2">
+        <div>
+          <h1 className="text-[28px] font-bold tracking-tight">聽歌懂歌</h1>
+          <p className="text-dim text-[14px]">聽到歌，馬上看懂歌詞</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => (device === 'ios' ? setSetup(true) : setGuide(true))}
+          aria-label="捷徑設定教學"
+          className="mt-1 flex shrink-0 flex-col items-center gap-1 rounded-2xl px-2 py-1.5 text-teal active:scale-95"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-[12px] bg-gradient-to-br from-teal to-teal2 text-bg shadow-sm">
+            <Layers size={22} />
+          </span>
+          <span className="text-[11px] font-medium">捷徑設定</span>
+        </button>
       </header>
 
       <section className="flex flex-col items-center py-5">

@@ -14,8 +14,8 @@ export interface Incoming {
   badShortcut?: boolean
 }
 
-// 捷徑設定常見錯誤：在文字框直接打「標題」「藝人」「歌詞片段」，而不是點變數選屬性
-const MARKERS = /(標題|藝人|歌詞片段)/g
+// 捷徑設定常見錯誤：在文字框直接打「名稱／標題」「藝人」「歌詞片段」，而不是點變數選屬性
+const MARKERS = /(標題|名稱|藝人|歌詞片段)/g
 function stripMarkers(s: string): { text: string; found: boolean } {
   let found = false
   const text = s.replace(MARKERS, () => {

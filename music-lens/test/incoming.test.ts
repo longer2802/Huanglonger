@@ -66,6 +66,11 @@ describe('捷徑把「標題／藝人／歌詞片段」打成文字（實機回�
     expect(r?.snippet).toBeUndefined()
     expect(r?.badShortcut).toBe(true)
   })
+  it('新版 iOS 的屬性叫「名稱」：被打成文字時也能辨認', () => {
+    const r = readIncoming('?from=shortcut&result=' + encodeURIComponent(`${T}名稱 by${T}藝人\n${T}歌詞片段`))
+    expect(r?.title).toBe(T)
+    expect(r?.badShortcut).toBe(true)
+  })
   it('設定正確時不受影響', () => {
     const r = readIncoming('?from=shortcut&result=' + encodeURIComponent('Hey Jude by The Beatles\nTake a sad song and make it better'))
     expect(r).toMatchObject({ title: 'Hey Jude', artist: 'The Beatles', snippet: 'Take a sad song and make it better' })
