@@ -102,12 +102,38 @@ async function googleLogin(page, name, email) {
   ok('交接卡抓到雲端最新資料', text.includes('今天血壓 150/95，偏高') && text.includes('降壓藥 A'), text.split('\n').slice(0, 3).join(' / '))
   if (SHOTS) await B.screenshot({ path: `${SHOTS}/sync-二姊交接卡.png` })
 
+  // 記住登入：關掉 App 再打開（同一支手機）不用重新登入
+  const ctxA = A.context()
+  await A.close()
+  const A2 = await ctxA.newPage()
+  A2.errors = []
+  A2.on('pageerror', (e) => A2.errors.push(e.message))
+  await A2.goto(BASE)
+  ok('關掉再打開仍是登入狀態，直接看到阿嬤', await seen(A2.getByRole('heading', { name: '阿嬤' }), 15000))
+  ok('沒有出現登入按鈕', (await A2.getByRole('button', { name: /使用 Google 帳號登入|以 .* 繼續/ }).count()) === 0)
+
+  // 登出後：登入頁記得上次帳號，一鍵「以 大哥 繼續」
+  await A2.getByRole('button', { name: '切換照護空間' }).click()
+  await A2.getByRole('button', { name: '登出' }).click()
+  const again = A2.getByRole('button', { name: '以 大哥 繼續' })
+  ok('登出後登入頁顯示「以 大哥 繼續」', await seen(again))
+  ok('顯示上次的 Email 與「使用其他 Google 帳號」', (await seen(A2.getByText('brother@example.com'))) && (await seen(A2.getByRole('button', { name: '使用其他 Google 帳號' }))))
+  if (SHOTS) await A2.screenshot({ path: `${SHOTS}/sync-一鍵登入.png` })
+  await A2.evaluate(() => (window.__emuUser = { sub: 'brother', email: 'brother@example.com', name: '大哥' }))
+  await again.click()
+  ok('一鍵繼續後回到阿嬤的照護空間', await seen(A2.getByRole('heading', { name: '阿嬤' }), 15000))
+  // 不要記住：清掉後回到一般登入按鈕
+  await A2.getByRole('button', { name: '切換照護空間' }).click()
+  await A2.getByRole('button', { name: '登出' }).click()
+  await A2.getByRole('button', { name: /不要在這支手機記住/ }).click()
+  ok('選「不要記住」後回到一般 Google 登入', await seen(A2.getByRole('button', { name: /使用 Google 帳號登入/ })))
+
   // 陌生人：還是看不到這個家庭
   await M.reload()
   await M.waitForTimeout(2500)
   ok('陌生人仍看不到這個家庭', (await M.getByRole('heading', { name: '阿嬤' }).count()) === 0)
 
-  const errs = [...A.errors, ...B.errors, ...M.errors]
+  const errs = [...A2.errors, ...B.errors, ...M.errors]
   ok('沒有網頁錯誤', errs.length === 0, errs.join(' | '))
   console.log(`${pass} passed, ${fail} failed`)
   await browser.close()

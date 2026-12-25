@@ -1,18 +1,23 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { HeartHandshake, ShieldCheck, Users, ClipboardList } from 'lucide-react'
 import type { Store } from '@/lib/store'
 import { Btn } from './ui'
+import { forgetLastAccount, loadLastAccount, type LastAccount } from '@/lib/lastAccount'
 
 export function Welcome({ store, joinCode }: { store: Store; joinCode: string }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const go = async () => {
+  const [last, setLast] = useState<LastAccount | null>(null)
+  useEffect(() => {
+    if (store.mode === 'firebase') setLast(loadLastAccount())
+  }, [store.mode])
+  const go = async (hint?: string) => {
     setBusy(true)
     setErr('')
     try {
-      await store.signIn()
+      await store.signIn(hint ? { hint } : undefined)
     } catch (e) {
       setErr((e as Error).message)
     } finally {
@@ -44,9 +49,29 @@ export function Welcome({ store, joinCode }: { store: Store; joinCode: string })
       )}
       <div className="mt-auto pt-10 space-y-3">
         {store.mode === 'firebase' ? (
-          <Btn className="w-full min-h-14 text-[1.1rem]" onClick={go} disabled={busy}>
-            <GoogleG /> {busy ? '登入中…' : '使用 Google 帳號登入'}
-          </Btn>
+          last ? (
+            <>
+              <Btn className="w-full min-h-16 text-[1.1rem] !justify-start px-4" onClick={() => go(last.email)} disabled={busy} aria-label={`以 ${last.name} 繼續`}>
+                {last.photo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={last.photo} alt="" className="w-9 h-9 rounded-full bg-white" referrerPolicy="no-referrer" />
+                ) : (
+                  <GoogleG />
+                )}
+                <span className="flex flex-col items-start text-left leading-tight min-w-0">
+                  <span className="font-bold">{busy ? '登入中…' : `以 ${last.name} 繼續`}</span>
+                  <span className="text-[0.85rem] font-normal opacity-85 truncate max-w-[16rem]">{last.email}</span>
+                </span>
+              </Btn>
+              <Btn variant="ghost" className="w-full" onClick={() => go()} disabled={busy}>
+                使用其他 Google 帳號
+              </Btn>
+            </>
+          ) : (
+            <Btn className="w-full min-h-14 text-[1.1rem]" onClick={() => go()} disabled={busy}>
+              <GoogleG /> {busy ? '登入中…' : '使用 Google 帳號登入'}
+            </Btn>
+          )
         ) : (
           <>
             <p className="rounded-2xl bg-sun-soft text-sun px-4 py-3 text-[0.95rem]">
@@ -55,7 +80,7 @@ export function Welcome({ store, joinCode }: { store: Store; joinCode: string })
                 查看設定步驟
               </Link>
             </p>
-            <Btn className="w-full min-h-14 text-[1.1rem]" onClick={go} disabled={busy}>
+            <Btn className="w-full min-h-14 text-[1.1rem]" onClick={() => go()} disabled={busy}>
               開始本機預覽
             </Btn>
           </>
@@ -65,7 +90,19 @@ export function Welcome({ store, joinCode }: { store: Store; joinCode: string })
             {err}
           </p>
         )}
-        <p className="text-center text-faint text-[0.85rem]">免記密碼，使用你平常的 Google 帳號。</p>
+        <p className="text-center text-faint text-[0.85rem]">免記密碼，使用你平常的 Google 帳號。登入一次後會記住，下次打開直接進入。</p>
+        {last && (
+          <button
+            type="button"
+            className="block mx-auto text-faint text-[0.85rem] underline underline-offset-4"
+            onClick={() => {
+              forgetLastAccount()
+              setLast(null)
+            }}
+          >
+            不要在這支手機記住 {last.email}
+          </button>
+        )}
       </div>
     </div>
   )

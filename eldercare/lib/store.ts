@@ -13,7 +13,8 @@ export type NewDoc<C extends ColName> = Omit<ColTypes[C], 'id' | 'updatedBy' | '
 export interface Store {
   mode: 'firebase' | 'local'
   onAuth(cb: (u: AppUser | null) => void): Unsub
-  signIn(): Promise<void>
+  /** hint：上次登入的 Email，直接用這個帳號登入、不再顯示選擇帳號 */
+  signIn(opts?: { hint?: string }): Promise<void>
   signOut(): Promise<void>
   watchMyFamilies(uid: string, cb: (list: Family[]) => void, onError?: (e: Error) => void): Unsub
   createFamily(user: AppUser, name: string, profile: Profile): Promise<string>

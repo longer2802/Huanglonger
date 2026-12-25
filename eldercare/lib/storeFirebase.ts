@@ -1,6 +1,21 @@
 // 雲端模式：Firebase Authentication（Google 登入）＋ Cloud Firestore 即時同步
 import { initializeApp, getApps } from 'firebase/app'
-import { GoogleAuthProvider, connectAuthEmulator, getAuth, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth'
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  connectAuthEmulator,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  onAuthStateChanged,
+  signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type Auth,
+} from 'firebase/auth'
+import { saveLastAccount } from './lastAccount'
 import {
   arrayUnion,
   connectFirestoreEmulator,
@@ -84,7 +99,13 @@ function resilient(start: (onErr: (e: unknown) => void) => () => void, onError?:
 
 export function createFirebaseStore(): Store {
   const app = getApps()[0] ?? initializeApp(firebaseConfig)
-  const auth = getAuth(app)
+  let auth: Auth
+  try {
+    // 登入狀態存在手機（IndexedDB，不行時改用 localStorage），關掉 App 再打開不用重新登入
+    auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence], popupRedirectResolver: browserPopupRedirectResolver })
+  } catch {
+    auth = getAuth(app) // 已初始化過（例如開發時熱更新）
+  }
   let db: Firestore
   try {
     // 離線快取：沒網路也能看到上次的資料，恢復連線自動同步
@@ -108,9 +129,12 @@ export function createFirebaseStore(): Store {
   return {
     mode: 'firebase',
     onAuth(cb) {
-      return onAuthStateChanged(auth, (u) => cb(u ? { uid: u.uid, name: u.displayName || u.email?.split('@')[0] || '家人', photo: u.photoURL || undefined } : null))
+      return onAuthStateChanged(auth, (u) => {
+        if (u?.email) saveLastAccount({ email: u.email, name: u.displayName || u.email.split('@')[0], photo: u.photoURL || undefined })
+        cb(u ? { uid: u.uid, name: u.displayName || u.email?.split('@')[0] || '家人', photo: u.photoURL || undefined } : null)
+      })
     },
-    async signIn() {
+    async signIn(opts) {
       // 只在模擬器測試 build 存在：模擬器接受未簽章的假 Google 帳號（正式 build 會整段移除）
       if (process.env.NEXT_PUBLIC_FIREBASE_EMULATOR === '1') {
         const fake = (window as unknown as { __emuUser?: { sub: string; email: string; name: string } }).__emuUser
@@ -120,7 +144,8 @@ export function createFirebaseStore(): Store {
         }
       }
       const provider = new GoogleAuthProvider()
-      provider.setCustomParameters({ prompt: 'select_account' })
+      // 記得上次的帳號就直接用它（不跳選擇帳號）；按「使用其他帳號」才讓使用者選
+      provider.setCustomParameters(opts?.hint ? { login_hint: opts.hint } : { prompt: 'select_account' })
       try {
         await signInWithPopup(auth, provider)
       } catch (e) {
