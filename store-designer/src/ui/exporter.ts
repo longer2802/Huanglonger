@@ -3,7 +3,6 @@ import type { App } from "./app";
 import { jsPDF } from "jspdf";
 import { FONT_STACK, loadImageEl } from "../render/textures";
 import { DISCLAIMER } from "../core/checks";
-import { fmtSec } from "../core/flow";
 import { byId, MODE_NAMES, polyOf, seatCount } from "../core/model";
 import { spec, isZone } from "../core/catalog";
 import { matName } from "../core/styles";
@@ -123,7 +122,7 @@ function need3d(app: App) {
 }
 
 const PRESET: Record<string, CamPreset> = { iso: "iso", front: "front", interior: "customer", "cart-front": "front", "cart-side": "left" };
-const NAMES: Record<string, string> = { plan: "2D平面位置圖", view: "3D空間模擬圖", iso: "3D鳥瞰圖", front: "正面模擬圖", interior: "室內模擬圖", "cart-front": "攤車正面圖", "cart-side": "攤車側面圖", brand: "品牌Logo配置圖", flow: "營運動線分析圖" };
+const NAMES: Record<string, string> = { plan: "2D平面位置圖", view: "3D空間模擬圖", iso: "3D鳥瞰圖", front: "正面模擬圖", interior: "室內模擬圖", "cart-front": "攤車正面圖", "cart-side": "攤車側面圖", brand: "品牌Logo配置圖" };
 
 export async function renderImage(app: App, key: string, w: number, h: number, dims = true): Promise<HTMLCanvasElement> {
   const title = `${app.p.brand.nameZh || app.p.name}｜${NAMES[key] ?? ""}｜${app.s.name}`;
@@ -131,16 +130,6 @@ export async function renderImage(app: App, key: string, w: number, h: number, d
   if (key === "plan") {
     const url = await app.p2.toPng(w, h, dims);
     ctx.drawImage(await loadUrl(url), 0, 0, w, h);
-  } else if (key === "flow") {
-    const wasFlow = app.p2.showFlow;
-    app.p2.showFlow = true;
-    const side = w > h ? Math.round(w * 0.32) : 0;
-    const bottom = w > h ? 0 : Math.round(h * 0.3);
-    const url = await app.p2.toPng(w - side, h - bottom, false);
-    app.p2.showFlow = wasFlow;
-    app.p2.render();
-    ctx.drawImage(await loadUrl(url), 0, 0, w - side, h - bottom);
-    drawFlowSummary(app, ctx, w - side, side ? 0 : h - bottom, side || w, side ? h : bottom);
   } else if (key === "brand") {
     await drawBrandSheet(app, ctx, w, h);
   } else {
@@ -150,45 +139,6 @@ export async function renderImage(app: App, key: string, w: number, h: number, d
   }
   footer(ctx, w, h, title);
   return c;
-}
-
-function drawFlowSummary(app: App, ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
-  const f = app.flow;
-  ctx.fillStyle = BG;
-  ctx.fillRect(x, y, w, h);
-  const pad = Math.round(Math.min(w, h) * 0.06) + 10;
-  const fs = Math.max(14, Math.round(Math.min(w * 0.05, h * 0.045, 30)));
-  let cy = y + pad + fs;
-  ctx.fillStyle = GREEN;
-  ctx.font = font(fs * 1.25, 700);
-  ctx.fillText("營運動線分析", x + pad, cy);
-  cy += fs * 1.8;
-  const v = (n: number | null | undefined, u: string, d = 1) => (n === null || n === undefined ? "待設定" : `${n.toFixed(d)} ${u}`);
-  const rows: [string, string][] = f
-    ? [
-        ["每筆訂單移動距離", v(f.perOrderM, "公尺")],
-        ["每日累積移動距離", v(f.perDayM, "公尺", 0)],
-        ["每日移動時間", v(f.perDayMin, "分鐘", 0)],
-        ["平均出餐時間", f.leadSec === null ? "待設定" : fmtSec(f.leadSec)],
-        ["每小時產能", f.capacityPerHour === null ? "待設定" : `${f.capacityPerHour} 單`],
-        ["工作站瓶頸", f.bottleneck ?? "待設定"],
-        ["動線交叉點", `${f.crossings.length} 處`],
-        ["移動時間納入計算", app.s.ops.includeMove ? "是" : "否"],
-      ]
-    : [["動線", "待設定"]];
-  for (const [k, val] of rows) {
-    ctx.font = font(fs * 0.8);
-    ctx.fillStyle = "#5b625b";
-    ctx.fillText(k, x + pad, cy);
-    ctx.font = font(fs, 700);
-    ctx.fillStyle = INK;
-    ctx.fillText(val, x + pad, cy + fs * 1.15);
-    cy += fs * 2.35;
-    if (cy > y + h - pad) break;
-  }
-  ctx.font = font(fs * 0.7);
-  ctx.fillStyle = "#5b625b";
-  if (cy < y + h - pad - fs * 3) textBlock(ctx, "數據依你輸入的工作站秒數、員工人數與每日訂單數計算，沒有填的項目顯示「待設定」。", x + pad, cy, w - pad * 2, fs);
 }
 
 async function drawBrandSheet(app: App, ctx: CanvasRenderingContext2D, w: number, h: number) {
@@ -287,12 +237,12 @@ export function equipRows(app: App) {
 }
 
 export function csvText(app: App) {
-  const head = ["名稱", "分類", "類型", "寬(公分)", "深(公分)", "高(公分)", "X(公分)", "Y(公分)", "離地(公分)", "旋轉(度)", "工作站", "材質", "顏色", "價格(自行輸入)", "放在", "備註"];
+  const head = ["名稱", "分類", "類型", "寬(公分)", "深(公分)", "高(公分)", "X(公分)", "Y(公分)", "離地(公分)", "旋轉(度)", "材質", "顏色", "價格(自行輸入)", "放在", "備註"];
   const q = (v: unknown) => {
     const s = v === null || v === undefined ? "" : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows = equipRows(app).map((r) => [r.name, r.cat, r.type, r.w, r.d, r.h, r.x, r.z, r.y, r.rot, r.station, r.material, r.color, r.price ?? "", r.parent, r.note].map(q).join(","));
+  const rows = equipRows(app).map((r) => [r.name, r.cat, r.type, r.w, r.d, r.h, r.x, r.z, r.y, r.rot, r.material, r.color, r.price ?? "", r.parent, r.note].map(q).join(","));
   return "\uFEFF" + [head.join(","), ...rows, "", q(EXPORT_NOTE)].join("\r\n");
 }
 
@@ -455,7 +405,7 @@ export async function buildPdfPages(app: App): Promise<{ title: string; c: HTMLC
     const per = 30;
     for (let i = 0; i < Math.max(1, rows.length); i += per) {
       const { c, ctx } = page(app, n++, i === 0 ? "設備與家具清單" : "設備與家具清單（續）");
-      const cols: [string, number][] = [["名稱", 0], ["寬×深×高（公分）", 330], ["工作站", 620], ["材質", 790], ["價格", 960]];
+      const cols: [string, number][] = [["名稱", 0], ["寬×深×高（公分）", 330], ["分類", 620], ["材質", 790], ["價格", 960]];
       ctx.font = font(22, 700);
       ctx.fillStyle = GREEN;
       for (const [t, x] of cols) ctx.fillText(t, M + x, 230);
@@ -465,7 +415,7 @@ export async function buildPdfPages(app: App): Promise<{ title: string; c: HTMLC
         ctx.fillStyle = INK;
         ctx.fillText(r.name.slice(0, 13), M, y);
         ctx.fillText(`${r.w}×${r.d}×${r.h}`, M + 330, y);
-        ctx.fillText(r.station.slice(0, 7), M + 620, y);
+        ctx.fillText(r.cat.slice(0, 7), M + 620, y);
         ctx.fillText(r.material.slice(0, 7), M + 790, y);
         ctx.fillText(r.price === null ? "待設定" : `$${r.price.toLocaleString()}`, M + 960, y);
         ctx.strokeStyle = "#eceee9";
@@ -485,35 +435,6 @@ export async function buildPdfPages(app: App): Promise<{ title: string; c: HTMLC
       }
       out.push({ title: "設備清單", c });
     }
-  }
-
-  // 6 營運動線
-  const bound = s.objects.some((o) => o.stationId);
-  if (bound && app.flow) {
-    const { c, ctx } = page(app, n++, "營運動線分析");
-    const was = app.p2.showFlow;
-    app.p2.showFlow = true;
-    const url = await app.p2.toPng(W, 820, false);
-    app.p2.showFlow = was;
-    app.p2.render();
-    await img(ctx, url, M, 210, W, 820);
-    const f = app.flow;
-    const v = (x: number | null, u: string, d = 1) => (x === null ? "待設定" : `${x.toFixed(d)} ${u}`);
-    let y = kv(ctx, [
-      ["每筆訂單移動距離", v(f.perOrderM, "公尺")],
-      ["每日累積移動距離", v(f.perDayM, "公尺", 0)],
-      ["平均出餐時間", f.leadSec === null ? "待設定" : fmtSec(f.leadSec)],
-      ["每小時產能", f.capacityPerHour === null ? "待設定" : `${f.capacityPerHour} 單`],
-      ["工作站瓶頸", f.bottleneck ?? "待設定"],
-      ["動線交叉", `${f.crossings.length} 處`],
-      ["移動時間納入模擬", s.ops.includeMove ? "是" : "否"],
-    ], M, 1090, W);
-    if (f.missing.length) {
-      ctx.font = font(19);
-      ctx.fillStyle = "#8a5a00";
-      textBlock(ctx, `尚未設定：${f.missing.join("；")}`, M, y, W, 28);
-    }
-    out.push({ title: "動線", c });
   }
 
   // 7 空間檢查

@@ -1,12 +1,11 @@
 /** 主程式：狀態、復原重做、自動儲存、2D／3D 同步。 */
 import { Scene3D, isMobile, type CamPreset } from "../render/scene3d";
 import { Plan2D } from "./plan2d";
-import { analyzeFlow, playbackPlan, type FlowResult } from "../core/flow";
 import { runChecks, type Issue } from "../core/checks";
 import { activeScheme, byId, clone, descendants, duplicateObj, isPlatform, makeObj, moveObj, mountOf, removeObj, restack, rotateObj, settle, snapPosition, uid, polyOf } from "../core/model";
 import { spec, isZone } from "../core/catalog";
 import { allProjects, deleteProject, getProject, loadSettings, putProject, saveSettings, type Settings } from "../core/store";
-import { demoBooth, demoCart, demoShop, EGG_BRAND, type DemoImages } from "../core/demos";
+import { demoArcade, demoBooth, demoCart, demoShop, EGG_BRAND, type DemoImages } from "../core/demos";
 import { canvasToImage, drawMenu, placeholderLogo, placeholderMascot, DEMO_MENU } from "../render/textures";
 import { bbox, normRot, pointInPoly, round } from "../core/geom";
 import type { Decal, Project, SObj, Scheme } from "../core/types";
@@ -15,6 +14,7 @@ import { icon } from "./icons";
 import { renderPanel, bindPanel, PANELS, type PanelKey } from "./panels";
 import { renderProps } from "./props";
 import { showTutorial } from "./tutorial";
+import { goStep, renderStepBar, type StepKey } from "./steps";
 
 export type ViewMode = "2d" | "3d" | "split";
 
@@ -25,22 +25,20 @@ export class App {
   multi: string[] = [];
   selDecal: string | null = null;
   view: ViewMode = "split";
+  step: StepKey = "plan";
   panel: PanelKey | null = null;
   editMode = true;
   undoStack: string[] = [];
   redoStack: string[] = [];
   s3: Scene3D | null = null;
   p2!: Plan2D;
-  flow: FlowResult | null = null;
   issues: Issue[] = [];
-  showFlow = false;
   pending: string | null = null;
   saveState: "saved" | "saving" | "error" | "dirty" = "saved";
   private saveTimer = 0;
   private anaTimer = 0;
   snap = { grid: true, wall: true, align: true };
   webgl = true;
-  playInfo: { done: number; avgLead: number | null } | null = null;
 
   get s(): Scheme {
     return activeScheme(this.p);
@@ -67,10 +65,6 @@ export class App {
       this.s3.onDecalDrag = (id, u, v, ph) => this.dragDecal(id, u, v, ph);
       this.s3.onChange = () => this.status();
       this.s3.onPick = (h) => this.onPickSurface(h);
-      this.s3.onPlayTick = (t) => {
-        const el = $("#play-t");
-        if (el) el.textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-      };
     } catch (e) {
       this.webgl = false;
       this.view = "2d";
@@ -88,9 +82,6 @@ export class App {
   // ───────── 版面
 
   private shell() {
-    const rail = PANELS.filter((p) => p.rail)
-      .map((p) => `<button class="rail-btn" data-panel="${p.key}" title="${p.name}">${icon(p.icon, 22)}<span>${p.name}</span></button>`)
-      .join("");
     $("#app").innerHTML = `
 <header class="top">
   <button class="proj" data-act="panel" data-k="projects" title="專案">${icon("store", 20)}<span class="pname" id="proj-name"></span><small id="save-state"></small></button>
@@ -99,6 +90,7 @@ export class App {
     <button class="tbtn" data-act="undo" id="btn-undo" title="復原（Ctrl+Z）">${icon("undo")}<span>復原</span></button>
     <button class="tbtn" data-act="redo" id="btn-redo" title="重做（Ctrl+Y）">${icon("redo")}<span>重做</span></button>
   </div>
+  <nav class="steps" id="steps" aria-label="設計步驟"></nav>
   <div class="seg" id="view-seg">
     <button data-act="view" data-k="2d">${icon("plan", 18)}<span>2D</span></button>
     <button data-act="view" data-k="3d">${icon("cube", 18)}<span>3D</span></button>
@@ -110,7 +102,7 @@ export class App {
     <button class="tbtn ghost" data-act="help" title="新手教學">${icon("help")}</button>
   </div>
 </header>
-<nav class="rail" id="rail">${rail}<div class="rail-sep"></div><button class="rail-btn" data-panel="schemes" title="方案">${icon("schemes", 22)}<span>方案</span></button></nav>
+<nav class="rail" id="rail"></nav>
 <aside class="drawer" id="drawer" hidden></aside>
 <main class="stage" id="stage">
   <section class="pane pane2d" id="pane2d" aria-label="2D 平面圖">
@@ -121,6 +113,7 @@ export class App {
       <button data-act="fit2d" title="符合畫面">${icon("fit", 18)}</button>
       <button data-act="multi" id="btn-multi" title="多選（群組移動）">${icon("multi", 18)}</button>
     </div>
+    <button class="handoff-cta" id="handoff-cta" data-act="handoff" hidden></button>
   </section>
   <section class="pane pane3d" id="pane3d" aria-label="3D 立體圖">
     <div class="pane-tag">3D 立體圖</div>
@@ -129,7 +122,6 @@ export class App {
       <button data-act="walk" data-k="f">${icon("chevu", 22)}</button>
       <div><button data-act="walk" data-k="l">${icon("chevl", 22)}</button><button data-act="walk" data-k="b">${icon("chevd", 22)}</button><button data-act="walk" data-k="r">${icon("chevr", 22)}</button></div>
     </div>
-    <div class="playbar" id="playbar" hidden></div>
     <div class="pick-hint" id="pick-hint" hidden></div>
   </section>
   <div class="nogl" id="nogl" hidden>這台裝置無法顯示 3D，請使用 2D 平面圖。</div>
@@ -170,7 +162,7 @@ export class App {
 
   async createDemos() {
     const img = await this.ensureDemoImages();
-    const list = [demoShop(img), demoCart(img), demoBooth(img)];
+    const list = [demoShop(img), demoArcade(img), demoCart(img), demoBooth(img)];
     for (const p of list) await putProject(p);
     return list;
   }
@@ -199,14 +191,15 @@ export class App {
     this.selDecal = null;
     this.undoStack = [];
     this.redoStack = [];
-    this.stopPlay();
     this.settings.lastProject = p.id;
     saveSettings(this.settings);
+    this.p2.mode = p.mode;
     this.p2.setScheme(this.s);
     this.s3?.setData(p, this.s);
     this.s3?.setPreset(p.mode === "interior" ? "iso" : "iso");
     this.refreshAll();
     this.analyzeNow();
+    goStep(this, p.handoff ? "3d" : "plan");
     if (p.importedFrom && this.s.objects.some((o) => o.needsCheck)) this.toast("舊版平面圖沒有高度資料，已先用預設高度（虛線外框的物件），請選取後確認。", "warn", 9000);
   }
 
@@ -393,7 +386,7 @@ export class App {
       setTimeout(() => this.toast("設計資料只存在這台裝置的瀏覽器裡。建議定期到「匯出」下載 JSON 備份。", "info", 7000), 4000);
   }
 
-  // ───────── 分析（動線、空間檢查）
+  // ───────── 分析（空間檢查）
 
   scheduleAnalysis() {
     clearTimeout(this.anaTimer);
@@ -401,20 +394,11 @@ export class App {
   }
 
   analyzeNow() {
-    try {
-      this.flow = analyzeFlow(this.s);
-    } catch (e) {
-      console.warn(e);
-      this.flow = null;
-    }
-    this.issues = runChecks(this.s, this.flow);
+    this.issues = runChecks(this.s, this.p.mode);
     this.p2.issues = this.issues;
-    this.p2.flow = this.flow;
-    this.p2.showFlow = this.showFlow;
     this.p2.render();
-    this.s3?.setFlow(this.flow, this.showFlow);
     this.status();
-    if (this.panel === "checks" || this.panel === "flow" || this.panel === "schemes") this.renderDrawer(true);
+    if (this.panel === "checks" || this.panel === "schemes") this.renderDrawer(true);
   }
 
   // ───────── 選取
@@ -730,6 +714,23 @@ export class App {
     this.renderDrawer();
   }
 
+  /** 這個步驟可用的面板 */
+  railKeys(): PanelKey[] {
+    const st = this.step === "export" ? "3d" : this.step;
+    // 攤車款式會改變佔地大小，攤車類模式在每個步驟都可以設計攤車
+    const cartish = this.p.mode !== "interior";
+    return PANELS.filter((x) => x.rail && (x.steps.includes(st) || (cartish && x.key === "facade")) && (!x.modes || x.modes.includes(this.p.mode))).map((x) => x.key);
+  }
+
+  setRail() {
+    const keys = this.railKeys();
+    $("#rail").innerHTML =
+      keys
+        .map((k) => PANELS.find((x) => x.key === k)!)
+        .map((x) => `<button class="rail-btn ${this.panel === x.key ? "on" : ""}" data-panel="${x.key}" title="${x.name}">${icon(x.icon, 22)}<span>${x.name}</span></button>`)
+        .join("") + `<div class="rail-sep"></div><button class="rail-btn ${this.panel === "schemes" ? "on" : ""}" data-panel="schemes" title="方案">${icon("schemes", 22)}<span>方案</span></button>`;
+  }
+
   closeDrawer() {
     this.panel = null;
     for (const b of document.querySelectorAll<HTMLElement>(".rail-btn")) b.classList.remove("on");
@@ -744,7 +745,7 @@ export class App {
       return;
     }
     // 輸入中不重畫，避免游標跳走
-    if (soft && d.contains(document.activeElement) && (document.activeElement as HTMLElement).matches("input,textarea,select")) {
+    if (soft && d.contains(document.activeElement) && (document.activeElement as HTMLElement).matches("input:not([type=checkbox]):not([type=color]):not([type=range]),textarea")) {
       renderPanel(this, this.panel, true);
       return;
     }
@@ -876,41 +877,6 @@ export class App {
     m.innerHTML = "";
   }
 
-  // ───────── 營運播放
-
-  startPlay() {
-    if (!this.s3) return;
-    const plan = playbackPlan(this.s, this.flow ?? analyzeFlow(this.s), 15);
-    if (!plan) {
-      this.toast("播放需要：每站都綁定設備、作業秒數、每日訂單數與營業時數。", "warn", 5000);
-      return;
-    }
-    this.playInfo = { done: plan.done, avgLead: plan.avgLead };
-    this.s3.setTracks(plan.tracks);
-    this.s3.playT = 0;
-    this.s3.playing = true;
-    this.renderPlaybar();
-  }
-
-  stopPlay() {
-    if (!this.s3) return;
-    this.s3.playing = false;
-    this.s3.setTracks([]);
-    this.playInfo = null;
-    const pb = $("#playbar");
-    if (pb) pb.hidden = true;
-  }
-
-  renderPlaybar() {
-    const pb = $("#playbar");
-    if (!this.s3 || !this.playInfo) return;
-    pb.hidden = false;
-    const sp = this.s3.playSpeed;
-    pb.innerHTML = `<button data-act="play-toggle">${icon(this.s3.playing ? "pause" : "play", 18)}</button><button data-act="play-restart" title="重新開始">${icon("restart", 18)}</button>
-      ${[1, 2, 5, 10].map((k) => `<button data-act="play-speed" data-k="${k}" class="${sp === k ? "on" : ""}">${k}×</button>`).join("")}
-      <span id="play-t">0:00</span><span class="pb-info">模擬前 15 分鐘・完成 ${this.playInfo.done} 單・平均 ${this.playInfo.avgLead ? Math.round(this.playInfo.avgLead) + " 秒" : "—"}</span><button data-act="play-stop" title="結束播放">${icon("x", 16)}</button>`;
-  }
-
   // ───────── 全域事件
 
   private bindGlobal() {
@@ -1016,7 +982,6 @@ export class App {
     this.sel = null;
     this.multi = [];
     this.selDecal = null;
-    this.stopPlay();
     this.refreshAll();
     this.analyzeNow();
     this.scheduleSave();

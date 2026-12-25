@@ -5,9 +5,10 @@
 import { spec, isZone } from "../core/catalog";
 import { bbox, corners, edges, polyArea, m2ToPing, polyDistance, type P2 } from "../core/geom";
 import { mountOf, polyOf, isPlatform } from "../core/model";
-import type { FlowResult } from "../core/flow";
 import type { Issue } from "../core/checks";
-import type { Scheme, SObj } from "../core/types";
+import type { Mode, Scheme, SObj } from "../core/types";
+import { arcadeZone, walkway } from "../core/arcade";
+import { facadeOf } from "../core/model";
 
 const U = 100;
 const NS = "http://www.w3.org/2000/svg";
@@ -30,13 +31,12 @@ export interface PlanCallbacks {
 }
 
 export class Plan2D {
+  mode: Mode = "interior";
   el: HTMLElement;
   svg: SVGSVGElement;
   scheme: Scheme | null = null;
   selected: string[] = [];
   issues: Issue[] = [];
-  flow: FlowResult | null = null;
-  showFlow = false;
   guides: { axis: "x" | "z"; v: number }[] = [];
   opts: PlanOpts = { grid: 0.1, showGrid: true, showDims: true, hiddenCats: new Set(), unit: "cm" };
   cb: PlanCallbacks;
@@ -71,7 +71,7 @@ export class Plan2D {
   fit() {
     if (!this.scheme) return;
     const b = bbox(polyOf(this.scheme));
-    const extra = this.scheme.space.walls ? this.scheme.space.outside : 0.4;
+    const extra = this.scheme.space.walls ? this.scheme.space.outside : this.mode === "arcade" ? 1.0 : 0.4;
     const w = (b.maxX - b.minX + 1.4) * U;
     const h = (b.maxZ - b.minZ + extra + 1.4) * U;
     const r = this.el.getBoundingClientRect();
@@ -252,6 +252,30 @@ export class Plan2D {
     return this.opts.unit === "cm" ? `${Math.round(m * 100)}` : m.toFixed(2);
   }
 
+  /** 騎樓：後方店面、柱子、路緣、可通行的行人通道 */
+  private arcadeSvg(s: Scheme) {
+    const z = arcadeZone(s, this.mode);
+    if (!z) return "";
+    const f = facadeOf(s, this.mode);
+    const out: string[] = [];
+    const X0 = z.x0 * U;
+    const W = (z.x1 - z.x0) * U;
+    if (this.mode === "arcade") {
+      out.push(`<rect x="${X0 - 30}" y="${z.z0 * U - 32}" width="${W + 60}" height="32" class="bldg"/>`);
+      if (z.door) out.push(`<rect x="${z.door[0] * U}" y="${z.z0 * U - 32}" width="${(z.door[1] - z.door[0]) * U}" height="32" class="bldg-door"/>`);
+      out.push(`<text x="${(z.x0 + z.x1) / 2 * U}" y="${z.z0 * U - 44}" class="outside-label">後方店面（${f.storefront === "shutter" ? "鐵捲門" : f.storefront === "glass" ? "玻璃門" : f.storefront === "wood" ? "木門" : "開放"}）</text>`);
+      if (f.street) out.push(`<rect x="${X0 - 30}" y="${z.z1 * U}" width="${W + 60}" height="22" class="curb"/><text x="${(z.x0 + z.x1) / 2 * U}" y="${z.z1 * U + 60}" class="outside-label">路緣・馬路</text>`);
+    }
+    for (const x of z.pillars) out.push(`<rect x="${(x - f.pillarW / 2) * U}" y="${(z.z1 - f.pillarW) * U}" width="${f.pillarW * U}" height="${f.pillarW * U}" class="pillar2d"/>`);
+    const w = walkway(s, z);
+    if (w.width > 0.05) {
+      const ok = w.width + 1e-6 >= f.walkway;
+      out.push(`<rect x="${X0 + 4}" y="${w.z0 * U + 3}" width="${W - 8}" height="${Math.max(2, w.width * U - 6)}" class="walkband ${ok ? "ok" : "bad"}" data-noexport-dims/>`);
+      out.push(`<text x="${X0 + 14}" y="${(w.z0 + w.width / 2) * U + 5}" class="walk-label ${ok ? "ok" : "bad"}">行人通道 ${Math.round(w.width * 100)} 公分${ok ? "" : `（建議 ≥ ${Math.round(f.walkway * 100)}）`}</text>`);
+    } else out.push(`<text x="${X0 + 14}" y="${(z.z0 + z.z1) / 2 * U}" class="walk-label bad">騎樓被擋住，沒有連續通道</text>`);
+    return out.join("");
+  }
+
   render() {
     const s = this.scheme;
     if (!s) return;
@@ -279,9 +303,10 @@ export class Plan2D {
     if (s.space.walls) parts.push(`<rect x="${(b.minX - 0.6) * U}" y="${b.maxZ * U + T}" width="${(b.maxX - b.minX + 1.2) * U}" height="${s.space.outside * U}" class="outside"/><text x="${((b.minX + b.maxX) / 2) * U}" y="${b.maxZ * U + T + s.space.outside * U - 14}" class="outside-label">騎樓／人行道（店外）</text>`);
     // 地板
     const pts = poly.map(([x, z]) => `${x * U},${z * U}`).join(" ");
-    parts.push(`<polygon points="${pts}" class="floor"/>`);
+    parts.push(`<polygon points="${pts}" class="floor${this.mode === "arcade" ? " arcade" : ""}"/>`);
     // 區域
     for (const o of s.objects.filter((o) => isZone(o.type) && !o.hidden && !this.opts.hiddenCats.has(o.cat))) parts.push(this.objSvg(o));
+    parts.push(this.arcadeSvg(s));
     // 牆
     if (s.space.walls) {
       for (const e of edges(poly)) {
@@ -311,7 +336,6 @@ export class Plan2D {
     for (const o of list) parts.push(this.objSvg(o));
     for (const o of list.filter(high)) parts.push(`<polygon points="${corners(o).map(([x, z]) => `${x * U},${z * U}`).join(" ")}" class="high-outline"/>`);
     // 動線
-    if (this.showFlow && this.flow) parts.push(this.flowSvg(this.flow));
     // 尺寸標註（選取物件）
     if (this.opts.showDims) for (const id of this.selected) parts.push(this.dimSvg(id));
     // 對齊導引線
@@ -320,7 +344,7 @@ export class Plan2D {
     if (this.editMode && this.selected.length === 1) parts.push(this.handleSvg(this.selected[0]));
     // 面積
     const area = polyArea(poly);
-    parts.push(`<text x="${b.minX * U}" y="${b.minZ * U - 26}" class="area-label">室內 ${area.toFixed(2)} ㎡ ≈ ${m2ToPing(area).toFixed(2)} 坪</text>`);
+    parts.push(`<text x="${b.minX * U}" y="${b.minZ * U - (this.mode === "arcade" ? 70 : 26)}" class="area-label">${this.mode === "arcade" ? "騎樓" : s.space.walls ? "室內" : "場地"} ${area.toFixed(2)} ㎡ ≈ ${m2ToPing(area).toFixed(2)} 坪</text>`);
     this.svg.innerHTML = parts.join("");
     this.applyView();
   }
@@ -415,20 +439,6 @@ export class Plan2D {
     return `<g data-noexport-dims>${out.join("")}</g>`;
   }
 
-  private flowSvg(f: FlowResult) {
-    const pl = (pts: P2[], cls: string) => `<polyline points="${pts.map(([x, z]) => `${x * U},${z * U}`).join(" ")}" class="flow ${cls}" marker-end="url(#arrow-${cls})"/>`;
-    const defs = `<defs>${["staff", "cust", "pick", "deliv", "supply"].map((c) => `<marker id="arrow-${c}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" class="ah ${c}"/></marker>`).join("")}</defs>`;
-    const out = [defs];
-    for (const l of f.staffLegs) out.push(pl(l.pts, "staff"));
-    if (f.customerOrder) out.push(pl(f.customerOrder.pts, "cust"));
-    if (f.customerPickup) out.push(pl(f.customerPickup.pts, "pick"));
-    if (f.deliveryPickup) out.push(pl(f.deliveryPickup.pts, "deliv"));
-    if (f.supply) out.push(pl(f.supply.pts, "supply"));
-    for (const h of f.hot) out.push(`<rect x="${h.x * U - 15}" y="${h.z * U - 15}" width="30" height="30" class="hot" style="opacity:${Math.min(0.6, h.n * 0.15)}"/>`);
-    for (const c of f.crossings) out.push(`<circle cx="${c[0] * U}" cy="${c[1] * U}" r="12" class="cross"/>`);
-    return `<g class="flowlayer">${out.join("")}</g>`;
-  }
-
   /** 匯出 PNG（隱藏格線、把手；尺寸標註可選擇保留） */
   async toPng(w: number, h: number, keepDims: boolean, bg = "#ffffff"): Promise<string> {
     const s = this.scheme!;
@@ -440,7 +450,7 @@ export class Plan2D {
     this.opts.showGrid = false;
     this.opts.showDims = keepDims;
     const b = bbox(polyOf(s));
-    const extra = s.space.walls ? s.space.outside : 0.4;
+    const extra = s.space.walls ? s.space.outside : this.mode === "arcade" ? 1.0 : 0.4;
     const cw = (b.maxX - b.minX + 1.6) * U;
     const ch = (b.maxZ - b.minZ + extra + 1.6) * U;
     const ar = w / h;
@@ -488,6 +498,15 @@ export const PLAN_CSS = `
 .grid-minor{stroke:#e4e6e1;stroke-width:1;fill:none;vector-effect:non-scaling-stroke}
 .grid-major{stroke:#cfd3cc;stroke-width:1;fill:none;vector-effect:non-scaling-stroke}
 .outside{fill:#ecebe6;stroke:#cfcac0;stroke-dasharray:8 6}
+.floor.arcade{fill:#efe9dd}
+.bldg{fill:#8d877c}
+.bldg-door{fill:#5d6a6c}
+.curb{fill:#b8b2a6}
+.pillar2d{fill:#a39d92;stroke:#6f6a61;stroke-width:2}
+.walkband{fill:rgba(84,160,110,.10);stroke:#4f9a68;stroke-width:3;stroke-dasharray:14 9}
+.walkband.bad{fill:rgba(214,120,50,.12);stroke:#d4782f}
+.walk-label{font:700 15px sans-serif;fill:#3f7d55}
+.walk-label.bad{fill:#b9621f}
 .outside-label{font:600 13px sans-serif;fill:#8a8a82;text-anchor:middle}
 .floor{fill:#fbf8f1;stroke:none}
 .wall{fill:#3d423f}
@@ -518,8 +537,6 @@ export const PLAN_CSS = `
 .gap-t.near{fill:#8b6b3e}
 .sel-dim{font-size:13px}
 .area-label{font:700 15px sans-serif;fill:#315b49}
-.flow{fill:none;stroke-width:5;stroke-linejoin:round;stroke-linecap:round;opacity:.85}
-.flow.staff{stroke:#2f7d5b}.flow.cust{stroke:#d9822b;stroke-dasharray:10 6}.flow.pick{stroke:#c75b39;stroke-dasharray:4 6}.flow.deliv{stroke:#7a5cc2;stroke-dasharray:2 6}.flow.supply{stroke:#3f7cc0;stroke-dasharray:12 4 2 4}
 .ah.staff{fill:#2f7d5b}.ah.cust{fill:#d9822b}.ah.pick{fill:#c75b39}.ah.deliv{fill:#7a5cc2}.ah.supply{fill:#3f7cc0}
 .hot{fill:#d64545}
 .cross{fill:#d64545;stroke:#fff;stroke-width:3}

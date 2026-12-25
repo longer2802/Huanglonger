@@ -47,15 +47,27 @@ async function openDemo(page, name) {
     a.open(l.find((p) => p.name.includes(n)));
   }, name);
   await page.waitForTimeout(600);
+  await to3d(page);
 }
 /** 重新建立乾淨的示範專案（避免前一個測試的修改影響下一個測試） */
-async function freshDemo(page, name) {
+async function freshDemo(page, name, handoff = true) {
   await st(page, async (n) => {
     const a = window.__app;
     const list = await a.createDemos();
     a.open(list.find((p) => p.name.includes(n)));
   }, name);
   await page.waitForTimeout(700);
+  if (handoff) await to3d(page);
+}
+/** 透過 UI 完成「交接到 3D」（平面配置步驟才需要） */
+async function to3d(page) {
+  const step = await st(page, () => window.__app.step);
+  if (step !== "plan") return;
+  await page.click("#handoff-cta");
+  await page.waitForSelector("[data-act=handoff-go]");
+  await page.click("[data-act=handoff-go]");
+  await page.waitForFunction(() => !window.__app.s3 || !window.__app.s3.building, null, { timeout: 15000 });
+  await page.waitForTimeout(300);
 }
 async function screenOf(page, x, y, z) {
   return st(page, ([x, y, z]) => {
@@ -113,7 +125,7 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await boot(page);
-  await shot(page, "00_desktop_demo_split.png");
+  await shot(page, "00_desktop_plan_step.png");
 
   // 01
   await step("01", "4×8 公尺店面約 9.68 坪", "UI：專案 → 新增專案 → 室內店面 4×8 → 建立；讀取空間面板的坪數欄位", async () => {
@@ -433,7 +445,7 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
     if (await skip.count()) await skip.click();
     await panel(page, "export");
     const files = [];
-    for (const k of ["iso", "plan", "brand", "front", "flow"]) {
+    for (const k of ["iso", "plan", "brand", "front"]) {
       files.push(await download(page, () => page.click(`[data-act=export-png][data-k=${k}]`)));
       await waitIdle(page, 300);
     }
@@ -460,41 +472,29 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
   });
 
   // 16
-  await step("16", "移動路徑不穿牆、不穿大型設備", "UI：動線面板開啟顯示；路徑取樣檢查（另有單元測試）", async () => {
-    await freshDemo(page, "艾格森蛋餅");
-    await panel(page, "flow");
-    await page.check("[data-in='flow.show']");
-    await waitIdle(page, 800);
-    const r = await st(page, () => {
-      const a = window.__app;
-      const f = a.flow;
-      const legs = [...f.staffLegs, f.customerOrder, f.customerPickup, f.supply].filter((l) => l && l.pts && l.len !== null);
-      const solids = a.s.objects.filter((o) => !o.parentId && ["fridge", "rack", "bench", "prep", "sink2", "handsink", "counter", "pass", "underfridge", "fryer", "table4", "table2"].includes(o.type));
-      let bad = [];
-      for (const l of legs)
-        for (let i = 1; i < l.pts.length; i++) {
-          const [p0, p1] = [l.pts[i - 1], l.pts[i]];
-          const n = Math.ceil(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 0.05);
-          for (let k = 0; k <= n; k++) {
-            const x = p0[0] + ((p1[0] - p0[0]) * k) / Math.max(n, 1);
-            const z = p0[1] + ((p1[1] - p0[1]) * k) / Math.max(n, 1);
-            if (x < 0 || x > a.s.space.w || z < 0 || z > a.s.space.d + a.s.space.outside) bad.push("牆外");
-            for (const o of solids) {
-              const r = (o.rot * Math.PI) / 180;
-              const dx = x - o.x, dz = z - o.z;
-              const u = dx * Math.cos(r) + dz * Math.sin(r);
-              const v = -dx * Math.sin(r) + dz * Math.cos(r);
-              if (Math.abs(u) < o.w / 2 - 0.03 && Math.abs(v) < o.d / 2 - 0.03) bad.push(o.name);
-            }
-          }
-        }
-      return { legs: legs.length, bad: [...new Set(bad)], unreachable: f.unreachable };
-    });
-    await shot(page, "16_flow_paths.png");
-    await st(page, () => window.__app.s3.setPreset("top", false));
-    await waitIdle(page, 600);
-    await shot(page, "16_flow_paths_top3d.png");
-    return { ok: r.legs > 3 && r.bad.length === 0 && r.unreachable.length === 0, detail: `${r.legs} 段路徑（員工、顧客、補貨），穿越牆或設備：${r.bad.length ? r.bad.join("、") : "無"}；無法抵達：${r.unreachable.length ? r.unreachable.join("、") : "無"}` };
+  await step("16", "2D 平面圖交接到 3D：交接清單、確認高度、逐件組裝", "UI：示範店在「① 平面配置」→ 按「完成平面圖・交接到 3D」→ 在交接清單修改一件物件高度 → 產生 3D", async () => {
+    await freshDemo(page, "艾格森蛋餅", false);
+    const s0 = await st(page, () => ({ step: window.__app.step, view: window.__app.view, hand: !!window.__app.p.handoff, n: window.__app.s.objects.filter((o) => !o.type.startsWith("zone-") && !o.hidden).length }));
+    await shot(page, "16_plan_step_2d.png");
+    await page.click("#handoff-cta");
+    await page.waitForSelector("[data-act=handoff-go]");
+    const rows = await page.locator(".ho-table [data-in$='.h']").count();
+    const first = page.locator(".ho-table [data-in$='.h']").first();
+    const key = await first.getAttribute("data-in");
+    await first.fill("88");
+    await first.dispatchEvent("change");
+    await waitIdle(page, 200);
+    await shot(page, "16_handoff_checklist.png");
+    const id = key.split(".")[1];
+    await page.click("[data-act=handoff-go]");
+    await waitIdle(page, 700);
+    const mid = await st(page, () => window.__app.s3.building);
+    await shot(page, "16_build_animation.png");
+    await page.waitForFunction(() => !window.__app.s3.building, null, { timeout: 15000 });
+    await waitIdle(page, 400);
+    const r = await st(page, (id) => { const a = window.__app; const o = a.s.objects.find((x) => x.id === id); const all = a.s.objects.every((x) => a.s3.objs.has(x.id)); return { step: a.step, view: a.view, hand: !!a.p.handoff, h: o.h, name: o.name, all }; }, id);
+    await shot(page, "16_3d_after_handoff.png");
+    return { ok: s0.step === "plan" && s0.view === "2d" && !s0.hand && rows === s0.n && Math.abs(r.h - 0.88) < 1e-6 && mid && r.step === "3d" && r.view === "3d" && r.hand && r.all, detail: `開啟時在「${s0.step}」步驟、${s0.view} 檢視；交接清單列出 ${rows}/${s0.n} 件物件；把「${r.name}」高度改成 ${Math.round(r.h * 100)} 公分；產生後組裝動畫進行中＝${mid}；完成後在「${r.step}」步驟、${r.view} 檢視，所有物件都有 3D 模型＝${r.all}` };
   });
 
   // 17
@@ -518,19 +518,76 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
   });
 
   // 18
-  await step("18", "關閉移動時間後，原有營運結果不受影響", "UI：動線面板取消「移動時間納入營運模擬」→ 移動設備 → 比對出餐時間與產能", async () => {
-    await panel(page, "flow");
-    const on = await st(page, () => ({ lead: window.__app.flow.leadSec, cap: window.__app.flow.capacityPerHour }));
-    await page.uncheck("[data-in='ops.includeMove']");
+  await step("18", "騎樓攤車：8 種攤車款式、周邊擺設、行人通道檢查", "UI：騎樓攤車示範 → 交接到 3D → ③ 攤車與騎樓 → 逐一點選 8 種款式 → 套用擺設範本 → 把摺疊桌移到騎樓中間", async () => {
+    await freshDemo(page, "騎樓攤車");
+    await page.click("[data-act=step][data-k=facade]");
     await waitIdle(page, 600);
-    const off1 = await st(page, () => { const a = window.__app; const sum = a.s.ops.sequence.reduce((n, id) => n + (a.s.stations.find((x) => x.id === id).sec || 0), 0); return { lead: a.flow.leadSec, cap: a.flow.capacityPerHour, sum }; });
-    await st(page, () => { const a = window.__app; const c = a.s.objects.find((o) => o.type === "counter"); a.select(c.id); });
-    await page.fill("#props [data-in='o.x']", "250");
-    await page.locator("#props [data-in='o.x']").dispatchEvent("change");
-    await waitIdle(page, 700);
-    const off2 = await st(page, () => ({ lead: window.__app.flow.leadSec, cap: window.__app.flow.capacityPerHour }));
-    await shot(page, "18_move_time_off.png");
-    return { ok: off1.lead === off1.sum && off2.lead === off1.lead && off2.cap === off1.cap && on.lead > off1.lead, detail: `開啟時出餐 ${on.lead.toFixed(0)} 秒；關閉後 ${off1.lead} 秒＝各站秒數加總 ${off1.sum}；移動櫃台後仍為 ${off2.lead} 秒、產能 ${off2.cap} 單/時不變` };
+    const keys = ["classic", "yatai", "tricycle", "coffee", "kiosk", "steel", "crate", "bike"];
+    const got = [];
+    for (const k of keys) {
+      await page.click(`[data-act=fa-cart-style][data-k=${k}]`);
+      await waitIdle(page, 500);
+      const r = await st(page, () => {
+        const a = window.__app;
+        const c = a.s.objects.find((o) => o.type === "cart");
+        const g = a.s3.objs.get(c.id).group;
+        g.updateMatrixWorld(true);
+        let n = 0;
+        g.traverse((m) => { if (m.isMesh) n++; });
+        return { style: c.props.style, w: c.w, meshes: n };
+      });
+      got.push(r);
+      if (["yatai", "tricycle", "kiosk", "steel"].includes(k)) {
+        await st(page, () => { const a = window.__app; a.s3.setPreset("iso", false); a.s3.focus(a.s.objects.find((o) => o.type === "cart").id); });
+        await waitIdle(page, 900);
+        await page.locator("#pane3d").screenshot({ path: path.join(SHOTS, `18_cart_${k}.png`) });
+      }
+    }
+    await page.click("[data-act=fa-cart-style][data-k=classic]");
+    await page.click("[data-act=fa-layout][data-k=pillar]");
+    await waitIdle(page, 500);
+    const okLayout = await st(page, () => { const a = window.__app; return { warn: a.issues.filter((i) => i.title === "騎樓行人通道不足").length, fridge: a.s.objects.some((o) => o.type === "minifridge"), tables: a.s.objects.filter((o) => o.type === "foldtable").length, err: a.issues.filter((i) => i.level === "error").map((i) => i.title) }; });
+    await st(page, () => window.__app.s3.setPreset("iso", false));
+    await waitIdle(page, 900);
+    await shot(page, "18_arcade_layout_pillar.png");
+    // 把一張摺疊桌移到騎樓正中間 → 應出現行人通道不足
+    const t = await st(page, () => { const a = window.__app; const t = a.s.objects.find((o) => o.type === "foldtable"); a.select(t.id); return { z: 0.9 }; });
+    await page.fill("#props [data-in='o.z']", String(Math.round(t.z * 100)));
+    await page.locator("#props [data-in='o.z']").dispatchEvent("change");
+    await waitIdle(page, 600);
+    const after = await st(page, () => ({ warn: window.__app.issues.filter((i) => i.title === "騎樓行人通道不足").map((i) => i.detail), bad: document.querySelectorAll("#pane2d .walkband.bad").length }));
+    await page.click("[data-act=step][data-k=plan]");
+    await waitIdle(page, 600);
+    await shot(page, "18_walkway_warning_2d.png");
+    const okStyles = got.every((g, i) => g.style === keys[i] && g.meshes > 10) && new Set(got.map((g) => g.meshes)).size >= 6;
+    return { ok: okStyles && okLayout.warn === 0 && okLayout.fridge && okLayout.tables >= 1 && okLayout.err.length === 0 && after.warn.length === 1 && after.bad === 1, detail: `8 種款式：${got.map((g) => `${g.style}(${g.meshes} 個網格)`).join("、")}；「攤車靠柱子」擺設：小冰箱＝${okLayout.fridge}、摺疊桌 ${okLayout.tables} 張、通道警示 ${okLayout.warn}、錯誤 ${okLayout.err.length}；把桌子移到中間後：${after.warn[0] || "沒有警示"}（2D 通道帶變成警示色＝${after.bad === 1}）` };
+  });
+
+  // 19
+  await step("19", "店面外觀：外牆、門面範本、招牌、騎樓柱子", "UI：示範店 → 交接到 3D → ③ 店面外觀 → 改外牆顏色、套用「鐵捲門開放式」、換立體字招牌、打開騎樓", async () => {
+    await freshDemo(page, "艾格森蛋餅");
+    await page.click("[data-act=step][data-k=facade]");
+    await waitIdle(page, 600);
+    await shot(page, "19_facade_before.png");
+    await page.$eval("[data-in='fa.wallColor']", (el) => { el.value = "#5b6b63"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+    await page.click("[data-act=fa-front][data-k=shutter]");
+    await page.click("[data-act=fa-sign][data-k=letters]");
+    await page.check("[data-in='fa.arcade']");
+    await waitIdle(page, 400);
+    await page.selectOption("[data-in='fa.upper']", "2");
+    await waitIdle(page, 900);
+    const r = await st(page, () => {
+      const a = window.__app;
+      const f = a.s.facade;
+      const sh = a.s.objects.find((o) => o.type === "shutter");
+      const front = a.s.objects.filter((o) => ["glassdoor", "bigwindow", "takeout"].includes(o.type)).length;
+      return { wall: f.wallColor, shutter: !!sh && a.s3.objs.has(sh.id), front, sign: a.s.objects.find((o) => o.type === "sign").props.style, arcade: f.arcade, outside: a.s.space.outside, pillars: document.querySelectorAll("#pane2d .pillar2d").length, upper: f.upper };
+    });
+    await shot(page, "19_facade_after_front.png");
+    await st(page, () => window.__app.s3.setPreset("iso", false));
+    await waitIdle(page, 900);
+    await shot(page, "19_facade_after_iso.png");
+    return { ok: r.wall === "#5b6b63" && r.shutter && r.front === 0 && r.sign === "letters" && r.arcade && r.outside >= 3 && r.pillars >= 2 && r.upper === 2, detail: `外牆 ${r.wall}；鐵捲門已加入且有 3D 模型＝${r.shutter}，原本前方門窗剩 ${r.front} 個；招牌樣式 ${r.sign}；騎樓深 ${r.outside} 公尺、平面圖柱子 ${r.pillars} 根、樓上 ${r.upper} 層` };
   });
 
   // PDF、CSV（附加）
@@ -542,7 +599,7 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
     const pages = (fs.readFileSync(pdf).toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length;
     const csvText = fs.readFileSync(csv, "utf8");
     fs.copyFileSync(pdf, path.join(SHOTS, "X1_proposal.pdf"));
-    return { ok: head === "%PDF-" && pages >= 6 && csvText.includes("名稱") && csvText.includes("直立式冰箱"), detail: `PDF ${pages} 頁、${(fs.statSync(pdf).size / 1024).toFixed(0)} KB；CSV ${csvText.split("\n").length} 行` };
+    return { ok: head === "%PDF-" && pages >= 5 && csvText.includes("名稱") && csvText.includes("直立式冰箱"), detail: `PDF ${pages} 頁、${(fs.statSync(pdf).size / 1024).toFixed(0)} KB；CSV ${csvText.split("\n").length} 行` };
   });
 
   // 15：手機、平板
@@ -568,7 +625,7 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       // 2D：單指拖曳物件、雙指縮放（先關閉屬性面板，避免手指點到面板）
       const sel = await st(p, () => window.__app.sel);
       await p.locator("#props [data-act=deselect]").tap();
-      await p.locator("[data-act=view][data-k='2d']").tap();
+      await p.locator("[data-act=step][data-k=plan]").tap();
       await p.waitForTimeout(500);
       const cdp = await c.newCDPSession(p);
       const box = await p.locator(`#pane2d [data-id="${sel}"] polygon`).boundingBox();
@@ -589,14 +646,36 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       await p.waitForTimeout(400);
       const z1 = await st(p, () => window.__app.p2.zoomPct());
       await shot(p, `15_${tag}_2d_touch.png`);
-      await p.locator("[data-act=view][data-k='3d']").tap();
-      await p.waitForTimeout(800);
+      // 交接到 3D（步驟列 → 交接清單 → 產生 3D）
+      await p.locator("[data-act=step][data-k='3d']").tap();
+      await p.waitForTimeout(500);
+      await shot(p, `15_${tag}_handoff.png`);
+      await p.locator("[data-act=handoff-go]").tap();
+      await p.waitForFunction(() => !window.__app.s3.building, null, { timeout: 15000 });
+      await p.waitForTimeout(500);
+      const step3d = await st(p, () => window.__app.step === "3d" && window.__app.view === "3d");
       await shot(p, `15_${tag}_3d.png`);
+      // 騎樓攤車示範：外觀面板（攤車款式）
+      await st(p, async () => { const a = window.__app; const l = await a.listProjects(); a.open(l.find((x) => x.name.includes("騎樓"))); });
+      await p.waitForTimeout(800);
+      await p.locator("#handoff-cta").tap();
+      await p.waitForTimeout(400);
+      await p.locator("[data-act=handoff-go]").tap();
+      await p.waitForFunction(() => !window.__app.s3.building, null, { timeout: 15000 });
+      await p.locator("[data-act=step][data-k=facade]").tap();
+      await p.waitForTimeout(700);
+      await shot(p, `15_${tag}_arcade_facade.png`);
+      await p.locator("[data-act=fa-cart-style][data-k=yatai]").tap();
+      await p.waitForTimeout(600);
+      const yatai = await st(p, () => window.__app.s.objects.find((o) => o.type === "cart").props.style);
+      await p.locator("#drawer [data-act=close-drawer]").tap();
+      await p.waitForTimeout(700);
+      await shot(p, `15_${tag}_arcade_yatai.png`);
       const moved = Math.hypot(o1[0] - o0[0], o1[1] - o0[1]);
-      out.push({ label, add: n1 === n0 + 1, moved, zoom: [z0, z1], errs: errs.length });
+      out.push({ label, add: n1 === n0 + 1, moved, zoom: [z0, z1], errs: errs.length, step3d, yatai });
       await c.close();
     }
-    return { ok: out.every((o) => o.add && o.moved > 0.05 && o.zoom[1] > o.zoom[0] && !o.errs), detail: out.map((o) => `${o.label}：點選加入設備＝${o.add}、單指拖曳移動 ${(o.moved * 100).toFixed(0)} cm、雙指縮放 ${o.zoom[0]}%→${o.zoom[1]}%、錯誤 ${o.errs}`).join("；") };
+    return { ok: out.every((o) => o.add && o.moved > 0.05 && o.zoom[1] > o.zoom[0] && !o.errs && o.step3d && o.yatai === "yatai"), detail: out.map((o) => `${o.label}：點選加入設備＝${o.add}、單指拖曳移動 ${(o.moved * 100).toFixed(0)} cm、雙指縮放 ${o.zoom[0]}%→${o.zoom[1]}%、交接到 3D＝${o.step3d}、點選攤車款式＝${o.yatai}、錯誤 ${o.errs}`).join("；") };
   });
 
   await shot(page, "99_final.png");

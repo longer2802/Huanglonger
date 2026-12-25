@@ -316,16 +316,61 @@ button.row small, .row button small { display: block; color: var(--muted); font-
 body.viewing .rail, body.viewing .fab2d [data-act="multi"] { opacity: 0.5; pointer-events: none; }
 body.pseudo-full .pane3d { position: fixed; inset: 0; z-index: 30; }
 
+/* ───── 設計步驟 */
+.steps { display: flex; align-items: center; gap: 2px; margin-left: 6px; min-width: 0; }
+.step { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 6px; border-radius: 999px; color: var(--muted); white-space: nowrap; font-weight: 600; }
+.step i { font-style: normal; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); border: 1px solid var(--line); font-size: 12px; }
+.step:hover { background: var(--bg); }
+.step.on { color: var(--primary); background: var(--soft); }
+.step.on i { background: var(--primary); border-color: var(--primary); color: #fff; }
+.step.locked { opacity: 0.55; }
+.step-sep { color: #b7bcb5; display: flex; }
+.handoff-cta { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 999px; background: var(--primary); color: #fff; font-weight: 700; font-size: 15px; box-shadow: 0 8px 24px rgba(49, 91, 73, 0.35); white-space: nowrap; }
+.handoff-cta:hover { background: var(--primary-d); }
+.handoff .ho-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.handoff .ho-sum div { background: var(--bg); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.handoff .ho-sum span { font-size: 11px; color: var(--muted); }
+.handoff .ho-sum b.err { color: var(--err); }
+.handoff .ho-sum b.warn { color: var(--warn); }
+.handoff .ho-sum b.ok { color: var(--ok); }
+.ho-table { max-height: 42vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; }
+.ho-table .cmp td { vertical-align: middle; }
+.ho-table .grp-h td { background: var(--bg); font-weight: 700; color: var(--primary); }
+.ho-table tr.need td:first-child { color: #8a5a00; }
+.ho-table .inp { display: flex; align-items: center; gap: 4px; }
+.ho-table .inp input { width: 64px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.ho-table .inp em { font-style: normal; font-size: 11px; color: var(--muted); }
+.tbd { font-style: normal; font-size: 10px; background: #fff3d6; color: #8a5a00; border-radius: 999px; padding: 1px 6px; }
+/* ───── 外觀與攤車 */
+.cart-styles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 6px; }
+.cart-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 1px solid var(--line); border-radius: 10px; font-size: 11px; color: var(--muted); }
+.cart-card svg { width: 46px; height: 40px; color: var(--ink); }
+.cart-card.on { border-color: var(--primary); background: var(--soft); color: var(--primary); }
+.cart-card.on svg { color: var(--primary); }
+.front-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.walk-res { display: flex; gap: 6px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; font-size: 13px; line-height: 1.5; margin: 6px 0; }
+.walk-res.ok { background: #e6f2ea; color: #245c3e; }
+.walk-res.warn { background: #fff1e0; color: #8a4a12; }
+.secb h4 { margin: 12px 0 6px; font-size: 12px; color: var(--muted); }
+
 /* ───── 手機與平板直式 */
 @media (max-width: 820px) {
-  #app { grid-template-columns: 1fr; grid-template-rows: 52px 1fr; grid-template-areas: "top" "stage"; }
-  .top { gap: 4px; padding: 0 6px; }
+  #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; grid-template-areas: "top" "stage"; }
+  .top { gap: 4px; padding: 0 6px; flex-wrap: wrap; min-height: 52px; }
   .proj { max-width: 42vw; padding: 6px; }
   .proj small { display: none; }
   .tbtn span, .seg button span { display: none; }
   .tbtn { padding: 8px; }
   .seg button { padding: 6px 9px; }
   .seg .desk { display: none; }
+  #view-seg { display: none; }
+  .steps { order: 10; flex-basis: 100%; margin: 0 -6px; padding: 4px 6px 6px; gap: 2px; justify-content: space-between; border-top: 1px solid var(--line); }
+  .step { padding: 4px 8px 4px 4px; gap: 4px; font-size: 12px; flex: 1; justify-content: center; min-width: 0; }
+  .step span { overflow: hidden; text-overflow: ellipsis; }
+  .step-sep { display: none; }
+  .handoff-cta { bottom: calc(90px + env(safe-area-inset-bottom)); padding: 11px 16px; font-size: 14px; }
+  .handoff .ho-sum { grid-template-columns: 1fr; }
+  .cart-styles { grid-template-columns: repeat(4, 1fr); }
   .tb [data-act="save"] { display: none; }
   .rail { position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); flex-direction: row; overflow-x: auto; padding: 4px; border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow); z-index: 20; scrollbar-width: none; }
   .rail::-webkit-scrollbar { display: none; }
@@ -360,6 +405,8 @@ body.pseudo-full .pane3d { position: fixed; inset: 0; z-index: 30; }
   .props { width: 270px; }
   .tbtn span { display: none; }
   .tbtn.primary span { display: inline; }
+  .step span { display: none; }
+  .step.on span { display: inline; }
   .stage[data-view="split"] { grid-template-columns: 1fr 1fr; }
 }
 .dev { display: inline-block; padding: 1px 7px; margin-right: 4px; border-radius: 999px; background: #fff3d6; color: #8a5a00; font-size: 11px; font-weight: 700; }

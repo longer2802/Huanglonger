@@ -2,15 +2,16 @@
 import { CATALOG, spec, isZone } from "./catalog";
 import { axes, corners, edges, nearestEdge, normRot, pointInPoly, polysOverlap, spacePoly, snapTo, clamp, round, type P2 } from "./geom";
 import { styleByKey } from "./styles";
-import type { Brand, Mode, Project, SObj, Scheme, Space, Station } from "./types";
+import type { Brand, FacadeSettings, Mode, Project, SObj, Scheme, Space, Station } from "./types";
 
 let seq = 0;
 export const uid = (p = "o") => `${p}${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
-export const MODE_NAMES: Record<Mode, string> = { interior: "室內店面＋外觀", cart: "行動攤車", booth: "市集攤位" };
+export const MODE_NAMES: Record<Mode, string> = { interior: "室內店面＋外觀", arcade: "騎樓攤車", cart: "行動攤車", booth: "市集攤位" };
 export const KINDS: Record<Mode, string[]> = {
   interior: ["早餐店", "咖啡廳", "飲料店", "小吃店", "餐廳", "零售店", "美容工作室", "辦公室", "自訂空白空間"],
+  arcade: ["早餐攤車", "雞蛋糕攤車", "咖啡攤車", "飲料攤車", "日式屋台", "夜市小吃", "自訂"],
   cart: ["早餐攤車", "雞蛋糕攤車", "咖啡攤車", "飲料攤車", "夜市攤車", "行動餐車", "自訂攤車"],
   booth: ["2×2公尺", "3×3公尺", "3×6公尺", "自訂尺寸"],
 };
@@ -39,6 +40,36 @@ export const BREAKFAST_STATIONS: Station[] = [
   { id: "st7", name: "出餐", sec: null },
 ];
 
+export function defaultFacade(mode: Mode = "interior"): FacadeSettings {
+  return {
+    wallMat: "tile-white",
+    wallColor: "#ece7dd",
+    frameColor: "#2f3432",
+    storefront: "shutter",
+    arcade: mode === "arcade",
+    pillars: true,
+    pillarSpacing: 4,
+    pillarW: 0.5,
+    pillarMat: "tile-white",
+    pillarColor: "#d9d3c7",
+    floorMat: "tile-retro",
+    floorColor: "#cbbfa9",
+    ceiling: true,
+    ceilColor: "#efebe3",
+    upper: mode === "arcade" ? 1 : 0,
+    upperColor: "#e6e0d4",
+    street: true,
+    walkway: 1.2,
+    stallRef: false,
+  };
+}
+
+/** 舊資料沒有外觀設定時補上預設值 */
+export const facadeOf = (s: Scheme, mode: Mode = "interior"): FacadeSettings => {
+  if (!s.facade) s.facade = defaultFacade(mode);
+  return s.facade;
+};
+
 export function makeScheme(space: Space, name = "方案A"): Scheme {
   return {
     id: uid("s"),
@@ -57,6 +88,7 @@ export function makeScheme(space: Space, name = "方案A"): Scheme {
 
 export function makeProject(mode: Mode, kind: string, name: string, space: Space): Project {
   const s = makeScheme(space);
+  s.facade = defaultFacade(mode);
   const now = new Date().toISOString();
   return { app: "store-designer", version: 2, id: uid("p"), name, mode, kind, brand: defaultBrand(), schemes: [s], active: s.id, views: [], createdAt: now, updatedAt: now };
 }

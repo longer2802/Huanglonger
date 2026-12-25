@@ -3,7 +3,8 @@
  * 尺寸是示範用，不是真實店面測量資料；Logo 與吉祥物是可替換的文字占位素材。
  * 工作站作業秒數與每日單量是「示範數值」，請依實際情況修改。
  */
-import { makeObj, makeProject, makeSpace, settle, CART_STATIONS, clone, uid, BREAKFAST_STATIONS } from "./model";
+import { applyArcadeLayout, applyCartStyle } from "./arcade";
+import { facadeOf, makeObj, makeProject, makeSpace, settle, CART_STATIONS, clone, uid, BREAKFAST_STATIONS } from "./model";
 import { styleByKey } from "./styles";
 import type { Decal, Project, SObj, Scheme } from "./types";
 
@@ -187,10 +188,45 @@ export function starter(p: Project) {
     put(s, "glassdoor", Math.min(1, w / 4), d);
     put(s, "bigwindow", w * 0.62, d, { w: Math.min(1.8, w * 0.4) });
     put(s, "sign", w / 2, d + 0.2, { w: Math.min(3.6, w * 0.85), h: 0.5, y: Math.min(2.48, s.space.h - 0.6), props: { style: "flat" } });
+  } else if (p.mode === "arcade") {
+    const cart = makeObj("cart", s.space.w / 2, 0.8 + 0.45, { name: p.kind });
+    const key = p.kind === "日式屋台" ? "yatai" : p.kind === "咖啡攤車" ? "coffee" : p.kind === "夜市小吃" ? "steel" : p.kind === "飲料攤車" ? "kiosk" : "classic";
+    applyCartStyle(cart, key, p.brand);
+    s.objects.push(cart);
+    settle(s, cart);
+    applyArcadeLayout(s, "arcade", "wall", p.brand);
   } else if (p.mode === "cart") {
     put(s, "cart", s.space.w / 2, s.space.d / 2, { props: { canopy: true, wheels: 4 } });
   } else {
     put(s, "tent", s.space.w / 2, s.space.d / 2, { w: s.space.w, d: s.space.d });
     put(s, "booth-table", s.space.w / 2, s.space.d - 0.5, { w: Math.min(1.8, s.space.w - 0.4) });
   }
+}
+
+/** 騎樓攤車示範：店門口騎樓擺一台早餐攤車，旁邊小冰箱、兩張摺疊桌 */
+export function demoArcade(img: DemoImages): Project {
+  const sp = makeSpace(6.4, 3.6, 3.2, false);
+  const p = makeProject("arcade", "早餐攤車", "艾格森騎樓攤車（示範）", sp);
+  p.demo = true;
+  p.brand = { ...p.brand, ...EGG_BRAND, logoId: img.logo, menuId: img.menu, mascotId: img.mascot };
+  const s = p.schemes[0];
+  s.name = "方案A：攤車＋座位區";
+  s.style = clone(styleByKey("forest").s);
+  const f = facadeOf(s, "arcade");
+  f.storefront = "shutter";
+  f.upper = 2;
+  f.walkway = 1.2;
+  s.note = "示範：騎樓寬 6.4 公尺、深 3.6 公尺、淨高 3.2 公尺；攤車 180×90 公分。騎樓能否擺攤請先向所在縣市確認。";
+  const cart = makeObj("cart", 2, 1.3, { name: "艾格森攤車" });
+  applyCartStyle(cart, "classic", p.brand);
+  cart.props = { ...cart.props, signText: "艾格森蛋餅", stringLights: true };
+  s.objects.push(cart);
+  settle(s, cart);
+  put(s, "griddle", 1.9, 1.25, { name: "煎台" });
+  put(s, "urn", 2.6, 1.15, { name: "紅茶桶" });
+  put(s, "pos", 1.3, 1.5, { name: "POS機", rot: 180 });
+  applyArcadeLayout(s, "arcade", "seating", p.brand);
+  decal(s, cart.id, img.menu, { face: "right", u: 0.5, v: 0.5, w: 0.6, aspect: 0.75, name: "側面菜單" });
+  decal(s, cart.id, img.logo, { face: "front", u: 0.2, v: 0.5, w: 0.3, name: "攤車正面 Logo" });
+  return p;
 }

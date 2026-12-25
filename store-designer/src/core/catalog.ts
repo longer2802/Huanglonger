@@ -24,7 +24,7 @@ export interface CatItem {
   modes?: string[];
   /** 座位數（多方案比較用） */
   seats?: number;
-  /** 屬於大型設備，動線會繞開 */
+  /** 屬於大型、固定的設備 */
   solid?: boolean;
   /** 有門片，需要開門空間（空間檢查用） */
   door?: boolean;
@@ -91,6 +91,7 @@ export const CATALOG: CatItem[] = [
   { type: "bigwindow", name: "落地窗", cat: "裝潢物件", w: 1.8, d: 0.1, h: 2.3, mount: "opening", y: 0.15, kw: "玻璃 窗戶" },
   { type: "glasswall", name: "玻璃隔間", cat: "裝潢物件", w: 2.0, d: 0.06, h: 2.4, mount: "floor", kw: "隔間" },
   { type: "innerwall", name: "隔間牆", cat: "裝潢物件", w: 2.0, d: 0.12, h: 2.6, mount: "floor", solid: true, kw: "牆" },
+  { type: "shutter", name: "鐵捲門", cat: "裝潢物件", w: 3.0, d: 0.16, h: 2.6, mount: "opening", kw: "捲門 店面 開放" },
   { type: "pillar", name: "柱子", cat: "裝潢物件", w: 0.4, d: 0.4, h: 3.0, mount: "floor", solid: true, kw: "樑柱" },
   { type: "pendant", name: "吊燈", cat: "裝潢物件", w: 0.35, d: 0.35, h: 0.9, mount: "ceiling", kw: "燈" },
   { type: "track", name: "軌道燈", cat: "裝潢物件", w: 1.5, d: 0.1, h: 0.2, mount: "ceiling", kw: "燈" },
@@ -106,7 +107,14 @@ export const CATALOG: CatItem[] = [
   { type: "awning", name: "遮雨棚", cat: "裝潢物件", w: 3.0, d: 1.0, h: 0.45, mount: "facade", y: 2.2, kw: "雨遮" },
   { type: "outtable", name: "戶外座位", cat: "裝潢物件", w: 0.7, d: 0.7, h: 0.75, mount: "floor", seats: 2, kw: "陽傘 戶外桌" },
   // ── 攤車與市集
-  { type: "cart", name: "行動攤車", cat: "攤車與市集", w: 2.4, d: 1.1, h: 0.95, mount: "floor", platform: true, solid: true, kw: "攤車 餐車" , opBack: true },
+  { type: "cart", name: "攤車", cat: "攤車與市集", w: 1.8, d: 0.9, h: 0.95, mount: "floor", platform: true, solid: true, kw: "攤車 餐車" , opBack: true },
+  { type: "minifridge", name: "小冰箱（玻璃門）", cat: "攤車與市集", w: 0.55, d: 0.55, h: 1.0, mount: "floor", solid: true, door: true, kw: "飲料櫃 冷藏 冰箱" },
+  { type: "cooler", name: "冰桶", cat: "攤車與市集", w: 0.6, d: 0.38, h: 0.42, mount: "floor", kw: "保冷箱 冰箱" },
+  { type: "foldtable", name: "摺疊桌", cat: "攤車與市集", w: 0.8, d: 0.6, h: 0.7, mount: "floor", seats: 0, kw: "小桌 桌子" },
+  { type: "plasticstool", name: "塑膠椅", cat: "攤車與市集", w: 0.32, d: 0.32, h: 0.45, mount: "floor", seats: 1, kw: "板凳 椅子" },
+  { type: "umbrella", name: "大陽傘", cat: "攤車與市集", w: 2.0, d: 2.0, h: 2.3, mount: "floor", kw: "遮陽傘" },
+  { type: "flag", name: "廣告旗", cat: "攤車與市集", w: 0.5, d: 0.4, h: 2.6, mount: "floor", kw: "旗幟 羽毛旗" },
+  { type: "queue", name: "排隊欄柱", cat: "攤車與市集", w: 1.6, d: 0.35, h: 0.95, mount: "floor", kw: "伸縮欄 排隊 動線" },
   { type: "foodtruck", name: "行動餐車", cat: "攤車與市集", w: 4.2, d: 1.9, h: 2.5, mount: "floor", solid: true, kw: "餐車 貨車" },
   { type: "tent", name: "帳篷", cat: "攤車與市集", w: 3.0, d: 3.0, h: 2.6, mount: "floor", kw: "棚子 市集" },
   { type: "booth-table", name: "展示桌（含桌巾）", cat: "攤車與市集", w: 1.8, d: 0.6, h: 0.75, mount: "floor", platform: true, solid: true, surface: true, kw: "桌巾 摺疊桌" , opBack: true },

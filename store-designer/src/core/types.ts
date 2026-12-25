@@ -5,7 +5,8 @@
  * rot = 0 時，物件的正面朝向 +z（朝店門口）。
  */
 
-export type Mode = "interior" | "cart" | "booth";
+/** interior：室內店面＋外觀；arcade：騎樓攤車（攤車擺在店門口騎樓）；cart：行動攤車；booth：市集攤位 */
+export type Mode = "interior" | "arcade" | "cart" | "booth";
 export type Face = "front" | "back" | "left" | "right" | "top";
 /** floor：放地上；top：可以放在工作檯上；wall：掛室內牆；facade：掛外牆；ceiling：吊天花板；opening：門窗開口 */
 export type Mount = "floor" | "top" | "wall" | "facade" | "ceiling" | "opening";
@@ -136,6 +137,37 @@ export interface CheckSettings {
   detour: number;
 }
 
+/** 店面外觀與騎樓（外牆、店面門面、柱子、騎樓地面與天花、樓上樓層、人行道） */
+export interface FacadeSettings {
+  wallMat: string;
+  wallColor: string;
+  /** 門框、窗框、鐵捲門顏色 */
+  frameColor: string;
+  /** 騎樓攤車模式：攤車後方店家的門面 */
+  storefront: "glass" | "shutter" | "wood" | "open";
+  /** 室內店面：店門口是騎樓（有柱子、天花） */
+  arcade: boolean;
+  pillars: boolean;
+  /** 柱子間距（公尺） */
+  pillarSpacing: number;
+  pillarW: number;
+  pillarMat: string;
+  pillarColor: string;
+  floorMat: string;
+  floorColor: string;
+  ceiling: boolean;
+  ceilColor: string;
+  /** 樓上樓層數（0～3） */
+  upper: number;
+  upperColor: string;
+  /** 顯示人行道路緣與馬路 */
+  street: boolean;
+  /** 騎樓行人通道淨寬門檻（公尺） */
+  walkway: number;
+  /** 顯示臺北市攤架尺寸參考提醒 */
+  stallRef: boolean;
+}
+
 export interface SavedView {
   id: string;
   name: string;
@@ -155,6 +187,7 @@ export interface Scheme {
   stations: Station[];
   ops: OpsSettings;
   checks: CheckSettings;
+  facade?: FacadeSettings;
   renoBudget: number | null;
   note: string;
   thumbId?: string;
@@ -178,6 +211,8 @@ export interface Project {
   demo?: boolean;
   /** 從舊版平面圖轉入 */
   importedFrom?: string;
+  /** 已完成「平面圖交接到 3D」的時間 */
+  handoff?: string;
 }
 
 export interface ImageRec {

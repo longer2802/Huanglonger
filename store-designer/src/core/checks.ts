@@ -5,8 +5,9 @@
 import { spec, isZone, isSeat, isTable } from "./catalog";
 import { axes, corners, edges, pointInPoly, polyDistance, polysOverlap, type P2 } from "./geom";
 import { byId, heightOverlap, mountOf, overlaps, polyOf } from "./model";
-import type { FlowResult } from "./flow";
-import type { Scheme, SObj } from "./types";
+import type { Mode, Scheme, SObj } from "./types";
+import { arcadeZone, walkway, isCart, cartTotalH } from "./arcade";
+import { facadeOf } from "./model";
 
 export type Level = "ok" | "warn" | "error";
 export interface Issue {
@@ -27,7 +28,7 @@ function frontZone(o: SObj, depth: number, widthScale = 1): P2[] {
   return corners({ x: o.x + az[0] * (o.d / 2 + depth / 2), z: o.z + az[1] * (o.d / 2 + depth / 2), w: o.w * widthScale, d: depth, rot: o.rot });
 }
 
-export function runChecks(s: Scheme, flow?: FlowResult | null): Issue[] {
+export function runChecks(s: Scheme, mode: Mode = "interior"): Issue[] {
   const out: Issue[] = [];
   const poly = polyOf(s);
   const objs = s.objects.filter(visible);
@@ -139,11 +140,42 @@ export function runChecks(s: Scheme, flow?: FlowResult | null): Issue[] {
     }
   }
 
-  // 7~9. 動線
-  if (flow) {
-    if (flow.crossings.length) out.push({ level: "warn", title: "顧客與員工動線交叉", detail: `有 ${flow.crossings.length} 個交叉點，尖峰時段可能互相干擾。`, ids: [], at: flow.crossings[0] });
-    for (const l of flow.staffLegs) if (l.len !== null && l.straight > 0.5 && l.len / l.straight > s.checks.detour) out.push({ level: "warn", title: "工作站繞行過遠", detail: `${l.from} → ${l.to} 實際要走 ${l.len.toFixed(1)} 公尺，是直線距離的 ${(l.len / l.straight).toFixed(1)} 倍。`, ids: [], at: l.pts[Math.floor(l.pts.length / 2)] });
-    for (const u of flow.unreachable) out.push({ level: "error", title: "工作站無法抵達", detail: `${u}：找不到可以走的路，可能被設備或牆擋住。`, ids: [] });
+  // 12. 騎樓：行人通道、柱子、範圍、淨高、攤架尺寸參考
+  const z = arcadeZone(s, mode);
+  if (z) {
+    const f = facadeOf(s, mode);
+    const w = walkway(s, z);
+    if (w.width + 1e-6 < f.walkway)
+      out.push({ level: "warn", title: "騎樓行人通道不足", detail: `騎樓目前最寬的連續通道只有 ${Math.round(w.width * 100)} 公分，少於設定的 ${Math.round(f.walkway * 100)} 公分。騎樓是公共通行空間，請留通道給行人。`, ids: [], at: [(z.x0 + z.x1) / 2, (w.z0 + w.z1) / 2 || (z.z0 + z.z1) / 2] });
+    const pw = f.pillarW;
+    const pillarBoxes = z.pillars.map((x) => ({ x, z: z.z1 - pw / 2, w: pw, d: pw, rot: 0, y: 0, h: s.space.h }));
+    for (const o of floor) {
+      if (isZone(o.type)) continue;
+      const cs = corners(o, -0.005);
+      for (const pb of pillarBoxes)
+        if (overlaps(o, pb as SObj)) {
+          out.push({ level: "error", title: "與騎樓柱子重疊", detail: `「${o.name}」壓到騎樓柱子，請移開。`, ids: [o.id], at: [pb.x, pb.z] });
+          break;
+        }
+      if (mode === "arcade") {
+        const zs = cs.map((c) => c[1]);
+        const xs = cs.map((c) => c[0]);
+        if (Math.max(...zs) > z.z1 + 0.01 && !["flag"].includes(o.type)) out.push({ level: "error", title: "超出騎樓", detail: `「${o.name}」超出騎樓外緣，佔到人行道或馬路。`, ids: [o.id], at: [o.x, z.z1] });
+        else if (Math.min(...zs) < z.z0 - 0.01) out.push({ level: "error", title: "壓到後方店面", detail: `「${o.name}」超過騎樓後緣，壓到店面牆或門口。`, ids: [o.id], at: [o.x, z.z0] });
+        else if (Math.min(...xs) < z.x0 - 0.01 || Math.max(...xs) > z.x1 + 0.01) out.push({ level: "warn", title: "超出騎樓範圍", detail: `「${o.name}」超出設定的騎樓寬度，可能佔到隔壁店家的騎樓。`, ids: [o.id], at: [o.x, o.z] });
+      }
+      // 後方店面出入口淨空
+      if (mode === "arcade" && z.door && !o.parentId && o.h > 0.05) {
+        const door = { x: (z.door[0] + z.door[1]) / 2, z: z.z0 + 0.45, w: Math.max(0.9, (z.door[1] - z.door[0]) * 0.5), d: 0.9, rot: 0, y: 0, h: 2 };
+        if (overlaps(o, door as SObj) && !isCart(o)) out.push({ level: "warn", title: "擋住店面出入口", detail: `「${o.name}」擋在後方店面門口前，進出可能受影響。`, ids: [o.id], at: [door.x, door.z] });
+      }
+    }
+    for (const c of objs.filter(isCart)) {
+      const th = cartTotalH(c);
+      if (th > s.space.h - 0.02) out.push({ level: "error", title: "攤車比騎樓天花高", detail: `「${c.name}」含遮棚高 ${Math.round(th * 100)} 公分，騎樓淨高只有 ${Math.round(s.space.h * 100)} 公分。`, ids: [c.id], at: [c.x, c.z] });
+      if (f.stallRef && (c.w > 1.5 + 1e-6 || c.d > 1.0 + 1e-6 || th > 2.0 + 1e-6))
+        out.push({ level: "warn", title: "超過攤架參考尺寸", detail: `「${c.name}」${Math.round(c.w * 100)}×${Math.round(c.d * 100)}×${Math.round(th * 100)} 公分，大於臺北市攤販管理規定的飲食攤架參考（長 150×寬 100×高 200 公分）。實際規定依各縣市與核准內容為準。`, ids: [c.id], at: [c.x, c.z] });
+    }
   }
 
   // 去除重複

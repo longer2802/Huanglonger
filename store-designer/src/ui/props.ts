@@ -1,4 +1,5 @@
 /** 右側屬性面板：只有選取物件或貼圖時才出現 */
+import { cartStyle } from "../core/arcade";
 import type { App } from "./app";
 import { byId, mountOf, isPlatform, childrenOf } from "../core/model";
 import { spec, isZone } from "../core/catalog";
@@ -50,13 +51,14 @@ export function renderProps(app: App): string {
     <p class="note">${{ floor: "放在地面", top: "桌上型：拖到工作檯上會自動放上去", wall: "掛在室內牆，拖曳時自動貼牆", facade: "掛在店面外牆", ceiling: "吊在天花板", opening: "嵌在牆上的門窗開口" }[m]}</p></div>
   ${signLike ? signProps(app, o) : ""}
   ${o.type === "door" || o.type === "glassdoor" ? `<div class="grp"><h4>開門方向</h4>${sel("op.swing", "門往哪裡開", p.swing ?? "in", [["in", "往室內開"], ["out", "往室外開"], ["slide", "橫拉門"]])}${chk("op.flip", "門軸在另一側", !!p.flip)}</div>` : ""}
-  ${o.type === "cart" ? `<div class="grp"><h4>攤車</h4>${chk("op.canopy", "加上遮陽棚", p.canopy !== false)}${color("op.canopyColor", "遮陽棚顏色", p.canopyColor ?? app.p.brand.secondary)}${sel("op.wheels", "輪子", String(p.wheels ?? 4), [["2", "2 輪"], ["4", "4 輪"]])}</div>` : ""}
+  ${o.type === "cart" ? `<div class="grp"><h4>攤車：${esc(cartStyle(p.style).name)}</h4><p class="note">款式、遮棚、招牌、暖簾等細部設計在「外觀」面板。</p><button class="btn" data-act="open-facade">${icon("store", 16)} 設計攤車外觀</button></div>` : ""}
+  ${o.type === "shutter" ? `<div class="grp"><h4>鐵捲門</h4>${chk("op.open", "拉起（營業中）", p.open !== false)}</div>` : ""}
+  ${["flag"].includes(o.type) ? `<div class="grp"><h4>旗面文字</h4>${txt("op.text", "文字（空白＝品牌名稱）", p.text ?? "", app.p.brand.nameZh)}</div>` : ""}
   ${zone ? "" : `<div class="grp"><h4>外觀</h4><div class="grid2">${color("o.color", "主要顏色", o.color ?? sp.color ?? "#cccccc")}${color("o.color2", "輔助顏色", o.color2 ?? sp.color2 ?? "#999999")}</div>
     ${sel("o.material", "材質", o.material ?? "", [["", "預設"], ...MATERIALS.map((x) => [x.key, x.name] as [string, string])])}
     <div class="row">${o.texture ? `<img class="tex-prev" data-img="${o.texture}" alt="">` : ""}<button class="btn sm" data-act="obj-texture">${icon("image", 14)} ${o.texture ? "更換正面圖片" : "正面貼照片"}</button>${o.texture ? `<button class="ib" data-act="obj-texture-clear" title="移除圖片">${icon("trash", 14)}</button>` : ""}</div>
     ${o.type === "custom" ? `<p class="note">照片只是外觀參考貼圖，不會自動轉成精準 3D 模型。</p>` : ""}</div>`}
-  ${zone ? "" : `<div class="grp"><h4>營運</h4>${sel("o.stationId", "綁定工作站", o.stationId ?? "", [["", "不綁定"], ...s.stations.map((x) => [x.id, x.name] as [string, string])])}
-    ${num(app, "o.price", "設備價格（自行輸入）", o.price ?? NaN, { raw: true, suffix: "元" })}</div>`}
+  ${zone ? "" : `<div class="grp"><h4>預算</h4>${num(app, "o.price", "設備價格（自行輸入）", o.price ?? NaN, { raw: true, suffix: "元" })}</div>`}
   ${isPlatform(o) ? `<p class="note">${icon("layers", 14)} 這是工作檯／平台，可以把煎台、烤箱、湯桶等桌上型設備放上去。</p>` : ""}
   <p class="note small">尺寸是參考值，請依實際設備型錄確認。</p>
   </div>`;

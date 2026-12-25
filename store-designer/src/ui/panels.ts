@@ -1,10 +1,9 @@
-/** 左側工具面板（空間、設備、家具、裝潢、品牌、材質、燈光、動線、我的素材、方案、檢查、專案、匯出） */
+/** 左側工具面板（空間、設備、家具、裝潢、外觀、品牌、材質、燈光、我的素材、方案、檢查、專案、匯出） */
 import type { App } from "./app";
 import { CATALOG, searchCatalog, spec, isZone } from "../core/catalog";
 import { MATERIALS, STYLES, matName } from "../core/styles";
 import { m2ToPing, pingToM2, polyArea, round, sizeFromPing, lPoly } from "../core/geom";
 import { byId, clone, makeProject, makeSpace, MODE_NAMES, KINDS, polyOf, settle, uid, seatCount, mountOf, makeObj, restack } from "../core/model";
-import { fmtSec, stationObj } from "../core/flow";
 import { DISCLAIMER } from "../core/checks";
 import { starter } from "../core/demos";
 import { allEquip, allImages, deleteEquip, deleteImage, putEquip, putImage, putProject, saveSettings, blobToDataURL, dataURLToBlob } from "../core/store";
@@ -16,25 +15,28 @@ import { icon } from "./icons";
 import { $, $$, esc, download, fmtTime, pickFile, fileBase } from "./util";
 import { exportPng, exportPdf, exportCsv, RES_PRESETS } from "./exporter";
 import { showTutorial } from "./tutorial";
+import { goStep, openHandoff, confirmHandoff, type StepKey } from "./steps";
+import { facadePanel, facadeInput, FACADE_ACTIONS } from "./facade";
 import type { Mode, MyEquip, Project, SObj, Decal, Face, ImageRec } from "../core/types";
 import { isMobile, type CamPreset } from "../render/scene3d";
 
-export type PanelKey = "space" | "equip" | "furn" | "decor" | "brand" | "material" | "light" | "flow" | "assets" | "schemes" | "checks" | "projects" | "export";
+export type PanelKey = "space" | "equip" | "furn" | "decor" | "facade" | "brand" | "material" | "light" | "assets" | "schemes" | "checks" | "projects" | "export";
 
-export const PANELS: { key: PanelKey; name: string; icon: string; rail: boolean }[] = [
-  { key: "space", name: "空間", icon: "space", rail: true },
-  { key: "equip", name: "設備", icon: "fridge", rail: true },
-  { key: "furn", name: "家具", icon: "chair", rail: true },
-  { key: "decor", name: "裝潢", icon: "decor", rail: true },
-  { key: "brand", name: "品牌", icon: "brand", rail: true },
-  { key: "material", name: "材質", icon: "palette", rail: true },
-  { key: "light", name: "燈光", icon: "light", rail: true },
-  { key: "flow", name: "動線", icon: "route", rail: true },
-  { key: "assets", name: "我的素材", icon: "assets", rail: true },
-  { key: "schemes", name: "方案", icon: "schemes", rail: false },
-  { key: "checks", name: "檢查", icon: "check", rail: false },
-  { key: "projects", name: "專案", icon: "store", rail: false },
-  { key: "export", name: "匯出", icon: "download", rail: false },
+type StepK = "plan" | "3d" | "facade";
+export const PANELS: { key: PanelKey; name: string; icon: string; rail: boolean; steps: StepK[]; modes?: Mode[] }[] = [
+  { key: "space", name: "空間", icon: "space", rail: true, steps: ["plan"] },
+  { key: "facade", name: "外觀", icon: "store", rail: true, steps: ["facade"] },
+  { key: "equip", name: "設備", icon: "fridge", rail: true, steps: ["plan", "3d", "facade"] },
+  { key: "furn", name: "家具", icon: "chair", rail: true, steps: ["plan", "3d", "facade"] },
+  { key: "decor", name: "裝潢", icon: "decor", rail: true, steps: ["plan", "3d", "facade"] },
+  { key: "checks", name: "檢查", icon: "check", rail: true, steps: ["plan"] },
+  { key: "brand", name: "品牌", icon: "brand", rail: true, steps: ["3d", "facade"] },
+  { key: "material", name: "材質", icon: "palette", rail: true, steps: ["3d", "facade"] },
+  { key: "light", name: "燈光", icon: "light", rail: true, steps: ["3d"] },
+  { key: "assets", name: "我的素材", icon: "assets", rail: true, steps: ["3d", "facade"] },
+  { key: "schemes", name: "方案", icon: "schemes", rail: false, steps: [] },
+  { key: "projects", name: "專案", icon: "store", rail: false, steps: [] },
+  { key: "export", name: "匯出", icon: "download", rail: false, steps: [] },
 ];
 
 // ───────── 共用小元件
@@ -58,7 +60,6 @@ export function renderPanel(app: App, k: PanelKey, softOnly = false): string {
   if (softOnly) {
     // 只更新結果區塊（輸入框保留）
     const r = document.querySelector("#drawer [data-live]");
-    if (r && k === "flow") r.innerHTML = flowResults(app);
     if (r && k === "checks") r.innerHTML = checkList(app);
     if (r && k === "schemes") r.innerHTML = compareTable(app);
     return "";
@@ -210,50 +211,6 @@ function lightPanel(app: App) {
   </div>`;
 }
 
-// ───────── 動線與營運
-
-function flowPanel(app: App) {
-  const s = app.s;
-  const ops = s.ops;
-  const stations = s.ops.sequence.map((id) => s.stations.find((x) => x.id === id)).filter(Boolean) as typeof s.stations;
-  const rest = s.stations.filter((x) => !s.ops.sequence.includes(x.id));
-  const stRow = (st: (typeof s.stations)[number], i: number, inSeq: boolean) => {
-    const bound = stationObj(s, st.id);
-    return `<div class="st-row ${bound.length ? "" : "unbound"}"><b>${inSeq ? i + 1 : "－"}</b><input type="text" data-in="stn.${st.id}.name" value="${esc(st.name)}"><div class="inp"><input type="number" min="0" data-in="stn.${st.id}.sec" value="${st.sec ?? ""}" placeholder="待設定"><em>秒</em></div>
-      <span class="bind" title="${esc(bound.map((o) => o.name).join("、"))}">${bound.length ? `${bound.length} 台` : "未綁定"}</span>
-      ${inSeq ? `<button class="ib" data-act="seq-up" data-k="${st.id}" ${i === 0 ? "disabled" : ""}>${icon("chevu", 14)}</button><button class="ib" data-act="seq-down" data-k="${st.id}" ${i === stations.length - 1 ? "disabled" : ""}>${icon("chevd", 14)}</button><button class="ib" data-act="seq-out" data-k="${st.id}" title="移出流程">${icon("minus", 14)}</button>` : `<button class="ib" data-act="seq-in" data-k="${st.id}" title="加入流程">${icon("plus", 14)}</button><button class="ib" data-act="st-del" data-k="${st.id}">${icon("trash", 14)}</button>`}</div>`;
-  };
-  return `${head("營運動線", "綁定工作站、計算移動距離與產能")}<div class="dbody">
-  ${chk("flow.show", "在 2D／3D 顯示動線", app.showFlow)}
-  <div class="legend"><i class="lg staff"></i>員工作業<i class="lg cust"></i>顧客點餐<i class="lg pick"></i>顧客取餐<i class="lg deliv"></i>外送取餐<i class="lg supply"></i>食材補給<i class="lg cross"></i>交叉點</div>
-  ${sec("工作站與順序", `<p class="note">選取設備後，在右側面板「工作站」把它綁到某一站。每站作業秒數請填實際量測值。</p>${stations.map((st, i) => stRow(st, i, true)).join("")}${rest.map((st) => stRow(st, 0, false)).join("")}<button class="btn sm" data-act="st-add">${icon("plus", 14)} 新增工作站</button>`)}
-  ${sec("營運設定", `<div class="grid2">${num(app, "ops.staff", "員工人數", ops.staff, { raw: true, min: 1, suffix: "人" })}${num(app, "ops.speed", "員工移動速度", ops.speed, { raw: true, step: 0.1, suffix: "公尺/秒" })}${num(app, "ops.ordersPerDay", "每日訂單數", ops.ordersPerDay ?? NaN, { raw: true, suffix: "單" })}${num(app, "ops.openHours", "每日營業時數", ops.openHours, { raw: true, step: 0.5, suffix: "小時" })}${num(app, "ops.tripsPerLeg", "每段路每單走幾次", ops.tripsPerLeg, { raw: true, step: 1, min: 1, suffix: "次" })}</div>
-    ${chk("ops.includeMove", "移動時間納入營運模擬", ops.includeMove)}
-    <p class="note">關閉時，出餐時間與產能只用各站作業秒數計算（與不考慮動線的原本算法相同）。</p>`)}
-  <div data-live>${flowResults(app)}</div>
-  ${sec("3D 營運播放", `<p class="note">用簡單的人物模型播放前 15 分鐘：員工依工作站順序移動、作業，顧客進門點餐、等候取餐。</p><p class="note"><span class="dev">開發中</span> 排隊人數與等候時間統計圖</p><button class="btn primary" data-act="play-start">${icon("play", 16)} 開始播放</button>`)}
-  ${sec("與原本的餐飲營運模擬器互通", `<p class="note">原本的「餐飲營運模擬器」完全沒有被修改。可以把這個方案的地面配置與工作站下載成它能匯入的平面圖檔，在原系統做完整的離散事件模擬。</p><button class="btn" data-act="export-legacy">${icon("download", 16)} 下載給營運模擬器的平面圖（JSON）</button>`, false)}
-  </div>`;
-}
-
-function flowResults(app: App) {
-  const f = app.flow;
-  if (!f) return "<p class='note'>計算中…</p>";
-  const m = (v: number | null, unit: string, d = 1) => (v === null ? `<em class="tbd">待設定</em>` : `${v.toFixed(d)} ${unit}`);
-  return `<div class="metrics">
-    <div><span>每筆訂單移動距離</span><b>${m(f.perOrderM, "公尺")}</b></div>
-    <div><span>每日累積移動距離</span><b>${m(f.perDayM, "公尺", 0)}</b></div>
-    <div><span>每日移動時間</span><b>${m(f.perDayMin, "分鐘", 0)}</b></div>
-    <div><span>平均出餐時間</span><b>${f.leadSec === null ? `<em class="tbd">待設定</em>` : fmtSec(f.leadSec)}</b></div>
-    <div><span>每小時產能</span><b>${f.capacityPerHour === null ? `<em class="tbd">待設定</em>` : `${f.capacityPerHour} 單`}</b></div>
-    <div><span>工作站瓶頸</span><b>${f.bottleneck ?? `<em class="tbd">待設定</em>`}</b></div>
-    <div><span>空間使用率</span><b>${f.spaceUse}%</b><small>地面設備佔地 ÷ 室內面積</small></div>
-  </div>
-  ${f.utilization.length ? `<div class="util">${f.utilization.map((u) => `<div><span>${esc(u.station)}</span><i style="--p:${Math.min(100, u.pct ?? 0)}%" class="${(u.pct ?? 0) > 85 ? "hi" : ""}"></i><b>${u.pct === null ? "待設定" : u.pct + "%"}</b></div>`).join("")}<small>設備使用率＝平均每小時單量 × 作業秒數 ÷（3600 × 設備台數）</small></div>` : ""}
-  ${f.staffLegs.length ? `<div class="legs">${f.staffLegs.map((l) => `<div><span>${esc(l.from)} → ${esc(l.to)}</span><b>${l.len === null ? "走不到" : l.len.toFixed(2) + " m"}</b></div>`).join("")}</div>` : ""}
-  ${f.missing.length ? `<div class="missing">${icon("check", 14)} 暫無法估算：${f.missing.map(esc).join("；")}</div>` : ""}`;
-}
-
 // ───────── 我的素材
 
 let imgCache: ImageRec[] | null = null;
@@ -326,8 +283,7 @@ function compareTable(app: App) {
   const p = app.p;
   const rows = p.schemes.map((s) => {
     const m = schemeMetrics(app, s);
-    const f = s.id === app.s.id ? app.flow : null;
-    return { s, m, f };
+    return { s, m };
   });
   const v = (x: number | null | undefined, unit = "", d = 1) => (x === null || x === undefined || Number.isNaN(x) ? "<em class='tbd'>待設定</em>" : `${x.toFixed(d)}${unit}`);
   const money = (x: number | null) => (x === null ? "<em class='tbd'>待設定</em>" : `$${Math.round(x).toLocaleString()}`);
@@ -337,13 +293,10 @@ function compareTable(app: App) {
     <tr><td>座位數量</td>${rows.map((r) => `<td>${r.m.seats}</td>`).join("")}</tr>
     <tr><td>工作區面積</td>${rows.map((r) => `<td>${r.m.work ? v(r.m.work, " ㎡") : "<em class='tbd'>未標示</em>"}</td>`).join("")}</tr>
     <tr><td>顧客區面積</td>${rows.map((r) => `<td>${r.m.guest ? v(r.m.guest, " ㎡") : "<em class='tbd'>未標示</em>"}</td>`).join("")}</tr>
-    <tr><td>每單移動距離</td>${rows.map((r) => `<td>${r.f ? v(r.f.perOrderM, " m") : "<small>切換到此方案計算</small>"}</td>`).join("")}</tr>
-    <tr><td>平均出餐時間</td>${rows.map((r) => `<td>${r.f ? (r.f.leadSec === null ? "<em class='tbd'>待設定</em>" : fmtSec(r.f.leadSec)) : "—"}</td>`).join("")}</tr>
-    <tr><td>每小時產能</td>${rows.map((r) => `<td>${r.f ? (r.f.capacityPerHour === null ? "<em class='tbd'>待設定</em>" : r.f.capacityPerHour + " 單") : "—"}</td>`).join("")}</tr>
     <tr><td>設備預算</td>${rows.map((r) => `<td>${money(r.m.equipBudget)}${r.m.equipBudget !== null ? `<small>${r.m.pricedCount}/${r.m.count} 項有填</small>` : ""}</td>`).join("")}</tr>
     <tr><td>裝潢預算</td>${rows.map((r) => `<td>${money(r.m.reno)}</td>`).join("")}</tr>
     <tr><td>總投入成本</td>${rows.map((r) => `<td><b>${money(r.m.total)}</b></td>`).join("")}</tr>
-  </tbody></table></div><button class="btn sm" data-act="scheme-thumbs">${icon("camera", 14)} 更新 3D 縮圖</button><p class="note">動線數據需要切換到該方案才會計算，避免背景大量運算。</p>`;
+  </tbody></table></div><button class="btn sm" data-act="scheme-thumbs">${icon("camera", 14)} 更新 3D 縮圖</button>`;
 }
 
 // ───────── 檢查
@@ -396,10 +349,9 @@ function exportPanel(app: App) {
     ["view", "3D 空間模擬圖 PNG（目前視角）", "cube"],
     ["iso", "3D 鳥瞰圖 PNG", "cube"],
     ...(mode === "interior" ? ([["front", "店面正面模擬圖", "store"], ["interior", "店面室內模擬圖", "eye"]] as [string, string, string][]) : []),
-    ...(mode === "cart" ? ([["cart-front", "攤車正面圖", "store"], ["cart-side", "攤車側面圖", "chevr"]] as [string, string, string][]) : []),
+    ...(mode === "cart" || mode === "arcade" ? ([["cart-front", mode === "arcade" ? "騎樓攤車正面圖" : "攤車正面圖", "store"], ["cart-side", "攤車側面圖", "chevr"]] as [string, string, string][]) : []),
     ...(mode === "booth" ? ([["front", "攤位正面圖", "store"]] as [string, string, string][]) : []),
     ["brand", "品牌 Logo 配置圖", "brand"],
-    ["flow", "營運動線分析圖", "route"],
   ];
   return `${head("匯出設計提案", "圖片會隱藏按鈕、格線與選取框")}<div class="dbody">
   ${sec("圖片尺寸", `<div class="chips">${RES_PRESETS.map((r) => `<button class="chip ${exportOpt.res === r.key ? "on" : ""}" data-act="res" data-k="${r.key}">${r.name}</button>`).join("")}</div>
@@ -417,13 +369,13 @@ function exportPanel(app: App) {
 
 const PANEL_RENDER: Record<PanelKey, (app: App) => string> = {
   space: spacePanel,
-  equip: (app) => libPanel(app, "設備", ["廚房設備", "營業設備", "攤車與市集"]),
+  equip: (app) => libPanel(app, "設備", app.p.mode === "interior" ? ["廚房設備", "營業設備", "攤車與市集"] : ["攤車與市集", "廚房設備", "營業設備"]),
   furn: (app) => libPanel(app, "家具", ["室內家具"]),
   decor: (app) => libPanel(app, "裝潢", ["裝潢物件", "區域"]),
   brand: brandPanel,
   material: materialPanel,
+  facade: facadePanel,
   light: lightPanel,
-  flow: flowPanel,
   assets: assetsPanel,
   schemes: schemesPanel,
   checks: checksPanel,
@@ -515,7 +467,20 @@ function applyInput(app: App, t: HTMLInputElement, live: boolean) {
     if (!live) app.commit();
     app.changed({ panel: opts.panel && !live, fields: opts.fields });
   };
+  if (facadeInput(app, ns, f, raw, n, live)) return;
   switch (ns) {
+    case "ho": {
+      // 交接清單：確認高度、離地高度
+      const [id, field] = f.split(".");
+      const o = byId(s, id);
+      if (!o || !Number.isFinite(n) || n < 0) return;
+      return edit(() => {
+        if (field === "h" && n > 0) o.h = n / 100;
+        if (field === "y") o.y = n / 100;
+        o.needsCheck = false;
+        restack(s, o);
+      }, { fields: true });
+    }
     case "o": {
       const o = app.sel ? byId(s, app.sel) : undefined;
       if (!o) return;
@@ -575,15 +540,6 @@ function applyInput(app: App, t: HTMLInputElement, live: boolean) {
         if (!Number.isFinite(n)) return;
         (s.checks as any)[f] = f === "detour" ? n : fromU(app, n);
       });
-    case "stn": {
-      const [id, field] = f.split(".");
-      const st = s.stations.find((x) => x.id === id);
-      if (!st) return;
-      return edit(() => {
-        if (field === "sec") st.sec = Number.isFinite(n) && n > 0 ? n : null;
-        else st.name = String(raw);
-      });
-    }
     case "sch":
       return edit(() => {
         if (f === "name") s.name = String(raw);
@@ -621,10 +577,6 @@ function applyInput(app: App, t: HTMLInputElement, live: boolean) {
         app.s3.cutaway = raw ? "auto" : "off";
         app.s3.updateCutaway();
       }
-      return;
-    case "flow":
-      app.showFlow = !!raw;
-      app.analyzeNow();
       return;
     case "lib":
       libQuery = String(raw);
@@ -720,6 +672,7 @@ function spaceInput(app: App, f: string, n: number, live: boolean) {
 type Act = (app: App, el: HTMLElement) => void | Promise<void>;
 
 const ACTIONS: Record<string, Act> = {
+  ...FACADE_ACTIONS,
   panel: (app, el) => app.openPanel(el.dataset.k as PanelKey),
   "close-drawer": (app) => app.closeDrawer(),
   save: (app) => app.saveNow().then(() => app.toast("已儲存到這台裝置", "ok", 1500)),
@@ -992,6 +945,9 @@ const ACTIONS: Record<string, Act> = {
     openMenuEditor(app);
   },
   "close-modal": (app) => app.closeModal(),
+  step: (app, el) => goStep(app, el.dataset.k as StepKey),
+  handoff: (app) => openHandoff(app),
+  "handoff-go": (app, el) => confirmHandoff(app, (el.dataset.k as StepKey) || "3d"),
   "brand-apply": (app) => openBrandApply(app),
   "brand-apply-go": (app) => doBrandApply(app),
   // 材質
@@ -1027,47 +983,6 @@ const ACTIONS: Record<string, Act> = {
     app.scheduleSave();
     app.renderDrawer();
   },
-  // 動線
-  "seq-up": (app, el) => app.mutate(() => moveSeq(app, el.dataset.k!, -1), { panel: true }),
-  "seq-down": (app, el) => app.mutate(() => moveSeq(app, el.dataset.k!, 1), { panel: true }),
-  "seq-out": (app, el) => app.mutate(() => (app.s.ops.sequence = app.s.ops.sequence.filter((x) => x !== el.dataset.k)), { panel: true }),
-  "seq-in": (app, el) => app.mutate(() => app.s.ops.sequence.push(el.dataset.k!), { panel: true }),
-  "st-add": (app) =>
-    app.mutate(() => {
-      const id = uid("st");
-      app.s.stations.push({ id, name: `工作站${app.s.stations.length + 1}`, sec: null });
-      app.s.ops.sequence.push(id);
-    }, { panel: true }),
-  "st-del": (app, el) =>
-    app.mutate(() => {
-      const id = el.dataset.k!;
-      app.s.stations = app.s.stations.filter((x) => x.id !== id);
-      for (const o of app.s.objects) if (o.stationId === id) o.stationId = null;
-    }, { panel: true }),
-  "play-start": (app) => {
-    if (app.view === "2d") {
-      app.view = isMobile() ? "3d" : "split";
-      app.applyView();
-    }
-    app.startPlay();
-  },
-  "play-toggle": (app) => {
-    if (!app.s3) return;
-    app.s3.playing = !app.s3.playing;
-    app.renderPlaybar();
-  },
-  "play-restart": (app) => {
-    if (!app.s3) return;
-    app.s3.playT = 0;
-    app.s3.playing = true;
-    app.renderPlaybar();
-  },
-  "play-speed": (app, el) => {
-    if (!app.s3) return;
-    app.s3.playSpeed = +el.dataset.k!;
-    app.renderPlaybar();
-  },
-  "play-stop": (app) => app.stopPlay(),
   "export-legacy": (app) => {
     const { data, skipped } = schemeToLegacy(app.p, app.s);
     download(`${fileBase(app.p.brand.nameEn, "flowlab-plan")}.json`, JSON.stringify(data, null, 1), "application/json");
@@ -1177,9 +1092,6 @@ const ACTIONS: Record<string, Act> = {
     if (i.ids.length) {
       app.select(i.ids[0]);
       app.s3?.focus(i.ids[0]);
-    } else if (i.at) {
-      app.showFlow = true;
-      app.analyzeNow();
     }
     if (isMobile()) app.closeDrawer();
   },
@@ -1190,6 +1102,7 @@ const ACTIONS: Record<string, Act> = {
     np.kind = KINDS[np.mode === "facade" ? "interior" : (np.mode as Mode)][0];
     if (np.mode === "booth") Object.assign(np, { w: 3, d: 3 });
     else if (np.mode === "cart") Object.assign(np, { w: 5, d: 3.6 });
+    else if (np.mode === "arcade") Object.assign(np, { w: 6, d: 3.6, h: 3.2 });
     else Object.assign(np, { w: 4, d: 8 });
     openNewProject(app);
   },
@@ -1420,6 +1333,7 @@ function openNewProject(app: App) {
   const modes: [string, string, string, string][] = [
     ["interior", "室內店面設計", "space", "早餐店、咖啡廳、餐廳、零售…"],
     ["facade", "店面外觀設計", "store", "門口、招牌、騎樓（與室內同一專案）"],
+    ["arcade", "騎樓攤車設計", "store", "攤車擺在店門口騎樓，搭配桌椅、小冰箱"],
     ["cart", "行動攤車設計", "route", "攤車、餐車、遮棚、車身招牌"],
     ["booth", "市集攤位設計", "grid", "帳篷、桌巾、背板、燈串"],
   ];
@@ -1429,7 +1343,7 @@ function openNewProject(app: App) {
     <div class="modes">${modes.map(([k, n, ic, d]) => `<button class="mode-card ${np.mode === k ? "on" : ""}" data-act="np-mode" data-k="${k}">${icon(ic, 26)}<b>${n}</b><small>${d}</small></button>`).join("")}</div>
     <label class="fld"><span>類型</span><select id="np-kind">${kinds.map((k) => `<option ${k === np.kind ? "selected" : ""}>${k}</option>`).join("")}</select></label>
     <label class="fld"><span>專案名稱</span><input type="text" id="np-name" value="${esc(np.name)}"></label>
-    <div class="grid3"><label class="fld"><span>${np.mode === "booth" ? "攤位寬（公尺）" : np.mode === "cart" ? "場地寬（公尺）" : "店面寬度（公尺）"}</span><input type="number" step="0.1" id="np-w" value="${np.w}"></label><label class="fld"><span>${np.mode === "booth" ? "攤位深（公尺）" : np.mode === "cart" ? "場地深（公尺）" : "店面深度（公尺）"}</span><input type="number" step="0.1" id="np-d" value="${np.d}"></label>${np.mode === "interior" || np.mode === "facade" ? `<label class="fld"><span>室內高度（公尺）</span><input type="number" step="0.1" id="np-h" value="${np.h}"></label>` : ""}</div>
+    <div class="grid3"><label class="fld"><span>${np.mode === "booth" ? "攤位寬（公尺）" : np.mode === "cart" ? "場地寬（公尺）" : np.mode === "arcade" ? "騎樓寬（沿店面，公尺）" : "店面寬度（公尺）"}</span><input type="number" step="0.1" id="np-w" value="${np.w}"></label><label class="fld"><span>${np.mode === "booth" ? "攤位深（公尺）" : np.mode === "cart" ? "場地深（公尺）" : np.mode === "arcade" ? "騎樓深（公尺）" : "店面深度（公尺）"}</span><input type="number" step="0.1" id="np-d" value="${np.d}"></label>${np.mode === "interior" || np.mode === "facade" || np.mode === "arcade" ? `<label class="fld"><span>${np.mode === "arcade" ? "騎樓淨高" : "室內高度"}（公尺）</span><input type="number" step="0.1" id="np-h" value="${np.h}"></label>` : ""}</div>
     <p class="note">約 ${m2ToPing(area).toFixed(2)} 坪（${area.toFixed(2)} ㎡）。之後都可以在「空間」修改。</p>
   </div><div class="mfoot"><button class="btn" data-act="close-modal">取消</button><button class="btn primary" data-act="np-create">${icon("plus", 16)} 建立</button></div>`, (el) => {
     for (const id of ["np-w", "np-d", "np-h", "np-name", "np-kind"]) {
@@ -1454,7 +1368,7 @@ async function createProject(app: App) {
     if (v > 0) (np as any)[k] = v;
   }
   const mode: Mode = np.mode === "facade" ? "interior" : np.mode;
-  const space = makeSpace(np.w, np.d, mode === "interior" ? np.h : 3, mode === "interior");
+  const space = makeSpace(np.w, np.d, mode === "interior" || mode === "arcade" ? np.h : 3, mode === "interior");
   const p = makeProject(mode, np.kind, np.name, space);
   p.brand.nameZh = np.name;
   starter(p);
@@ -1475,9 +1389,9 @@ async function createProject(app: App) {
   projCache = null;
   app.closeModal();
   app.open(p);
-  if (np.mode === "facade") app.s3?.setPreset("front");
+
   app.closeDrawer();
-  app.toast("已建立。接下來到「設備」加入設備，拖曳擺放位置。", "ok", 4000);
+  app.toast(mode === "arcade" ? "已建立。先在平面圖擺好攤車與桌椅，再按「交接到 3D」。" : "已建立。先在平面圖擺好設備，再按「交接到 3D」產生 3D 模擬圖。", "ok", 5000);
 }
 
 // ───────── 匯入、匯出 JSON

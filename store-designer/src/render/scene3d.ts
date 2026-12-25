@@ -12,9 +12,8 @@ import { buildObject, clearGeoCache, type BuildCtx } from "./builders";
 import { mat, surface } from "./materials";
 import { canvasTexture, drawSign, imageTexture, loadImageEl, type SignProps } from "./textures";
 import { bbox, edges, type Edge, type P2 } from "../core/geom";
-import { mountOf, polyOf } from "../core/model";
-import type { FlowResult, Track } from "../core/flow";
-import { sampleTrack } from "../core/flow";
+import { facadeOf, mountOf, polyOf } from "../core/model";
+import { buildStreetscape, type Zone } from "./streetscape";
 import type { Decal, Face, Project, SObj, Scheme } from "../core/types";
 import { getImage } from "../core/store";
 
@@ -58,6 +57,8 @@ export class Scene3D {
   overlayG = new THREE.Group();
   peopleG = new THREE.Group();
   wallGroups: { full: THREE.Group; stub: THREE.Group; edge: Edge; out: THREE.Vector3; mid: THREE.Vector3 }[] = [];
+  /** 騎樓天花、樓上樓層：攝影機在上方時隱藏 */
+  private overG: THREE.Group | null = null;
   objs = new Map<string, ObjEntry>();
   project: Project | null = null;
   scheme: Scheme | null = null;
@@ -71,18 +72,13 @@ export class Scene3D {
   selDecal: string | null = null;
   pickMode: "decal" | null = null;
   preset: CamPreset = "iso";
-  showFlow = false;
-  flow: FlowResult | null = null;
-  tracks: Track[] = [];
-  playT = 0;
-  playing = false;
-  playSpeed = 1;
+  /** 交接到 3D 時的「組裝」動畫：每個物件依序落下 */
+  private buildAnim: { t: number; order: Map<string, number>; total: number; done?: () => void } | null = null;
   onSelect: (id: string | null, decalId?: string | null) => void = () => {};
   onDrag: (id: string, x: number, z: number, phase: "move" | "end") => void = () => {};
   onDecalDrag: (id: string, u: number, v: number, phase: "move" | "end") => void = () => {};
   onPick: (h: SurfaceHit | null) => void = () => {};
   onChange: () => void = () => {};
-  onPlayTick: (t: number) => void = () => {};
   private needs = true;
   private raf = 0;
   private lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight; amb: THREE.AmbientLight };
@@ -207,6 +203,7 @@ export class Scene3D {
   bounds() {
     const s = this.scheme!;
     const b = bbox(polyOf(s));
+    if (this.project?.mode === "arcade") return { minX: b.minX - 0.6, maxX: b.maxX + 0.6, minZ: b.minZ - 0.9, maxZ: b.maxZ + (facadeOf(s, "arcade").street ? 2.2 : 0.6), h: s.space.h };
     const out = s.space.walls ? s.space.outside : 0.6;
     return { minX: b.minX - 0.6, maxX: b.maxX + 0.6, minZ: b.minZ - 0.6, maxZ: b.maxZ + out + 0.4, h: s.space.h };
   }
@@ -230,10 +227,8 @@ export class Scene3D {
     const c = this.controls;
     if (this.preset === "walk") this.stepWalk(dt);
     else c.update();
-    if (this.playing) {
-      this.playT += dt * this.playSpeed;
-      this.updatePeople();
-      this.onPlayTick(this.playT);
+    if (this.buildAnim) {
+      this.stepBuild(dt);
       this.needs = true;
     }
     if (c.autoRotate) this.needs = true;
@@ -346,7 +341,6 @@ export class Scene3D {
     this.updateLights();
     this.updateSelection();
     this.updateCutaway();
-    this.buildFlow();
     this.invalidate();
   }
 
@@ -460,7 +454,9 @@ export class Scene3D {
     const shape = new THREE.Shape(poly.map(([x, z]) => new THREE.Vector2(x, -z)));
     const fgeo = new THREE.ExtrudeGeometry(shape, { depth: s.space.slab, bevelEnabled: false });
     fgeo.rotateX(-Math.PI / 2);
-    const floorM = surface(st.floorMat, st.floorColor);
+    const arcadeMode = this.project?.mode === "arcade";
+    const fa = facadeOf(s, this.project?.mode);
+    const floorM = arcadeMode ? surface(fa.floorMat, fa.floorColor) : surface(st.floorMat, st.floorColor);
     const fm = floorM.clone() as THREE.MeshStandardMaterial;
     if (fm.map) {
       fm.map = fm.map.clone();
@@ -485,7 +481,7 @@ export class Scene3D {
       side.userData.noPick = true;
       this.envG.add(side);
       // 人行道磚線
-      const lines = new THREE.Mesh(new THREE.PlaneGeometry(ow, od), mat("tile-white", { color: "#d8d3c9", repeat: [ow / 1.2, od / 1.2] }));
+      const lines = new THREE.Mesh(new THREE.PlaneGeometry(ow, od), fa.arcade ? mat(fa.floorMat, { color: fa.floorColor, repeat: [ow / 1.2, od / 1.2] }) : mat("tile-white", { color: "#d8d3c9", repeat: [ow / 1.2, od / 1.2] }));
       lines.rotation.x = -Math.PI / 2;
       lines.position.set((b.minX + b.maxX) / 2, -0.039, b.maxZ + s.space.wall + od / 2);
       lines.receiveShadow = true;
@@ -493,6 +489,20 @@ export class Scene3D {
       lines.userData.noPick = true;
       this.envG.add(lines);
       this.buildWalls(poly);
+    }
+    // 騎樓、樓上樓層、人行道
+    this.overG = null;
+    let zone: Zone | null = null;
+    if (arcadeMode) zone = { x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ, h: s.space.h, backZ: b.minZ - 1.6 };
+    else if (s.space.walls && fa.arcade) {
+      const T = s.space.wall;
+      zone = { x0: b.minX - T, x1: b.maxX + T, z0: b.maxZ + T, z1: b.maxZ + T + s.space.outside, h: s.space.h, backZ: b.minZ - T };
+    }
+    if (zone) {
+      const parts = buildStreetscape(zone, fa, { night: this.night, backdrop: arcadeMode, streetW: 1.6 });
+      for (const g of [parts.base, parts.over]) g.userData.noPick = true;
+      this.envG.add(parts.base, parts.over);
+      this.overG = parts.over;
     }
   }
 
@@ -502,7 +512,8 @@ export class Scene3D {
     const H = s.space.h;
     const T = s.space.wall;
     const wm = surface(s.style.wallMat, s.style.wallColor);
-    const outM = surface("paint", "#efebe3");
+    const fa = facadeOf(s, this.project?.mode);
+    const outM = surface(fa.wallMat, fa.wallColor);
     const capM = mat("paint", { color: "#4b4f4c", rough: 0.7 });
     let area = 0;
     for (let i = 0; i < poly.length; i++) area += poly[i][0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * poly[i][1];
@@ -599,6 +610,7 @@ export class Scene3D {
       w.stub.visible = hide;
       if (hide) hidden.add(w.edge.i);
     }
+    if (this.overG) this.overG.visible = !(this.cutaway === "auto" && this.preset !== "walk" && camPos.y > H * 1.12);
     for (const o of this.scheme.objects) {
       const e = this.objs.get(o.id);
       if (!e) continue;
@@ -704,97 +716,55 @@ export class Scene3D {
     else this.updateSelection();
   }
 
-  // ───────── 動線疊圖、播放人物
+  // ───────── 交接動畫：物件由下往上依序出現
 
-  setFlow(flow: FlowResult | null, show: boolean) {
-    this.flow = flow;
-    this.showFlow = show;
-    this.buildFlow();
-  }
-
-  private buildFlow() {
-    for (const c of [...this.overlayG.children]) if (!c.userData.helper) this.disposeGroup(c);
-    if (!this.showFlow || !this.flow) return this.invalidate();
-    const f = this.flow;
-    const g = new THREE.Group();
-    const line = (pts: P2[], color: string, y: number, r = 0.025) => {
-      if (pts.length < 2) return;
-      const v = pts.map(([x, z]) => new THREE.Vector3(x, y, z));
-      const path = new THREE.CurvePath<THREE.Vector3>();
-      for (let i = 0; i < v.length - 1; i++) path.add(new THREE.LineCurve3(v[i], v[i + 1]));
-      const me = new THREE.Mesh(new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, Math.max(4, v.length * 6), r, 6), new THREE.MeshBasicMaterial({ color }));
-      me.userData.ownGeo = me.userData.ownMat = true;
-      g.add(me);
-      const end = new THREE.Mesh(new THREE.ConeGeometry(r * 3, r * 6, 10), new THREE.MeshBasicMaterial({ color }));
-      const a = v[v.length - 2];
-      const b = v[v.length - 1];
-      end.position.copy(b);
-      end.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
-      end.userData.ownGeo = end.userData.ownMat = true;
-      g.add(end);
+  /** 地板、牆先出現，再依「大型設備 → 家具 → 桌上設備 → 招牌燈具」順序落下 */
+  playBuild(done?: () => void) {
+    const s = this.scheme;
+    if (!s) return done?.();
+    const rank = (o: SObj) => {
+      const m = mountOf(o);
+      if (m === "opening") return 0;
+      if (o.parentId) return 3;
+      if (m === "floor") return o.h > 1.2 ? 1 : 2;
+      return 4;
     };
-    for (const l of f.staffLegs) line(l.pts, "#2f7d5b", 0.05);
-    if (f.customerOrder) line(f.customerOrder.pts, "#d9822b", 0.08);
-    if (f.customerPickup) line(f.customerPickup.pts, "#c75b39", 0.1);
-    if (f.deliveryPickup) line(f.deliveryPickup.pts, "#7a5cc2", 0.12, 0.018);
-    if (f.supply) line(f.supply.pts, "#3f7cc0", 0.14, 0.018);
-    for (const c of f.crossings) {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.02, 20), new THREE.MeshBasicMaterial({ color: "#d64545" }));
-      m.position.set(c[0], 0.16, c[1]);
-      m.userData.ownGeo = m.userData.ownMat = true;
-      g.add(m);
-    }
-    for (const h of f.hot) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ color: "#d64545", transparent: true, opacity: Math.min(0.5, 0.12 * h.n) }));
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(h.x, 0.02, h.z);
-      m.userData.ownGeo = m.userData.ownMat = true;
-      g.add(m);
-    }
-    this.overlayG.add(g);
-    this.invalidate();
+    const list = s.objects.filter((o) => !o.hidden).sort((a, b) => rank(a) - rank(b) || a.z - b.z || a.x - b.x);
+    const order = new Map<string, number>();
+    const step = Math.min(0.09, 1.6 / Math.max(1, list.length));
+    list.forEach((o, i) => order.set(o.id, 0.25 + i * step));
+    this.buildAnim = { t: 0, order, total: 0.25 + list.length * step + 0.45, done };
+    this.stepBuild(0);
   }
 
-  setTracks(tracks: Track[]) {
-    this.tracks = tracks;
-    this.peopleG.clear();
-    for (const tr of tracks) {
-      const p = new THREE.Group();
-      const color = tr.kind === "staff" ? "#2f6b52" : "#c9935a";
-      const bodyM = mat("paint", { color, rough: 0.6 });
-      const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.9, 6, 12), bodyM);
-      b.position.y = 0.62;
-      b.castShadow = true;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), mat("paint", { color: "#f0d2b4", rough: 0.6 }));
-      head.position.y = 1.38;
-      head.castShadow = true;
-      p.add(b, head);
-      if (tr.kind === "staff") {
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 14), mat("paint", { color: "#ffffff" }));
-        cap.position.y = 1.5;
-        p.add(cap);
-      }
-      p.userData.track = tr;
-      p.visible = false;
-      this.peopleG.add(p);
-    }
-    this.updatePeople();
+  get building() {
+    return !!this.buildAnim;
   }
 
-  updatePeople() {
-    for (const p of this.peopleG.children) {
-      const tr = p.userData.track as Track;
-      const s = sampleTrack(tr, this.playT);
-      p.visible = !!s;
-      if (s) {
-        const prev = p.position.clone();
-        p.position.set(s.x, 0, s.z);
-        const dx = s.x - prev.x;
-        const dz = s.z - prev.z;
-        if (Math.hypot(dx, dz) > 0.001) p.rotation.y = Math.atan2(dx, dz);
-      }
+  private stepBuild(dt: number) {
+    const a = this.buildAnim!;
+    a.t += dt;
+    const ease = (x: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+    for (const [id, e] of this.objs) {
+      const o = this.scheme?.objects.find((x) => x.id === id);
+      if (!o) continue;
+      const t0 = a.order.get(id) ?? 0;
+      const k = ease((a.t - t0) / 0.4);
+      e.group.position.y = o.y + (1 - k) * 1.2;
+      e.group.scale.setScalar(0.6 + 0.4 * k);
+      e.group.visible = !o.hidden && a.t >= t0;
     }
-    this.invalidate();
+    if (a.t >= a.total) {
+      for (const [id, e] of this.objs) {
+        const o = this.scheme?.objects.find((x) => x.id === id);
+        if (!o) continue;
+        e.group.position.y = o.y;
+        e.group.scale.setScalar(1);
+        e.group.visible = !o.hidden;
+      }
+      this.buildAnim = null;
+      a.done?.();
+    }
   }
 
   // ───────── 攝影機
@@ -1197,15 +1167,13 @@ export class Scene3D {
 
   // ───────── 匯出圖片
 
-  capture(w: number, h: number, opts: { hideHelpers?: boolean; flow?: boolean; framed?: boolean } = {}) {
+  capture(w: number, h: number, opts: { hideHelpers?: boolean; framed?: boolean } = {}) {
     const r = this.renderer;
     const prevPR = r.getPixelRatio();
     const prevW = this.el.clientWidth;
     const prevH = this.el.clientHeight;
     const selVis = this.selBox?.visible;
     if (opts.hideHelpers !== false && this.selBox) this.selBox.visible = false;
-    const flowWas = this.showFlow;
-    if (opts.flow !== undefined && opts.flow !== this.showFlow) this.setFlow(this.flow, opts.flow);
     r.setPixelRatio(1);
     r.setSize(w, h, false);
     this.persp.aspect = w / h;
@@ -1221,18 +1189,17 @@ export class Scene3D {
     r.render(this.scene, this.cam);
     const url = r.domElement.toDataURL("image/png");
     if (this.selBox) this.selBox.visible = selVis ?? true;
-    if (opts.flow !== undefined && flowWas !== this.showFlow) this.setFlow(this.flow, flowWas);
     r.setPixelRatio(prevPR);
     this.resize();
     return url;
   }
 
   /** 拍一張指定視角的圖，再回到原本視角 */
-  captureView(p: CamPreset, w: number, h: number, opts: { flow?: boolean } = {}) {
+  captureView(p: CamPreset, w: number, h: number) {
     const v = this.getView();
     const prevPreset = this.preset;
     this.setPreset(p, false, w / h);
-    const url = this.capture(w, h, { flow: opts.flow, framed: true });
+    const url = this.capture(w, h, { framed: true });
     this.preset = prevPreset;
     this.setView(v);
     this.preset = prevPreset;

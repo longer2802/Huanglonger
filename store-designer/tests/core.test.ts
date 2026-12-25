@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { m2ToPing, pingToM2, sizeFromPing, corners, polyArea, PING } from "../src/core/geom";
-import { makeProject, makeSpace, makeObj, settle, moveObj, rotateObj, activeScheme, polyOf, byId, overlaps, platformUnder } from "../src/core/model";
-import { analyzeFlow, buildGrid, findPath, isSolid } from "../src/core/flow";
+import { makeProject, makeSpace, makeObj, settle, moveObj, rotateObj, activeScheme, polyOf, byId, overlaps, platformUnder, defaultBrand } from "../src/core/model";
+import { ARCADE_LAYOUTS, CART_STYLES, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, cartTotalH, fitChildren, walkway } from "../src/core/arcade";
 import { runChecks } from "../src/core/checks";
 import { demoShop, demoCart, demoBooth } from "../src/core/demos";
 import { validateBackup, asNewProject } from "../src/core/projectfile";
@@ -91,7 +91,7 @@ describe("測試10 重疊與出入口警示", () => {
     const { s } = blank();
     add(s, "fridge", 2, 4);
     add(s, "rack", 2.2, 4.1);
-    const is = runChecks(s, analyzeFlow(s));
+    const is = runChecks(s);
     expect(is.some((i) => i.title === "設備重疊" && i.level === "error")).toBe(true);
   });
   it("設備堵住門口時顯示錯誤", () => {
@@ -99,53 +99,14 @@ describe("測試10 重疊與出入口警示", () => {
     const door = add(s, "door", 1, 8);
     expect(door.rot).toBe(180);
     add(s, "rack", 1, 7.6);
-    const is = runChecks(s, analyzeFlow(s));
+    const is = runChecks(s);
     expect(is.some((i) => i.title === "出入口被擋住")).toBe(true);
   });
   it("示範早餐店沒有錯誤等級的警示", () => {
     const p = demoShop(IMG);
     const s = activeScheme(p);
-    const is = runChecks(s, analyzeFlow(s));
+    const is = runChecks(s);
     expect(is.filter((i) => i.level === "error")).toEqual([]);
-  });
-});
-
-describe("測試16 移動路徑不穿牆、不穿設備", () => {
-  it("路徑上每一點都不在實心設備內，也不在室外", () => {
-    const p = demoShop(IMG);
-    const s = activeScheme(p);
-    const f = analyzeFlow(s);
-    expect(f.ready).toBe(true);
-    const poly = polyOf(s);
-    const solids = s.objects.filter((o) => isSolid(o) && !o.parentId);
-    const legs = [...f.staffLegs, ...(f.customerOrder ? [f.customerOrder] : [])];
-    expect(legs.length).toBeGreaterThan(3);
-    for (const l of legs) {
-      expect(l.pts.length).toBeGreaterThan(1);
-      // 沿線取樣
-      for (let i = 1; i < l.pts.length; i++) {
-        const [a, b] = [l.pts[i - 1], l.pts[i]];
-        const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.05);
-        for (let k = 0; k <= n; k++) {
-          const x = a[0] + ((b[0] - a[0]) * k) / Math.max(1, n);
-          const z = a[1] + ((b[1] - a[1]) * k) / Math.max(1, n);
-          for (const o of solids) {
-            const c = corners(o, -0.03);
-            const xs = c.map((q) => q[0]);
-            const zs = c.map((q) => q[1]);
-            const inside = o.rot % 90 === 0 && x > Math.min(...xs) && x < Math.max(...xs) && z > Math.min(...zs) && z < Math.max(...zs);
-            if (inside) throw new Error(`路徑穿過 ${o.name}（${x.toFixed(2)}, ${z.toFixed(2)}）`);
-          }
-        }
-      }
-    }
-    void poly;
-  });
-  it("牆完全擋住時找不到路徑", () => {
-    const { s } = blank(4, 4);
-    add(s, "innerwall", 2, 2, { w: 4.0, d: 0.12, rot: 0 });
-    const g = buildGrid(s);
-    expect(findPath(g, [1, 1], [1, 3])).toBeNull();
   });
 });
 
@@ -161,35 +122,6 @@ describe("測試17 多方案資料獨立", () => {
     b.space.w = 6;
     expect(a.objects.find((o) => o.type === "fridge")!.x).not.toBe(1);
     expect(a.space.w).toBe(4);
-  });
-});
-
-describe("測試18 關閉移動時間，結果與原本算法相同", () => {
-  it("includeMove=false 時出餐時間＝各站秒數加總，和設備位置無關", () => {
-    const p = demoShop(IMG);
-    const s = activeScheme(p);
-    s.ops.includeMove = false;
-    const f1 = analyzeFlow(s);
-    const sum = s.ops.sequence.reduce((n, id) => n + (s.stations.find((x) => x.id === id)!.sec ?? 0), 0);
-    expect(f1.leadSec).toBe(sum);
-    // 移動設備，結果不變
-    const counter = s.objects.find((o) => o.type === "counter")!;
-    moveObj(s, counter, counter.x - 0.6, counter.z);
-    const f2 = analyzeFlow(s);
-    expect(f2.leadSec).toBe(f1.leadSec);
-    expect(f2.capacityPerHour).toBe(f1.capacityPerHour);
-    // 開啟後才把移動時間加進去
-    s.ops.includeMove = true;
-    const f3 = analyzeFlow(s);
-    expect(f3.leadSec!).toBeGreaterThan(f1.leadSec!);
-  });
-  it("沒有填作業秒數時顯示待設定（null），不產生假數據", () => {
-    const { s } = blank();
-    const f = analyzeFlow(s);
-    expect(f.leadSec).toBeNull();
-    expect(f.capacityPerHour).toBeNull();
-    expect(f.perDayM).toBeNull();
-    expect(f.missing.length).toBeGreaterThan(0);
   });
 });
 
@@ -246,5 +178,97 @@ describe("示範專案與舊版互通", () => {
     const back = schemeToLegacy(project, s).data;
     expect(back.app).toBe("business-flow-lab");
     expect(back.layout.widthCm).toBe(400);
+  });
+});
+
+describe("騎樓攤車", () => {
+  const brand = { ...defaultBrand(), nameZh: "測試" };
+  const arcade = () => {
+    const p = makeProject("arcade", "早餐攤車", "騎樓", makeSpace(6, 3.6, 3.2, false));
+    return p.schemes[0];
+  };
+  it("空騎樓的通道＝騎樓深度扣掉柱子", () => {
+    const s = arcade();
+    const z = arcadeZone(s, "arcade")!;
+    const w = walkway(s, z);
+    expect(w.width).toBeCloseTo(3.6 - 0.5, 5);
+    expect(z.pillars.length).toBeGreaterThanOrEqual(2);
+  });
+  it("四種擺設範本都不產生重疊、通道足夠", () => {
+    for (const k of ARCADE_LAYOUTS.map((l) => l.key)) {
+      const s = arcade();
+      applyArcadeLayout(s, "arcade", k, brand);
+      const iss = runChecks(s, "arcade");
+      expect(iss.filter((i) => i.level === "error"), k).toEqual([]);
+      expect(iss.some((i) => i.title === "騎樓行人通道不足"), k).toBe(false);
+      expect(s.objects.filter((o) => o.type === "cart").length).toBe(1);
+    }
+  });
+  it("把桌子放在騎樓中間 → 通道不足；陽傘只算傘桿", () => {
+    const s = arcade();
+    const t = makeObj("foldtable", 3, 1.55, { d: 1.0 });
+    s.objects.push(t);
+    expect(runChecks(s, "arcade").some((i) => i.title === "騎樓行人通道不足")).toBe(true);
+    s.objects.length = 0;
+    s.objects.push(makeObj("umbrella", 3, 1.8));
+    expect(runChecks(s, "arcade").some((i) => i.title === "騎樓行人通道不足")).toBe(false);
+  });
+  it("壓到柱子、超出騎樓外緣都會報錯", () => {
+    const s = arcade();
+    const z = arcadeZone(s, "arcade")!;
+    const c = makeObj("cart", z.pillars[0] + 0.5, 3.4);
+    applyCartStyle(c, "classic", brand);
+    s.objects.push(c);
+    const titles = runChecks(s, "arcade").map((i) => i.title);
+    expect(titles).toContain("與騎樓柱子重疊");
+    expect(titles).toContain("超出騎樓");
+  });
+  it("8 種攤車款式：尺寸與整體高度；攤架尺寸參考只在開啟時提醒", () => {
+    expect(CART_STYLES.length).toBe(8);
+    const s = arcade();
+    const c = makeObj("cart", 3, 1.2);
+    s.objects.push(c);
+    for (const st of CART_STYLES) {
+      applyCartStyle(c, st.key, brand);
+      expect([c.w, c.d, c.h]).toEqual([st.w, st.d, st.h]);
+      expect(cartTotalH(c)).toBeCloseTo(st.topH, 5);
+    }
+    applyCartStyle(c, "classic", brand);
+    expect(runChecks(s, "arcade").some((i) => i.title === "超過攤架參考尺寸")).toBe(false);
+    s.facade!.stallRef = true;
+    expect(runChecks(s, "arcade").some((i) => i.title === "超過攤架參考尺寸")).toBe(true);
+    applyCartStyle(c, "steel", brand);
+    expect(runChecks(s, "arcade").some((i) => i.title === "超過攤架參考尺寸")).toBe(false);
+  });
+  it("攤車太高會碰到騎樓天花", () => {
+    const s = arcade();
+    s.space.h = 2.2;
+    const c = makeObj("cart", 3, 1.2);
+    applyCartStyle(c, "yatai", brand);
+    s.objects.push(c);
+    expect(runChecks(s, "arcade").some((i) => i.title === "攤車比騎樓天花高")).toBe(true);
+  });
+  it("換款式後檯面設備跟著新的檯面高度，換回來位置還原", () => {
+    const s = arcade();
+    const c = makeObj("cart", 3, 1.2);
+    applyCartStyle(c, "classic", brand);
+    s.objects.push(c);
+    const g = makeObj("griddle", 3.4, 1.2);
+    s.objects.push(g);
+    settle(s, g);
+    expect(g.parentId).toBe(c.id);
+    const x0 = g.x;
+    for (const k of ["bike", "classic"]) {
+      const old = { w: c.w, d: c.d };
+      applyCartStyle(c, k, brand);
+      fitChildren(s, c, old);
+      expect(g.y).toBeCloseTo(c.h, 5);
+    }
+    expect(g.x).toBeCloseTo(x0, 5);
+  });
+  it("舊資料的 canopy=true 仍可讀取", () => {
+    const c = makeObj("cart", 0, 0, { props: { canopy: true } });
+    expect(canopyOf(c)).toBe("awning");
+    expect(canopyOf(makeObj("cart", 0, 0, { props: { canopy: false } }))).toBe("none");
   });
 });

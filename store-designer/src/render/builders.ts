@@ -3,6 +3,7 @@
  * 座標：原點在物件底部中心，+z 是正面，+x 是右邊，尺寸照物件的 w（寬）、d（深）、h（高）。
  */
 import * as THREE from "three";
+import { buildShutter, buildCart, buildMiniFridge, buildFoldTable, buildPlasticStool, buildFlag, buildQueue, buildUmbrellaStand, buildCooler } from "./carts";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mat, surface } from "./materials";
 import type { Brand, SObj, StyleSettings } from "../core/types";
@@ -624,7 +625,7 @@ const builders: Record<string, Builder> = {
     const g = new THREE.Group();
     const { w, h } = o;
     const t = Math.max(o.d, 0.08);
-    const fr = mat("metal-matte", { color: "#2e2f30" });
+    const fr = mat("metal-matte", { color: o.color || "#2e2f30" });
     frame(g, w, h, t, fr, 0.05);
     B(g, w - 0.1, h - 0.05, 0.012, GLASS(0.25), 0, (h - 0.05) / 2, 0);
     for (const sz of [-1, 1]) B(g, 0.025, 0.8, 0.025, STEEL(), w / 2 - 0.14, 1.05, sz * 0.04, 0.01);
@@ -634,7 +635,7 @@ const builders: Record<string, Builder> = {
   window(o) {
     const g = new THREE.Group();
     const t = Math.max(o.d, 0.08);
-    const fr = mat("paint", { color: "#ebe7df" });
+    const fr = mat("paint", { color: o.color || "#ebe7df" });
     frame(g, o.w, o.h, t, fr, 0.05, true);
     B(g, o.w - 0.08, o.h - 0.08, 0.01, GLASS(0.22), 0, o.h / 2, 0);
     B(g, 0.03, o.h - 0.08, 0.04, fr, 0, o.h / 2, 0);
@@ -644,7 +645,7 @@ const builders: Record<string, Builder> = {
   bigwindow(o) {
     const g = new THREE.Group();
     const t = Math.max(o.d, 0.08);
-    const fr = mat("metal-matte", { color: "#2e2f30" });
+    const fr = mat("metal-matte", { color: o.color || "#2e2f30" });
     frame(g, o.w, o.h, t, fr, 0.045, true);
     B(g, o.w - 0.08, o.h - 0.08, 0.01, GLASS(0.2), 0, o.h / 2, 0);
     const n = Math.max(1, Math.round(o.w / 0.9));
@@ -940,59 +941,15 @@ const builders: Record<string, Builder> = {
     g.add(umb);
     return g;
   },
-  cart(o, ctx) {
-    const g = new THREE.Group();
-    const p = o.props ?? {};
-    const { w, d, h } = o;
-    const bodyM = surface(o.material || "paint", o.color || ctx.brand.primary);
-    const trim = surface("paint", o.color2 || "#e9dcc3");
-    const wheelR = 0.16;
-    const base = wheelR + 0.06;
-    // 車體
-    Bb(g, w, h - base - 0.05, d, bodyM, 0, base, 0, 0.03);
-    Bb(g, w + 0.02, 0.05, d + 0.02, trim, 0, base, 0, 0.01);
-    // 檯面（木頭）
-    Bb(g, w + 0.12, 0.05, d + 0.1, wood(ctx), 0, h - 0.05, 0.02, 0.012);
-    // 顧客側（正面）木頭飾條、員工側收納門
-    for (let i = 0; i < 3; i++) B(g, w - 0.1, 0.02, 0.01, trim, 0, base + 0.15 + i * ((h - base - 0.2) / 3), d / 2 + 0.004);
-    for (const sx of [-1, 1]) {
-      B(g, w / 2 - 0.1, h - base - 0.2, 0.015, surface("paint", "#f4f0e6"), (sx * w) / 4, base + (h - base) / 2, -d / 2 - 0.006, 0.005);
-      B(g, 0.12, 0.02, 0.03, BLACK(), (sx * w) / 4, base + (h - base) * 0.72, -d / 2 - 0.02);
-    }
-    // 輪子
-    const wn = p.wheels ?? 4;
-    const wx = wn >= 4 ? [-w / 2 + 0.3, w / 2 - 0.3] : [0];
-    for (const x of wx)
-      for (const sz of [-1, 1]) {
-        Cx(g, wheelR, 0.08, RUBBER(), x, wheelR, sz * (d / 2 - 0.08), 20).rotation.set(0, Math.PI / 2, Math.PI / 2);
-        const hub = Cx(g, wheelR * 0.45, 0.09, STEEL(), x, wheelR, sz * (d / 2 - 0.08), 14);
-        hub.rotation.set(0, Math.PI / 2, Math.PI / 2);
-      }
-    // 推把
-    Cx(g, 0.02, d * 0.7, STEEL_D(), -w / 2 - 0.22, h * 0.8, 0).rotation.set(Math.PI / 2, 0, 0);
-    for (const sz of [-1, 1]) {
-      const arm = Cx(g, 0.018, 0.25, STEEL_D(), -w / 2 - 0.11, h * 0.8, sz * d * 0.35);
-      void arm;
-    }
-    // 遮棚
-    if (p.canopy !== false) {
-      const ch = 2.2;
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) C(g, 0.02, 0.02, ch - h, STEEL_D(), sx * (w / 2 - 0.04), h, sz * (d / 2 - 0.04), 10);
-      const cc = p.canopyColor || ctx.brand.secondary;
-      const n = Math.max(4, Math.round((w + 0.3) / 0.3));
-      for (let i = 0; i < n; i++) {
-        const strip = B(g, (w + 0.3) / n, 0.015, d + 0.5, surface("fabric", i % 2 ? "#ffffff" : cc), -(w + 0.3) / 2 + (i + 0.5) * ((w + 0.3) / n), ch + 0.08, 0.08);
-        strip.rotation.x = 0.16;
-        B(g, (w + 0.3) / n, 0.15, 0.01, surface("fabric", i % 2 ? "#ffffff" : cc), -(w + 0.3) / 2 + (i + 0.5) * ((w + 0.3) / n), ch - 0.07, 0.08 + (d + 0.5) / 2 - 0.02);
-      }
-      // 燈條
-      if (p.light !== false) {
-        B(g, w - 0.1, 0.02, 0.03, GLOW("#fff1c9", ctx.night ? 1.6 : 0.6), 0, ch - 0.02, d / 2 - 0.05);
-        g.userData.light = { y: ch - 0.1, intensity: 0.8 };
-      }
-    }
-    return g;
-  },
+  cart: buildCart,
+  shutter: buildShutter,
+  minifridge: buildMiniFridge,
+  foldtable: buildFoldTable,
+  plasticstool: buildPlasticStool,
+  flag: buildFlag,
+  queue: buildQueue,
+  umbrella: buildUmbrellaStand,
+  cooler: buildCooler,
   foodtruck(o, ctx) {
     const g = new THREE.Group();
     const { w, d, h } = o;
