@@ -6,7 +6,7 @@ import { CATS, CAT_ORDER, subLabel } from '../lib/categories'
 import { mdLabel, todayStr } from '../lib/date'
 import { blankDraft } from '../lib/drafts'
 import { summarizeDrafts, type DraftTxn } from '../lib/ledger-parser'
-import { Badge, Button, Card, Money } from '../ui/kit'
+import { Badge, Button, Card, Dialog, Money } from '../ui/kit'
 import { CAT_ICON, CAT_TEXT } from '../ui/tokens'
 import { TxnSheet, type EditTxn } from '../ui/TxnSheet'
 
@@ -47,6 +47,7 @@ export function Review({
     state.source === 'manual' && state.items.length === 1 && !state.items[0].sub ? { draft: state.items[0], isNew: true } : null,
   )
   const [saving, setSaving] = useState(false)
+  const [ask, setAsk] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const sum = useMemo(() => summarizeDrafts(state.items), [state.items])
   const ok = state.items.filter((x) => !x.pending.length && x.cat && x.sub && x.amount)
@@ -193,13 +194,34 @@ export function Review({
             <Button kind="secondary" className="whitespace-nowrap" icon={RotateCcw} onClick={onRestart} disabled={saving}>
               重新輸入
             </Button>
-            <Button icon={CircleCheck} onClick={confirm} disabled={saving || !state.items.length || pending.length > 0}>
+            <Button icon={CircleCheck} onClick={() => setAsk(true)} disabled={saving || !state.items.length || pending.length > 0}>
               {saving ? '儲存中…' : pending.length ? `還有 ${pending.length} 筆待確認` : error ? '重試儲存' : `確認全部記帳（${state.items.length}）`}
             </Button>
           </div>
         </div>
       </footer>
 
+      {ask && (
+        <Dialog
+          title="確定輸入這些帳目？"
+          cancelLabel="取消輸入"
+          confirmLabel="確定輸入"
+          onCancel={() => setAsk(false)}
+          onConfirm={() => {
+            setAsk(false)
+            confirm()
+          }}
+        >
+          <dl className="space-y-2 rounded-[var(--radius-ctl)] bg-sunken px-4 py-3">
+            <div className="flex justify-between"><dt className="text-ink-2">營業額</dt><dd><Money value={sum.income} className="font-semibold text-pos" /></dd></div>
+            <div className="flex justify-between"><dt className="text-ink-2">貨款（進貨）</dt><dd><Money value={sum.purchase} className="font-semibold" /></dd></div>
+            {sum.expense + sum.loss > 0 && (
+              <div className="flex justify-between"><dt className="text-ink-2">其他費用</dt><dd><Money value={sum.expense + sum.loss} className="font-semibold" /></dd></div>
+            )}
+          </dl>
+          <p className="mt-2 text-center text-sm text-muted">共 {state.items.length} 筆。確定後會更新今天的目標，之後仍可按今日目標卡片上的「編輯」修改。</p>
+        </Dialog>
+      )}
       {editing && (
         <TxnSheet
           title={editing.isNew ? '新增交易' : '修改交易'}

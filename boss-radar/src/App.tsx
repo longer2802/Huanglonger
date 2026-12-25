@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Calculator, CalendarDays, CalendarRange, Gauge, House, Keyboard, Mic, Settings as SettingsIcon, ShieldCheck } from 'lucide-react'
 import { fixedTotal, monthPlan, targetProfitOf, type Profile } from './lib/breakeven'
-import { parseLedger } from './lib/ledger-parser'
+import { parseLedger, summarizeDrafts } from './lib/ledger-parser'
 import { addDays, monthOf, todayStr } from './lib/date'
 import {
   CommitError, KEY_V2, commitDrafts, deleteTxn, emptyData, load, newId, overridesFor, profileFor, sampleData, save, setProfile,
@@ -16,7 +16,8 @@ import { Setup } from './pages/Setup'
 import { Simulator } from './pages/Simulator'
 import { blankDraft } from './lib/drafts'
 import { loadSetupDraft } from './lib/setupDraft'
-import { Button } from './ui/kit'
+import { Button, Dialog, Money } from './ui/kit'
+import { TodayEntries } from './ui/TodayEntries'
 import { TxnSheet } from './ui/TxnSheet'
 
 type Tab = 'home' | 'records' | 'sim' | 'settings'
@@ -38,6 +39,8 @@ export default function App() {
   const [capture, setCapture] = useState<{ mode: 'voice' | 'text'; text: string } | null>(null)
   const [review, setReview] = useState<ReviewState | null>(null)
   const [editTxn, setEditTxn] = useState<Txn | null>(null)
+  const [editToday, setEditToday] = useState(false)
+  const [done, setDone] = useState<{ income: number; purchase: number; other: number; count: number } | null>(null)
   // 修改損益模型到一半被系統重新載入時，回來仍停在精靈裡
   const [wizard, setWizard] = useState(() => loadSetupDraft(monthOf(todayStr())) !== null)
 
@@ -132,7 +135,8 @@ export default function App() {
       setDataState(next)
       setSaveFailed(false)
       setReview(null)
-      toastMsg(`已記錄 ${s.items.length} 筆，目標已更新`)
+      const sum = summarizeDrafts(s.items)
+      setDone({ income: sum.income, purchase: sum.purchase, other: sum.expense + sum.loss, count: s.items.length })
       return null
     } catch (e) {
       return e instanceof CommitError ? e.message : '儲存失敗'
@@ -199,6 +203,7 @@ export default function App() {
             onSettle={(on) => settle(today, on)}
             onToggleToday={() => toggleDay(today)}
             goSettings={() => setTab('settings')}
+            onEditToday={() => setEditToday(true)}
             onBackfill={(amount) => {
               setData((d) => {
                 const from = d.startDate
@@ -282,6 +287,28 @@ export default function App() {
           }}
           onConfirm={confirmReview}
         />
+      )}
+      {editToday && (
+        <TodayEntries
+          data={data}
+          today={today}
+          onClose={() => setEditToday(false)}
+          onEdit={setEditTxn}
+          onAdd={() => {
+            setEditToday(false)
+            manual(today)
+          }}
+        />
+      )}
+      {done && (
+        <Dialog title="✓ 今天輸入完成" confirmLabel="好" onConfirm={() => setDone(null)}>
+          <dl className="space-y-2 rounded-[var(--radius-ctl)] bg-sunken px-4 py-3">
+            <div className="flex justify-between"><dt className="text-ink-2">營業額</dt><dd><Money value={done.income} className="font-semibold text-pos" /></dd></div>
+            <div className="flex justify-between"><dt className="text-ink-2">貨款（進貨）</dt><dd><Money value={done.purchase} className="font-semibold" /></dd></div>
+            {done.other > 0 && <div className="flex justify-between"><dt className="text-ink-2">其他費用</dt><dd><Money value={done.other} className="font-semibold" /></dd></div>}
+          </dl>
+          <p className="mt-2 text-center text-sm text-muted">已記錄 {done.count} 筆，今日目標已更新。要修改請按今日目標卡片上的「編輯」。</p>
+        </Dialog>
       )}
       {editTxn && (
         <TxnSheet

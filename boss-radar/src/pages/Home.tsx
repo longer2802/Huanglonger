@@ -1,6 +1,6 @@
 // 營運首頁：月底預估盈虧 → 今日目標 → 剩餘營業日動態目標 → 營收趨勢
 import { useState, type ReactNode } from 'react'
-import { CalendarCheck2, CalendarOff, CircleCheck, Undo2 } from 'lucide-react'
+import { CalendarCheck2, CalendarOff, CircleCheck, Pencil, Undo2 } from 'lucide-react'
 import { ceilMoney, type Plan } from '../lib/breakeven'
 import { addDays, mdLabel, mdShort, monthLabel } from '../lib/date'
 import { fmt, pct } from '../lib/format'
@@ -14,6 +14,7 @@ export function Home({
   onToggleToday,
   goSettings,
   onBackfill,
+  onEditToday,
 }: {
   plan: Plan
   onSettle: (on: boolean) => void
@@ -21,6 +22,8 @@ export function Home({
   goSettings: () => void
   /** 月中開始使用者補登 1 日到開始前一天的營業額 */
   onBackfill?: (amount: number) => void
+  /** 打開今天的營業額、貨款明細，可逐筆修改 */
+  onEditToday?: () => void
 }) {
   if (!plan.ok)
     return (
@@ -33,8 +36,8 @@ export function Home({
     )
   return (
     <div className="space-y-4">
+      <TodayCard plan={plan} onSettle={onSettle} onToggleToday={onToggleToday} onEditToday={onEditToday} />
       <MonthCard plan={plan} onBackfill={onBackfill} />
-      <TodayCard plan={plan} onSettle={onSettle} onToggleToday={onToggleToday} />
       <RemainingCard plan={plan} />
       <Card className="p-4" aria-label="營收趨勢">
         <h2 className="mb-2 text-[15px] font-semibold">每日營收與目標</h2>
@@ -109,7 +112,7 @@ function MonthCard({ plan: p, onBackfill }: { plan: Plan; onBackfill?: (amount: 
   )
 }
 
-function TodayCard({ plan: p, onSettle, onToggleToday }: { plan: Plan; onSettle: (on: boolean) => void; onToggleToday: () => void }) {
+function TodayCard({ plan: p, onSettle, onToggleToday, onEditToday }: { plan: Plan; onSettle: (on: boolean) => void; onToggleToday: () => void; onEditToday?: () => void }) {
   const t = p.today
   if (!t) return null
   if (!t.open)
@@ -144,7 +147,18 @@ function TodayCard({ plan: p, onSettle, onToggleToday }: { plan: Plan; onSettle:
     <section className="rounded-[var(--radius-card)] bg-brand p-4 text-white" aria-label="今日營運目標">
       <div className="flex items-center justify-between">
         <h2 className="text-[13px] font-semibold text-white/80">今日營運目標・{mdLabel(t.date)}</h2>
-        {t.settled && <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold">已結帳</span>}
+        <div className="flex items-center gap-1.5">
+          {t.settled && <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-semibold">已結帳</span>}
+          {onEditToday && (
+            <button
+              onClick={onEditToday}
+              aria-label="編輯今日營業額與貨款"
+              className="flex h-8 items-center gap-1 rounded-[var(--radius-ctl)] bg-white/15 px-2.5 text-[13px] font-semibold active:bg-white/25"
+            >
+              <Pencil size={14} aria-hidden /> 編輯
+            </button>
+          )}
+        </div>
       </div>
       {reached ? (
         <p className="mt-2 text-[22px] font-bold">本月{goalWord(p)}已達成，今天沒有最低目標</p>

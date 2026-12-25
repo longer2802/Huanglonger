@@ -332,6 +332,45 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
   )
 }
 
+/** 置中確認視窗（確定／取消） */
+export function Dialog({
+  title,
+  children,
+  confirmLabel,
+  cancelLabel,
+  onConfirm,
+  onCancel,
+}: {
+  title: string
+  children: ReactNode
+  confirmLabel: string
+  cancelLabel?: string
+  onConfirm: () => void
+  onCancel?: () => void
+}) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && (onCancel ?? onConfirm)()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onCancel, onConfirm])
+  return (
+    <div className="fade-in fixed inset-0 z-[60] flex items-center justify-center bg-black/45 px-6">
+      <div role="alertdialog" aria-modal="true" aria-label={title} className="w-full max-w-[360px] rounded-[20px] bg-surface p-5 shadow-xl">
+        <h3 className="text-center text-[18px] font-bold">{title}</h3>
+        <div className="mt-3 text-[15px]">{children}</div>
+        <div className={`mt-5 grid gap-2 ${cancelLabel ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {cancelLabel && onCancel && (
+            <Button kind="secondary" onClick={onCancel}>
+              {cancelLabel}
+            </Button>
+          )}
+          <Button onClick={onConfirm}>{confirmLabel}</Button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** 表單欄位；group=true 用於選項群組（避免 label 包住按鈕造成誤觸） */
 export function Field({ label, children, hint, group = false }: { label: string; children: ReactNode; hint?: string; group?: boolean }) {
   const inner = (
