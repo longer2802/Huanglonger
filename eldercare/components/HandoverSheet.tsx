@@ -7,9 +7,9 @@ import { Btn, Sheet } from './ui'
 import { canShare, copyText, shareText } from './share'
 
 export function HandoverSheet({ onClose }: { onClose: () => void }) {
-  const { family, visits, meds, expenses, contacts, nameOf, loaded } = useFam()
+  const { family, visits, meds, expenses, contacts, events, nameOf, loaded } = useFam()
   // 打開的當下就用最新（即時同步中的）資料組合
-  const text = useMemo(() => buildHandover({ family, visits, meds, expenses, contacts, nameOf }), [family, visits, meds, expenses, contacts, nameOf])
+  const text = useMemo(() => buildHandover({ family, visits, meds, expenses, contacts, events, nameOf }), [family, visits, meds, expenses, contacts, events, nameOf])
   const [share, setShare] = useState(false)
   useEffect(() => setShare(canShare()), [])
   const title = `${family.profile.title || family.profile.name || '長輩'}現況交接`

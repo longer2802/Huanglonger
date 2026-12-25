@@ -4,6 +4,7 @@ import { CalendarClock, ChevronDown, ClipboardCopy, Pencil, Pill, TriangleAlert,
 import { ageFrom, countdownLabel, shortDate, todayStr } from '@/lib/dates'
 import { money, openDebts } from '@/lib/expenses'
 import { nextAppointment } from '@/lib/handover'
+import { buildCalendar, helpLabel, kindLabel, upcoming } from '@/lib/calendar'
 import type { Family } from '@/lib/types'
 import type { Tab } from './BottomNav'
 import { useFam } from './useFamily'
@@ -11,13 +12,15 @@ import { Btn, Card, Chip, SectionTitle, Sheet, UpdatedBy } from './ui'
 import { HandoverSheet } from './HandoverSheet'
 import { ProfileSheet } from './ProfileSheet'
 import { FamilySheet } from './FamilySheet'
+import { Bellbutton, NoticeCard, NoticeSheet, type NoticeState } from './Notices'
 
-export function Overview({ families, onSwitch, onAdd, onTab }: { families: Family[]; onSwitch: (id: string) => void; onAdd: () => void; onTab: (t: Tab) => void }) {
-  const { family, visits, meds, expenses, nameOf, store } = useFam()
-  const [sheet, setSheet] = useState<'handover' | 'profile' | 'family' | 'switch' | null>(null)
+export function Overview({ families, onSwitch, onAdd, onTab, notices }: { families: Family[]; onSwitch: (id: string) => void; onAdd: () => void; onTab: (t: Tab) => void; notices: NoticeState }) {
+  const { family, visits, meds, expenses, events, nameOf, store } = useFam()
+  const [sheet, setSheet] = useState<'handover' | 'profile' | 'family' | 'switch' | 'notices' | null>(null)
   const p = family.profile
   const today = todayStr()
   const next = useMemo(() => nextAppointment(visits, today), [visits, today])
+  const week = useMemo(() => upcoming(buildCalendar(visits, events), today, 7), [visits, events, today])
   const activeMeds = meds.filter((m) => !m.stopped)
   const debts = useMemo(() => openDebts(expenses), [expenses])
   const age = ageFrom(p.birthYear)
@@ -30,10 +33,15 @@ export function Overview({ families, onSwitch, onAdd, onTab }: { families: Famil
           <span className="truncate">{family.name}</span>
           <ChevronDown size={18} className="shrink-0" />
         </button>
-        <button type="button" onClick={() => setSheet('family')} className="min-h-11 px-3 rounded-full bg-white border border-line flex items-center gap-1.5 text-[0.9rem] font-semibold text-sub">
-          <Users size={18} /> 家人與邀請
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button type="button" onClick={() => setSheet('family')} className="min-h-11 px-3 rounded-full bg-white border border-line flex items-center gap-1.5 text-[0.9rem] font-semibold text-sub">
+            <Users size={18} /> 家人與邀請
+          </button>
+          <Bellbutton count={notices.unread.length} onClick={() => setSheet('notices')} />
+        </div>
       </header>
+
+      <NoticeCard s={notices} onAll={() => setSheet('notices')} />
 
       {/* 長輩名片 */}
       <Card className="mt-2">
@@ -93,6 +101,33 @@ export function Overview({ families, onSwitch, onAdd, onTab }: { families: Famil
         </div>
       </Card>
 
+      {/* 7 天內的行程（協助類特別標示） */}
+      <Card className="mt-3" aria-label="近 7 天行程">
+        <div className="flex items-center justify-between">
+          <p className="font-bold text-[1.1rem]">近 7 天行程</p>
+          <button type="button" className="min-h-11 px-2 -mr-2 text-brand font-semibold text-[0.95rem]" onClick={() => onTab('cal')}>
+            行事曆 →
+          </button>
+        </div>
+        {week.length === 0 ? (
+          <p className="text-sub">這 7 天沒有行程。</p>
+        ) : (
+          <ul className="space-y-1.5 mt-1">
+            {week.slice(0, 4).map((i) => (
+              <li key={i.key} className={`flex gap-2 items-baseline rounded-xl px-2 py-1.5 ${i.kind === 'help' ? 'bg-sun-soft' : ''}`}>
+                <span className="font-semibold tabular-nums whitespace-nowrap">{shortDate(i.date)}</span>
+                <span className="min-w-0">
+                  <span className={`font-bold mr-1 ${i.kind === 'help' ? 'text-sun' : i.kind === 'surgery' ? 'text-alert' : 'text-brand'}`}>{i.kind === 'help' ? i.helpType || '協助' : kindLabel(i.kind)}</span>
+                  {i.kind === 'help' ? helpLabel(i, nameOf).replace(/^[^・]+・/, '') : i.title}
+                  {i.time && <span className="text-sub"> {i.time}</span>}
+                </span>
+              </li>
+            ))}
+            {week.length > 4 && <li className="text-sub text-[0.9rem] px-2">還有 {week.length - 4} 個行程</li>}
+          </ul>
+        )}
+      </Card>
+
       {/* 核心：一鍵交接 */}
       <Btn className="w-full mt-4 min-h-16 text-[1.2rem] rounded-3xl" onClick={() => setSheet('handover')}>
         <ClipboardCopy size={24} /> 一鍵產出交接現況
@@ -139,6 +174,7 @@ export function Overview({ families, onSwitch, onAdd, onTab }: { families: Famil
         </div>
       )}
 
+      {sheet === 'notices' && <NoticeSheet s={notices} onClose={() => setSheet(null)} />}
       {sheet === 'handover' && <HandoverSheet onClose={() => setSheet(null)} />}
       {sheet === 'profile' && <ProfileSheet onClose={() => setSheet(null)} />}
       {sheet === 'family' && <FamilySheet onClose={() => setSheet(null)} />}

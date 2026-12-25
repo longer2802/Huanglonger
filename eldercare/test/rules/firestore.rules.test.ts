@@ -118,6 +118,13 @@ describe('每筆資料都記錄是誰、何時更新', () => {
   it('沒有記錄更新者會被拒絕', async () => {
     await assertFails(setDoc(doc(db('bob'), 'families', FID, 'visits', 'v1'), { date: '2027-01-02' }))
   })
+  it('成員可以新增行事曆（請家人協助）', async () => {
+    await assertSucceeds(setDoc(doc(db('bob'), 'families', FID, 'events', 'e1'), { date: '2027-01-02', kind: 'help', helpType: '接送', assignee: '', ...stamp('bob') }))
+  })
+  it('陌生人不能寫入或讀取行事曆', async () => {
+    await assertFails(setDoc(doc(db('mallory'), 'families', FID, 'events', 'e2'), { date: '2027-01-02', ...stamp('mallory') }))
+    await assertFails(getDoc(doc(db('mallory'), 'families', FID, 'events', 'e1')))
+  })
   it('只能寫入允許的資料類別', async () => {
     await assertFails(setDoc(doc(db('bob'), 'families', FID, 'secrets', 'x'), { a: 1, ...stamp('bob') }))
   })

@@ -1,6 +1,7 @@
 import { ageFrom, countdownLabel, daysBetween, shortDate, todayStr } from './dates'
 import { money, openDebts } from './expenses'
-import { MED_TIMES, type Contact, type Expense, type Family, type Med, type Visit } from './types'
+import { MED_TIMES, type CareEvent, type Contact, type Expense, type Family, type Med, type Visit } from './types'
+import { buildCalendar, helpLabel, kindLabel, upcoming } from './calendar'
 
 export interface HandoverInput {
   family: Family
@@ -8,6 +9,7 @@ export interface HandoverInput {
   meds: Med[]
   expenses: Expense[]
   contacts: Contact[]
+  events?: CareEvent[]
   nameOf: (id: string) => string
   now?: Date
 }
@@ -29,7 +31,7 @@ export function nextAppointment(visits: Visit[], today: string): { date: string;
 const timesLabel = (m: Med) => m.times.map((t) => MED_TIMES.find((x) => x.key === t)?.label ?? t).join('、')
 
 /** 可直接貼進 LINE 群組的純文字交接卡 */
-export function buildHandover({ family, visits, meds, expenses, contacts, nameOf, now = new Date() }: HandoverInput): string {
+export function buildHandover({ family, visits, meds, expenses, contacts, events = [], nameOf, now = new Date() }: HandoverInput): string {
   const p = family.profile
   const today = todayStr(now)
   const who = [p.title, p.name].filter(Boolean).join(' ') || '長輩'
@@ -61,6 +63,17 @@ export function buildHandover({ family, visits, meds, expenses, contacts, nameOf
     out.push([v.hospital, v.dept, v.doctor].filter(Boolean).join(' '))
   } else out.push('目前沒有排定的回診')
   out.push('')
+
+  const plan = upcoming(buildCalendar([], events), today, 14)
+  if (plan.length) {
+    out.push('■ 近期行程（14 天內）')
+    for (const i of plan) {
+      const head = `${shortDate(i.date)}${i.time ? ` ${i.time}` : ''}`
+      if (i.kind === 'help') out.push(`${head}【${helpLabel(i, nameOf)}】${i.title ? ` ${i.title}` : ''}`)
+      else out.push(`${head} ${kindLabel(i.kind)}：${i.title}${i.assignee ? `（${nameOf(i.assignee)} 陪同）` : ''}`)
+    }
+    out.push('')
+  }
 
   const last = sortVisits(visits).find((v) => v.date <= today)
   out.push('■ 最近一次看診')

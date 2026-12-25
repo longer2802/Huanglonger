@@ -1,7 +1,7 @@
 'use client'
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { AppUser, Store } from '@/lib/store'
-import type { Backup, Contact, Expense, Family, Med, Visit } from '@/lib/types'
+import type { Backup, CareEvent, Contact, Expense, Family, Med, Visit } from '@/lib/types'
 
 export interface FamilyData {
   store: Store
@@ -12,6 +12,7 @@ export interface FamilyData {
   expenses: Expense[]
   contacts: Contact[]
   backups: Backup[]
+  events: CareEvent[]
   loaded: boolean
   error: string
   /** 可分攤的人：已登入的家人＋沒有帳號的家人 */
@@ -33,6 +34,7 @@ export function useFamilySubscriptions(store: Store, fid: string) {
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
   const [backups, setBackups] = useState<Backup[]>([])
+  const [events, setEvents] = useState<CareEvent[]>([])
   const [got, setGot] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => {
@@ -51,10 +53,11 @@ export function useFamilySubscriptions(store: Store, fid: string) {
       store.watchCol(fid, 'expenses', (x) => (setExpenses(x), mark('e')), onErr),
       store.watchCol(fid, 'contacts', (x) => (setContacts(x), mark('c')), onErr),
       store.watchCol(fid, 'backups', (x) => (setBackups(x), mark('b')), onErr),
+      store.watchCol(fid, 'events', (x) => (setEvents(x), mark('ev')), onErr),
     ]
     return () => subs.forEach((u) => u())
   }, [store, fid])
-  return { visits, meds, expenses, contacts, backups, loaded: got >= 5, error }
+  return { visits, meds, expenses, contacts, backups, events, loaded: got >= 6, error }
 }
 
 export function usePeople(family: Family) {

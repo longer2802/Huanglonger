@@ -49,11 +49,11 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // 看診、用藥、開銷、聯絡人、備援清單
+      // 看診、用藥、開銷、聯絡人、備援清單、行事曆
       match /{col}/{id} {
         allow read: if isMember(fid);
         allow create, update: if isMember(fid)
-          && col in ['visits', 'meds', 'expenses', 'contacts', 'backups']
+          && col in ['visits', 'meds', 'expenses', 'contacts', 'backups', 'events']
           && stamped();
         allow delete: if isMember(fid);
       }

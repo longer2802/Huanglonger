@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { getStore, type AppUser, type Store } from '@/lib/store'
 import type { Family } from '@/lib/types'
@@ -13,6 +13,9 @@ import { CareTab } from './CareTab'
 import { MoneyTab } from './MoneyTab'
 import { SosTab } from './SosTab'
 import { PreviewBanner } from './PreviewBanner'
+import { CalendarTab } from './CalendarTab'
+import { buildNotices, loadRead, saveRead, type Notice } from '@/lib/notify'
+import type { NoticeState } from './Notices'
 
 const LAST_FAMILY = 'eldercare:last-family'
 const PENDING_JOIN = 'eldercare:pending-join'
@@ -79,24 +82,64 @@ export default function App() {
 
 function Main({ store, user, family, families, onSwitch, onAdd }: { store: Store; user: AppUser; family: Family; families: Family[]; onSwitch: (id: string) => void; onAdd: () => void }) {
   const [tab, setTab] = useState<Tab>('home')
+  const [calFocus, setCalFocus] = useState<string | undefined>()
   const data = useFamilySubscriptions(store, family.id)
   const { people, nameOf } = usePeople(family)
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [tab])
+  }, [tab, calFocus])
+
+  // 給我的通知；已讀紀錄存在這支手機
+  const [read, setRead] = useState<Set<string>>(() => loadRead(family.id, user.uid))
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 60_000) // 每分鐘重算（跨日、倒數）
+    return () => clearInterval(t)
+  }, [])
+  const list = useMemo(
+    () => (data.loaded ? buildNotices({ me: user.uid, family, visits: data.visits, meds: data.meds, expenses: data.expenses, events: data.events, nameOf }) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data.loaded, data.visits, data.meds, data.expenses, data.events, family, nameOf, user.uid, tick],
+  )
+  const markRead = useCallback(
+    (keys: string[]) =>
+      setRead((prev) => {
+        const next = new Set(prev)
+        keys.forEach((k) => next.add(k))
+        saveRead(family.id, user.uid, next, list)
+        return next
+      }),
+    [family.id, user.uid, list],
+  )
+  const notices: NoticeState = {
+    list,
+    unread: list.filter((n) => !read.has(n.key)),
+    isRead: (k) => read.has(k),
+    open: (n: Notice) => {
+      markRead([n.key])
+      if (n.tab === 'cal') setCalFocus(n.date)
+      if (n.tab !== 'home') setTab(n.tab)
+    },
+    readAll: () => markRead(list.map((n) => n.key)),
+  }
+  const goTab = (t: Tab) => {
+    if (t === 'cal') setCalFocus(undefined)
+    setTab(t)
+  }
   return (
     <FamilyCtx.Provider value={{ store, user, family, ...data, people, nameOf }}>
       <div className="min-h-dvh pb-28 safe-top">
         {store.mode === 'local' && <PreviewBanner />}
         <main className="max-w-lg mx-auto px-4 pt-3">
           {data.error && <p className="mb-3 rounded-2xl bg-alert-soft text-alert px-4 py-3 text-[0.95rem]">{data.error}</p>}
-          {tab === 'home' && <Overview families={families} onSwitch={onSwitch} onAdd={onAdd} onTab={setTab} />}
+          {tab === 'home' && <Overview families={families} onSwitch={onSwitch} onAdd={onAdd} onTab={goTab} notices={notices} />}
+          {tab === 'cal' && <CalendarTab key={calFocus ?? 'cal'} focus={calFocus} onTab={goTab} />}
           {tab === 'care' && <CareTab />}
           {tab === 'money' && <MoneyTab />}
-          {tab === 'sos' && <SosTab />}
+          {tab === 'sos' && <SosTab onTab={goTab} />}
         </main>
       </div>
-      <BottomNav tab={tab} onTab={setTab} />
+      <BottomNav tab={tab} onTab={goTab} badge={notices.unread.length} />
     </FamilyCtx.Provider>
   )
 }

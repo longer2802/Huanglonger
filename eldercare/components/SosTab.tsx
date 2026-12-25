@@ -1,11 +1,16 @@
 'use client'
 import { useState } from 'react'
-import { Ambulance, MapPin, Pencil, Phone, Plus, Trash2, UserRoundCheck } from 'lucide-react'
+import { Ambulance, HandHelping, MapPin, Pencil, Phone, Plus, Trash2, UserRoundCheck } from 'lucide-react'
 import { CONTACT_ROLES, type Backup, type Contact } from '@/lib/types'
 import type { NewDoc } from '@/lib/store'
 import { useFam } from './useFamily'
 import { strip, useSave } from './useSave'
 import { Area, Btn, Card, Chip, Empty, Field, SectionTitle, Select, Sheet, UpdatedBy } from './ui'
+import type { Tab } from './BottomNav'
+import { EventSheet, emptyEvent } from './EventSheet'
+import { ItemCard } from './CalendarTab'
+import { buildCalendar, upcoming } from '@/lib/calendar'
+import { todayStr } from '@/lib/dates'
 
 const telHref = (phone: string) => `tel:${phone.replace(/[^\d+#*,]/g, '')}`
 const ROLE_ORDER = (r: string) => {
@@ -13,8 +18,10 @@ const ROLE_ORDER = (r: string) => {
   return i < 0 ? 99 : i
 }
 
-export function SosTab() {
-  const { contacts, backups } = useFam()
+export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
+  const { contacts, backups, events } = useFam()
+  const [help, setHelp] = useState<{ id?: string; e: NewDoc<'events'> } | null>(null)
+  const helps = upcoming(buildCalendar([], events.filter((e) => e.kind === 'help')), todayStr(), 60)
   const [ec, setEc] = useState<{ id?: string; c: NewDoc<'contacts'> } | null>(null)
   const [eb, setEb] = useState<{ id?: string; b: NewDoc<'backups'> } | null>(null)
   const list = [...contacts].sort((a, b) => ROLE_ORDER(a.role) - ROLE_ORDER(b.role))
@@ -31,6 +38,28 @@ export function SosTab() {
           <span className="text-white/90">緊急救護、送醫</span>
         </span>
       </a>
+
+      {/* 請家人協助：交接班、接送，會特別標示在行事曆上 */}
+      <SectionTitle
+        action={
+          <button type="button" className="min-h-11 px-2 text-brand font-semibold" onClick={() => onTab('cal')}>
+            看行事曆
+          </button>
+        }
+      >
+        請家人協助
+      </SectionTitle>
+      <Btn className="w-full min-h-16 text-[1.1rem] rounded-3xl !bg-sun" onClick={() => setHelp({ e: emptyEvent({ kind: 'help', helpType: '接送' }) })}>
+        <HandHelping size={24} /> 請家人協助（交接班、接送）
+      </Btn>
+      <p className="text-center text-faint text-[0.85rem] mt-1">會出現在行事曆並通知所有家人，可指定由誰負責</p>
+      {helps.length > 0 && (
+        <ul className="space-y-3 mt-3" aria-label="協助請求">
+          {helps.map((i) => (
+            <ItemCard key={i.key} i={i} showDate onEdit={() => i.event && setHelp({ id: i.event.id, e: strip(i.event) })} />
+          ))}
+        </ul>
+      )}
 
       <SectionTitle
         action={
@@ -113,6 +142,7 @@ export function SosTab() {
         ))}
       </ul>
 
+      {help && <EventSheet init={help.e} id={help.id} helpOnly onClose={() => setHelp(null)} />}
       {ec && <ContactSheet init={ec.c} id={ec.id} onClose={() => setEc(null)} />}
       {eb && <BackupSheet init={eb.b} id={eb.id} onClose={() => setEb(null)} />}
     </>

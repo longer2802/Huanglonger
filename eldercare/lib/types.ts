@@ -99,13 +99,39 @@ export interface Backup extends Meta {
   phone: string
 }
 
-export type ColName = 'visits' | 'meds' | 'expenses' | 'contacts' | 'backups'
+/** 行事曆：看診、回診、手術、探望、請家人協助（交接班／接送） */
+export type EventKind = 'visit' | 'followup' | 'surgery' | 'family' | 'help' | 'other'
+export const EVENT_KINDS: { key: EventKind; label: string }[] = [
+  { key: 'visit', label: '看診' },
+  { key: 'followup', label: '回診' },
+  { key: 'surgery', label: '手術' },
+  { key: 'family', label: '探望' },
+  { key: 'help', label: '請家人協助' },
+  { key: 'other', label: '其他' },
+]
+export const HELP_TYPES = ['交接班', '接送', '陪同就醫', '其他協助'] as const
+
+export interface CareEvent extends Meta {
+  date: string // YYYY-MM-DD
+  time: string // HH:MM，可空
+  kind: EventKind
+  title: string
+  place: string
+  note: string
+  /** 由誰負責／陪同：成員 uid 或 guest id；空字串＝尚未有人負責 */
+  assignee: string
+  /** 只有 kind = help 時使用 */
+  helpType: string
+}
+
+export type ColName = 'visits' | 'meds' | 'expenses' | 'contacts' | 'backups' | 'events'
 export interface ColTypes {
   visits: Visit
   meds: Med
   expenses: Expense
   contacts: Contact
   backups: Backup
+  events: CareEvent
 }
 
 export const emptyProfile = (): Profile => ({
