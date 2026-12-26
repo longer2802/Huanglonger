@@ -27,11 +27,11 @@ export function Visits() {
   useIntentAction('visit', add)
   return (
     <>
-      <Btn className="w-full mt-4 min-h-14" onClick={add}>
+      <Btn className="w-full mt-3 min-h-[3.25rem]" onClick={add}>
         <CalendarPlus size={20} /> 新增看診紀錄
       </Btn>
       {list.length === 0 && <Empty icon={Stethoscope}>還沒有看診紀錄。每次回診後花 30 秒記下醫囑，家人就不用一直打電話問。</Empty>}
-      <ul className="space-y-3 mt-4">
+      <ul className="space-y-2.5 mt-3">
         {list.map((v) => {
           const nd = v.nextDate ? daysBetween(today, v.nextDate) : null
           return (
@@ -131,13 +131,13 @@ export function Meds() {
   useIntentAction('med', () => setEdit({ m: emptyMed() }))
   return (
     <>
-      <Btn className="w-full mt-4 min-h-14" onClick={() => setEdit({ m: emptyMed() })}>
+      <Btn className="w-full mt-3 min-h-[3.25rem]" onClick={() => setEdit({ m: emptyMed() })}>
         <Plus size={20} /> 新增藥物
       </Btn>
       {active.length > 0 && <TimeTable meds={active} />}
       <SectionTitle>正在服用（{active.length}）</SectionTitle>
       {active.length === 0 && <Empty icon={Pill}>還沒有登記藥物。把藥袋上的藥名、用途、劑量記下來，任何家人接手都看得懂。</Empty>}
-      <ul className="space-y-3">
+      <ul className="space-y-2.5">
         {active.map((m) => (
           <MedCard key={m.id} m={m} onEdit={() => setEdit({ id: m.id, m })} />
         ))}
@@ -148,7 +148,7 @@ export function Meds() {
             已停藥（{stopped.length}）{showStopped ? <ChevronUp /> : <ChevronDown />}
           </button>
           {showStopped && (
-            <ul className="space-y-3 opacity-70">
+            <ul className="space-y-2.5 opacity-70">
               {stopped.map((m) => (
                 <MedCard key={m.id} m={m} onEdit={() => setEdit({ id: m.id, m })} />
               ))}
@@ -166,7 +166,7 @@ const order = (m: Med) => Math.min(...m.times.map((t) => MED_TIMES.findIndex((x)
 /** 一天的吃藥時段總表，照顧者一眼看懂 */
 function TimeTable({ meds }: { meds: Med[] }) {
   return (
-    <Card className="mt-4">
+    <Card className="mt-3">
       <h2 className="font-bold text-[1.05rem] mb-2">今天什麼時候吃什麼</h2>
       <dl className="space-y-2">
         {MED_TIMES.map(({ key, label }) => {

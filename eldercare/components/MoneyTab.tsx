@@ -42,7 +42,7 @@ export function MoneyTab() {
 
   return (
     <>
-      <div className="flex items-center justify-between mt-4 bg-card rounded-[16px] border border-line">
+      <div className="flex items-center justify-between mt-3 bg-card rounded-[16px] border border-line">
         <button type="button" className="w-12 h-12 flex items-center justify-center text-sub" aria-label="上個月" onClick={() => setYm(shiftYm(ym, -1))}>
           <ChevronLeft />
         </button>
@@ -54,7 +54,7 @@ export function MoneyTab() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 mt-3">
+      <div className="grid grid-cols-2 gap-2.5 mt-2.5">
         <Card>
           <p className="text-sub text-[0.9rem] font-semibold">本月總開銷</p>
           <p className="text-[1.6rem] font-bold">{money(sum.total)}</p>
@@ -99,7 +99,7 @@ export function MoneyTab() {
 
       <SectionTitle>本月明細</SectionTitle>
       {list.length === 0 && <Empty icon={Wallet}>這個月還沒有開銷紀錄。</Empty>}
-      <ul className="space-y-3">
+      <ul className="space-y-2.5">
         {list.map((e) => {
           const open = unsettledOf(e)
           const done = isFullySettled(e)

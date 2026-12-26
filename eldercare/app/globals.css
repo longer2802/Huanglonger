@@ -44,7 +44,7 @@ body {
   background: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  line-height: 1.6;
+  line-height: 1.5;
   -webkit-tap-highlight-color: transparent;
   text-rendering: optimizeLegibility;
 }

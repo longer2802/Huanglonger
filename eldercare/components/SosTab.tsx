@@ -36,7 +36,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
       <AppHeader title="緊急備援" sub="緊急電話、臨時支援與重要物品" />
       <div className="lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
       <div>
-      <a href="tel:119" className="press mt-4 flex items-center gap-4 rounded-[22px] bg-alert text-white px-5 min-h-20 shadow-[var(--shadow-soft)]">
+      <a href="tel:119" className="press mt-3 flex items-center gap-4 rounded-[22px] bg-alert text-white px-5 min-h-[4.5rem] shadow-[var(--shadow-soft)]">
         <Ambulance size={36} />
         <span>
           <b className="text-[1.5rem] block leading-tight">撥打 119</b>
@@ -59,7 +59,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
       </Btn>
       <p className="text-center text-faint text-[0.85rem] mt-1">會出現在行事曆並通知所有家人，可指定由誰負責</p>
       {helps.length > 0 && (
-        <ul className="space-y-3 mt-3" aria-label="協助請求">
+        <ul className="space-y-2.5 mt-3" aria-label="協助請求">
           {helps.map((i) => (
             <ItemCard key={i.key} i={i} showDate onEdit={() => i.event && setHelp({ id: i.event.id, e: strip(i.event) })} />
           ))}
@@ -76,7 +76,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
         緊急聯絡人
       </SectionTitle>
       {list.length === 0 && <Empty icon={Phone}>加入醫院急診、主治科別、主要照顧者、鄰居、里長、照服員的電話，緊急時一鍵直撥。</Empty>}
-      <ul className="space-y-3">
+      <ul className="space-y-2.5">
         {list.map((c) => (
           <li key={c.id}>
             <Card className="flex items-center gap-3">
@@ -114,7 +114,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
         臨時誰能支援
       </SectionTitle>
       {support.length === 0 && <Empty>例如：「小妹：平日下午可以請假接送」。</Empty>}
-      <ul className="space-y-3">
+      <ul className="space-y-2.5">
         {support.map((b) => (
           <BackupCard key={b.id} b={b} onEdit={() => setEb({ id: b.id, b })} />
         ))}
@@ -143,7 +143,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
           </button>
         ))}
       </div>
-      <ul className="space-y-3">
+      <ul className="space-y-2.5">
         {places.map((b) => (
           <BackupCard key={b.id} b={b} onEdit={() => setEb({ id: b.id, b })} />
         ))}

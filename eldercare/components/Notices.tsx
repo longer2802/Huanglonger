@@ -58,7 +58,7 @@ export function NoticeCard({ s, onAll }: { s: NoticeState; onAll: () => void }) 
 function NoticeRow({ n, unread, onOpen }: { n: Notice; unread: boolean; onOpen: () => void }) {
   return (
     <li>
-      <button type="button" onClick={onOpen} className="press w-full text-left py-3 flex items-start gap-3 min-h-14" aria-label={`${unread ? '未讀：' : ''}${n.title}`}>
+      <button type="button" onClick={onOpen} className="press w-full text-left py-2.5 flex items-start gap-3 min-h-12" aria-label={`${unread ? '未讀：' : ''}${n.title}`}>
         <span className={`mt-2 w-2.5 h-2.5 rounded-full shrink-0 ${unread ? (n.important ? 'bg-alert' : 'bg-brand') : 'bg-transparent'}`} />
         <span className="flex-1 min-w-0">
           <span className={`block text-[1.02rem] ${unread ? 'font-bold text-ink' : 'text-sub'}`}>

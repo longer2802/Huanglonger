@@ -80,13 +80,13 @@ export function Overview({
   return (
     <>
       {/* A. 頂部問候區 */}
-      <header className="flex items-start justify-between gap-2 pt-2">
+      <header className="flex items-start justify-between gap-2 pt-1">
         <div className="min-w-0 flex-1">
           <p className="text-[1.3rem] font-bold leading-tight truncate">
             {greeting()}，{user.name}
           </p>
           <p className="text-sub text-[0.95rem]">{longDate()}</p>
-          <button type="button" onClick={() => setSheet('switch')} className="press mt-1 min-h-12 -ml-1 px-1 rounded-xl flex items-center gap-1 text-brand font-semibold text-[0.98rem] max-w-full" aria-label="切換照護空間">
+          <button type="button" onClick={() => setSheet('switch')} className="press min-h-12 -ml-1 px-1 rounded-xl flex items-center gap-1 text-brand font-semibold text-[0.98rem] max-w-full" aria-label="切換照護空間">
             <span className="truncate">照護對象：{family.name}</span>
             <ChevronDown size={18} className="shrink-0" />
           </button>
@@ -104,13 +104,13 @@ export function Overview({
       <div className="lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-6 lg:items-start">
         <div>
           {/* B. 長輩資訊主卡片：插畫橫幅 + 暖杏色資料區（與森林綠操作區區隔） */}
-          <section className="mt-4 rounded-[22px] overflow-hidden border border-[#EED9C0] shadow-[var(--shadow-soft)]" aria-label="長輩資訊">
-            <div className="relative h-28 sm:h-36 bg-[#f3eadb]">
+          <section className="mt-3 rounded-[22px] overflow-hidden border border-[#EED9C0] shadow-[var(--shadow-soft)]" aria-label="長輩資訊">
+            <div className="relative h-24 sm:h-32 bg-[#f3eadb]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/elders-640.jpg" alt="" aria-hidden className="w-full h-full object-cover object-[70%_58%]" decoding="async" />
               <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#FDF3E7]" />
             </div>
-            <div className="bg-[#FDF3E7] px-4 sm:px-5 pb-4 sm:pb-5">
+            <div className="bg-[#FDF3E7] px-4 sm:px-5 pb-3.5 sm:pb-4">
               <div className="relative flex items-end justify-between gap-3 -mt-10">
                 <ElderAvatar gender={elderGender(p.title, p.name)} size={80} className="shrink-0 rounded-full ring-4 ring-[#FDF3E7] relative" />
                 <button type="button" onClick={() => setSheet('profile')} aria-label="編輯長輩資料" className="press min-h-12 px-3.5 rounded-[14px] bg-white border border-[#EED9C0] text-sun hover:bg-[#FFF9F2] font-semibold flex items-center gap-1.5 shrink-0">
@@ -118,9 +118,9 @@ export function Overview({
                   <span>編輯</span>
                 </button>
               </div>
-              <h1 className="mt-2 text-[1.5rem] min-[420px]:text-[1.65rem] font-bold leading-tight break-words text-ink">{who}</h1>
+              <h1 className="mt-1.5 text-[1.5rem] min-[420px]:text-[1.65rem] font-bold leading-tight break-words text-ink">{who}</h1>
               <p className="text-sub">{[age !== undefined ? `${age} 歲` : '', p.bloodType ? `血型 ${p.bloodType}` : ''].filter(Boolean).join('・') || '基本資料尚未填寫'}</p>
-              <div className="mt-3 flex flex-wrap gap-2 text-[0.92rem]">
+              <div className="mt-2.5 flex flex-wrap gap-1.5 text-[0.92rem]">
                 {!loaded ? (
                   <span className="rounded-full bg-white px-3 py-1 text-sub">讀取中…</span>
                 ) : todayItems.length === 0 ? (
@@ -142,8 +142,8 @@ export function Overview({
                 )}
               </div>
             </div>
-            <div className="bg-card p-4 sm:p-5 space-y-2.5">
-              <div className={`rounded-[14px] px-3.5 py-2.5 ${p.allergies ? 'bg-alert-soft text-alert' : 'bg-line/40 text-sub'}`}>
+            <div className="bg-card px-4 py-3 sm:px-5 sm:py-3.5 space-y-2">
+              <div className={`rounded-[14px] px-3.5 py-2 ${p.allergies ? 'bg-alert-soft text-alert' : 'bg-line/40 text-sub'}`}>
                 <p className="font-semibold flex items-center gap-1.5">
                   <TriangleAlert size={18} /> 過敏
                 </p>
@@ -192,12 +192,12 @@ export function Overview({
               <ol className="divide-y divide-line">
                 {todayItems.map((i) => (
                   <li key={i.key}>
-                    <button type="button" onClick={() => go(i.tab, i.date)} className="press w-full text-left flex gap-3 items-start px-4 py-3.5 hover:bg-brand-soft/30">
+                    <button type="button" onClick={() => go(i.tab, i.date)} className="press w-full text-left flex gap-3 items-start px-4 py-3 hover:bg-brand-soft/30">
                       <span className="w-[3.6rem] shrink-0 font-semibold text-[0.95rem] tabular pt-0.5">{i.time}</span>
                       <span className="flex-1 min-w-0">
                         <span className="block font-semibold leading-snug">{i.title}</span>
                         {i.detail && <span className="block text-sub text-[0.92rem]">{i.detail}</span>}
-                        <span className="block mt-1.5">
+                        <span className="block mt-1">
                           <StatusBadge status={i.status}>{i.statusText}</StatusBadge>
                         </span>
                       </span>
@@ -211,7 +211,7 @@ export function Overview({
           )}
 
           {/* 下次回診與 7 天行程 */}
-          <div className="grid gap-3 mt-3 md:grid-cols-2 lg:grid-cols-1">
+          <div className="grid gap-2.5 mt-2.5 md:grid-cols-2 lg:grid-cols-1">
             <Card aria-label="最近一次回診" className={next && next.days <= 3 ? 'border-brand/40 !bg-brand-soft' : ''}>
               <div className="flex items-center gap-3">
                 <span className="w-12 h-12 rounded-[14px] bg-brand-soft text-brand flex items-center justify-center shrink-0 border border-brand/10">
@@ -262,9 +262,9 @@ export function Overview({
 
           {/* D. 快速記錄 */}
           <SectionTitle>快速記錄</SectionTitle>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             {QUICK.map(({ action, label, Icon }) => (
-              <button key={action} type="button" onClick={() => onQuick(action)} className="press min-h-[4.6rem] rounded-[18px] bg-card border border-line flex items-center gap-3 px-3.5 text-left shadow-[var(--shadow-soft)] hover:border-sage" aria-label={`新增${label}`}>
+              <button key={action} type="button" onClick={() => onQuick(action)} className="press min-h-[4rem] rounded-[18px] bg-card border border-line flex items-center gap-3 px-3.5 text-left shadow-[var(--shadow-soft)] hover:border-sage" aria-label={`新增${label}`}>
                 <span className="w-11 h-11 rounded-[13px] bg-brand-soft text-brand flex items-center justify-center shrink-0">
                   <Icon size={23} />
                 </span>
@@ -272,17 +272,17 @@ export function Overview({
               </button>
             ))}
           </div>
-          <button type="button" onClick={onOpenAdd} className="press mt-2 w-full min-h-12 rounded-[14px] text-brand font-semibold flex items-center justify-center gap-1.5">
+          <button type="button" onClick={onOpenAdd} className="press mt-1 w-full min-h-12 rounded-[14px] text-brand font-semibold flex items-center justify-center gap-1.5">
             <Plus size={18} /> 更多新增項目
           </button>
         </div>
 
         <div>
           {/* 一鍵交接 */}
-          <Btn className="w-full mt-4 min-h-[3.75rem] text-[1.1rem] rounded-[18px]" onClick={() => setSheet('handover')}>
+          <Btn className="w-full mt-3 min-h-[3.5rem] text-[1.1rem] rounded-[18px]" onClick={() => setSheet('handover')}>
             <ClipboardCopy size={22} /> 一鍵產出交接現況
           </Btn>
-          <p className="text-center text-sub text-[0.9rem] mt-1.5">整理成文字，直接貼到 LINE 家庭群組</p>
+          <p className="text-center text-sub text-[0.9rem] mt-1">整理成文字，直接貼到 LINE 家庭群組</p>
 
           <SectionTitle action={<LinkBtn onClick={() => setSheet('profile')}>更新</LinkBtn>}>近期病況重點</SectionTitle>
           <Card>
@@ -303,18 +303,18 @@ export function Overview({
           )}
 
           {/* 照護摘要 */}
-          <div className="grid grid-cols-2 gap-3 mt-4">
+          <div className="grid grid-cols-2 gap-2.5 mt-3">
             <button type="button" onClick={() => onTab('records', 'meds')} className="press text-left">
               <Card className="h-full">
                 <Pill className="text-brand" />
-                <p className="text-[1.6rem] font-bold mt-1 tabular">{activeMeds.length} 種</p>
+                <p className="text-[1.5rem] font-bold mt-0.5 tabular">{activeMeds.length} 種</p>
                 <p className="text-sub text-[0.92rem]">目前用藥</p>
               </Card>
             </button>
             <button type="button" onClick={() => onTab('records', 'money')} className="press text-left">
               <Card className="h-full">
                 <Wallet className={debts.length ? 'text-sun' : 'text-leaf'} />
-                <p className="text-[1.6rem] font-bold mt-1 tabular">{debts.length ? money(debts.reduce((a, d) => a + d.amount, 0)) : '已結清'}</p>
+                <p className="text-[1.5rem] font-bold mt-0.5 tabular">{debts.length ? money(debts.reduce((a, d) => a + d.amount, 0)) : '已結清'}</p>
                 <p className="text-sub text-[0.92rem]">{debts.length ? '待分攤款項' : '開銷分攤'}</p>
               </Card>
             </button>
@@ -370,7 +370,7 @@ function ActivityList({ items, onOpen }: { items: Activity[]; onOpen: (a: Activi
         <li key={a.key} className="relative pl-6">
           {idx < items.length - 1 && <span className="absolute left-[7px] top-6 bottom-0 w-px bg-line" aria-hidden />}
           <span className="absolute left-0 top-[1.15rem] w-[15px] h-[15px] rounded-full bg-brand-soft ring-2 ring-sage" aria-hidden />
-          <button type="button" onClick={() => onOpen(a)} className="press w-full text-left py-2.5 flex items-start gap-2 min-h-12">
+          <button type="button" onClick={() => onOpen(a)} className="press w-full text-left py-2 flex items-start gap-2 min-h-12">
             <span className="flex-1 min-w-0">
               <span className="block">
                 <b className="font-semibold">{a.who}</b> 更新了{a.what}

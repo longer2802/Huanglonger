@@ -36,7 +36,7 @@ export function LinkBtn({ className = '', ...p }: ButtonHTMLAttributes<HTMLButto
 /** InfoCard：白底、20px 圓角、極淡陰影 */
 export function Card({ children, className = '', ...p }: { children: ReactNode; className?: string } & React.HTMLAttributes<HTMLElement>) {
   return (
-    <section {...p} className={`bg-card rounded-[var(--radius-card)] border border-line p-4 sm:p-5 shadow-[var(--shadow-soft)] ${className}`}>
+    <section {...p} className={`bg-card rounded-[var(--radius-card)] border border-line p-3.5 sm:p-4 shadow-[var(--shadow-soft)] ${className}`}>
       {children}
     </section>
   )
@@ -45,7 +45,7 @@ export function Card({ children, className = '', ...p }: { children: ReactNode; 
 /** 各分頁頂端的標題列 */
 export function AppHeader({ title, sub, action }: { title: string; sub?: ReactNode; action?: ReactNode }) {
   return (
-    <header className="flex items-end justify-between gap-3 pt-2 pb-1">
+    <header className="flex items-end justify-between gap-3 pt-1">
       <div className="min-w-0">
         <h1 className="text-[1.6rem] font-bold leading-tight">{title}</h1>
         {sub && <p className="text-sub text-[0.95rem] mt-0.5">{sub}</p>}
@@ -58,7 +58,7 @@ export function AppHeader({ title, sub, action }: { title: string; sub?: ReactNo
 /** SectionHeader */
 export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between mt-7 mb-3 px-0.5">
+    <div className="flex items-center justify-between mt-5 mb-2 px-0.5">
       <h2 className="text-[1.18rem] font-semibold">{children}</h2>
       {action}
     </div>
@@ -68,7 +68,7 @@ export function SectionTitle({ children, action }: { children: ReactNode; action
 /** 分段切換（看診／用藥／開銷） */
 export function Segmented<K extends string>({ label, items, value, onChange }: { label: string; items: readonly (readonly [K, string])[]; value: K; onChange: (k: K) => void }) {
   return (
-    <div role="tablist" aria-label={label} className={`grid bg-line/60 rounded-[16px] p-1 mt-4`} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+    <div role="tablist" aria-label={label} className={`grid bg-line/60 rounded-[16px] p-1 mt-3`} style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
       {items.map(([k, text]) => (
         <button
           key={k}
@@ -181,7 +181,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
             <X size={24} />
           </button>
         </div>
-        <div className="overflow-y-auto px-5 pb-5 space-y-4">{children}</div>
+        <div className="overflow-y-auto px-5 pb-5 space-y-3.5">{children}</div>
         {footer && <div className="px-5 pt-3 safe-bottom border-t border-line bg-bg rounded-b-[24px]">{footer}</div>}
       </div>
     </div>

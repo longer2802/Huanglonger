@@ -58,7 +58,7 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-6 lg:items-start">
       <div>
-      <Card className="mt-4 !p-3 sm:!p-4" aria-label="月曆">
+      <Card className="mt-3 !p-2.5 sm:!p-3.5" aria-label="月曆">
         <div className="flex items-center justify-between mb-1">
           <button type="button" onClick={() => move(-1)} aria-label="上個月" className="press w-12 h-12 rounded-full flex items-center justify-center text-sub hover:bg-line/50">
             <ChevronLeft />
@@ -91,7 +91,7 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
                 onClick={() => pick(date)}
                 aria-label={`${shortDate(date)}${list.length ? `，${list.length} 個行程` : ''}${help ? '，有協助交接' : ''}`}
                 aria-pressed={isSel}
-                className={`press relative mx-auto w-full max-w-[3.2rem] h-[3.1rem] rounded-[13px] flex flex-col items-center justify-start pt-1 ${isSel ? 'bg-brand text-white' : help ? 'bg-sun-soft ring-2 ring-accent' : ''} ${inMonth ? '' : 'opacity-35'}`}
+                className={`press relative mx-auto w-full max-w-[3.2rem] h-[3rem] rounded-[13px] flex flex-col items-center justify-start pt-1 ${isSel ? 'bg-brand text-white' : help ? 'bg-sun-soft ring-2 ring-accent' : ''} ${inMonth ? '' : 'opacity-35'}`}
               >
                 <span className={`text-[1rem] leading-6 tabular-nums ${isToday && !isSel ? 'font-bold text-brand underline underline-offset-4' : ''}`}>{+date.slice(8, 10)}</span>
                 <span className="flex gap-0.5 h-2 items-center">
@@ -124,7 +124,7 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
       {dayItems.length === 0 ? (
         <Empty icon={CalendarDays}>這天沒有行程。按「新增行程」記下看診、回診、手術或探望。</Empty>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2.5">
           {dayItems.map((i) => (
             <ItemCard key={i.key} i={i} onEdit={() => (i.event ? setEdit({ id: i.event.id, e: strip(i.event) }) : onTab('records'))} />
           ))}
@@ -135,7 +135,7 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
       {soon.length === 0 ? (
         <Empty>接下來 30 天沒有其他行程。</Empty>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-2.5">
           {soon.map((i) => (
             <ItemCard key={i.key} i={i} showDate onPick={() => pick(i.date)} onEdit={() => (i.event ? setEdit({ id: i.event.id, e: strip(i.event) }) : onTab('records'))} />
           ))}
