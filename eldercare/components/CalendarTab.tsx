@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, HandHelping, MapPin, Plus, UserRound } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, HandHelping, MapPin, Plus, UserRound } from 'lucide-react'
 import { buildCalendar, helpLabel, itemsOn, kindLabel, monthGrid, upcoming, type CalItem } from '@/lib/calendar'
 import { countdownLabel, daysBetween, shortDate, todayStr } from '@/lib/dates'
 import type { EventKind } from '@/lib/types'
@@ -8,7 +8,8 @@ import type { NewDoc } from '@/lib/store'
 import type { Tab } from './BottomNav'
 import { useFam } from './useFamily'
 import { useSave, strip } from './useSave'
-import { Btn, Card, Empty, SectionTitle, UpdatedBy } from './ui'
+import { AppHeader, Btn, Card, Empty, SectionTitle, UpdatedBy } from './ui'
+import { useIntentAction } from './intent'
 import { EventSheet, emptyEvent } from './EventSheet'
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六']
@@ -37,6 +38,7 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
   const dayItems = itemsOn(items, sel)
   const soon = upcoming(items, today, 30).filter((i) => i.date !== sel)
   const move = (d: number) => setYm(({ y, m }) => (m + d < 1 ? { y: y - 1, m: 12 } : m + d > 12 ? { y: y + 1, m: 1 } : { y, m: m + d }))
+  useIntentAction('event', () => setEdit({ e: emptyEvent({ date: today }) }))
   const pick = (date: string) => {
     setSel(date)
     setYm({ y: +date.slice(0, 4), m: +date.slice(5, 7) })
@@ -44,22 +46,27 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
 
   return (
     <>
-      <div className="flex items-center justify-between">
-        <h1 className="text-[1.6rem] font-bold">行事曆</h1>
-        <Btn className="min-h-11 px-3" onClick={() => setEdit({ e: emptyEvent({ date: sel }) })}>
-          <Plus size={18} /> 新增行程
-        </Btn>
-      </div>
+      <AppHeader
+        title="行事曆"
+        sub="看診、回診、手術、探望與交接"
+        action={
+          <Btn className="px-4" onClick={() => setEdit({ e: emptyEvent({ date: sel }) })}>
+            <Plus size={18} /> 新增行程
+          </Btn>
+        }
+      />
 
-      <Card className="mt-3 !p-3" aria-label="月曆">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-6 lg:items-start">
+      <div>
+      <Card className="mt-4 !p-3 sm:!p-4" aria-label="月曆">
         <div className="flex items-center justify-between mb-1">
-          <button type="button" onClick={() => move(-1)} aria-label="上個月" className="w-11 h-11 flex items-center justify-center text-sub">
+          <button type="button" onClick={() => move(-1)} aria-label="上個月" className="press w-12 h-12 rounded-full flex items-center justify-center text-sub hover:bg-line/50">
             <ChevronLeft />
           </button>
           <p className="font-bold text-[1.15rem]" aria-live="polite">
             {ym.y} 年 {ym.m} 月
           </p>
-          <button type="button" onClick={() => move(1)} aria-label="下個月" className="w-11 h-11 flex items-center justify-center text-sub">
+          <button type="button" onClick={() => move(1)} aria-label="下個月" className="press w-12 h-12 rounded-full flex items-center justify-center text-sub hover:bg-line/50">
             <ChevronRight />
           </button>
         </div>
@@ -84,7 +91,7 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
                 onClick={() => pick(date)}
                 aria-label={`${shortDate(date)}${list.length ? `，${list.length} 個行程` : ''}${help ? '，有協助交接' : ''}`}
                 aria-pressed={isSel}
-                className={`relative mx-auto w-11 h-12 rounded-xl flex flex-col items-center justify-start pt-1 ${isSel ? 'bg-brand text-white' : help ? 'bg-sun-soft ring-2 ring-sun' : ''} ${inMonth ? '' : 'opacity-35'}`}
+                className={`press relative mx-auto w-full max-w-[3.2rem] h-[3.1rem] rounded-[13px] flex flex-col items-center justify-start pt-1 ${isSel ? 'bg-brand text-white' : help ? 'bg-sun-soft ring-2 ring-accent' : ''} ${inMonth ? '' : 'opacity-35'}`}
               >
                 <span className={`text-[1rem] leading-6 tabular-nums ${isToday && !isSel ? 'font-bold text-brand underline underline-offset-4' : ''}`}>{+date.slice(8, 10)}</span>
                 <span className="flex gap-0.5 h-2 items-center">
@@ -99,11 +106,13 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
         </div>
         <Legend />
       </Card>
+      </div>
+      <div>
 
       <SectionTitle
         action={
           sel !== today ? (
-            <button type="button" className="min-h-11 px-2 text-brand font-semibold" onClick={() => pick(today)}>
+            <button type="button" className="press min-h-12 px-2 rounded-xl text-brand font-semibold" onClick={() => pick(today)}>
               回到今天
             </button>
           ) : undefined
@@ -113,11 +122,11 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
         {sel === today ? '・今天' : ''}
       </SectionTitle>
       {dayItems.length === 0 ? (
-        <Empty>這天沒有行程。按「新增行程」記下看診、回診、手術或探望。</Empty>
+        <Empty icon={CalendarDays}>這天沒有行程。按「新增行程」記下看診、回診、手術或探望。</Empty>
       ) : (
         <ul className="space-y-3">
           {dayItems.map((i) => (
-            <ItemCard key={i.key} i={i} onEdit={() => (i.event ? setEdit({ id: i.event.id, e: strip(i.event) }) : onTab('care'))} />
+            <ItemCard key={i.key} i={i} onEdit={() => (i.event ? setEdit({ id: i.event.id, e: strip(i.event) }) : onTab('records'))} />
           ))}
         </ul>
       )}
@@ -128,11 +137,13 @@ export function CalendarTab({ focus, onTab }: { focus?: string; onTab: (t: Tab) 
       ) : (
         <ul className="space-y-3">
           {soon.map((i) => (
-            <ItemCard key={i.key} i={i} showDate onPick={() => pick(i.date)} onEdit={() => (i.event ? setEdit({ id: i.event.id, e: strip(i.event) }) : onTab('care'))} />
+            <ItemCard key={i.key} i={i} showDate onPick={() => pick(i.date)} onEdit={() => (i.event ? setEdit({ id: i.event.id, e: strip(i.event) }) : onTab('records'))} />
           ))}
         </ul>
       )}
 
+      </div>
+      </div>
       {edit && <EventSheet init={edit.e} id={edit.id} onClose={() => setEdit(null)} />}
     </>
   )
@@ -151,7 +162,7 @@ function Legend() {
         <i className="w-2 h-2 rounded-full bg-leaf" /> 探望
       </span>
       <span className="flex items-center gap-1">
-        <i className="w-3 h-3 rounded bg-sun-soft ring-2 ring-sun" /> 交接班／接送
+        <i className="w-3 h-3 rounded bg-sun-soft ring-2 ring-accent" /> 交接班／接送
       </span>
     </div>
   )
@@ -165,7 +176,7 @@ export function ItemCard({ i, showDate, onEdit, onPick }: { i: CalItem; showDate
   const d = daysBetween(todayStr(), i.date)
   return (
     <li>
-      <Card className={help ? 'border-sun border-2 bg-sun-soft/40' : ''} aria-label={`${kindLabel(i.kind)} ${shortDate(i.date)}`}>
+      <Card className={help ? '!border-accent border-2 !bg-sun-soft/50' : ''} aria-label={`${kindLabel(i.kind)} ${shortDate(i.date)}`}>
         <div className="flex items-start gap-3">
           <button type="button" onClick={onPick} disabled={!onPick} className="w-14 shrink-0 text-center disabled:cursor-default">
             <span className={`block rounded-xl px-1 py-0.5 text-[0.8rem] font-bold ${KIND_STYLE[i.kind].chip}`}>{help ? i.helpType || '協助' : kindLabel(i.kind)}</span>
@@ -196,15 +207,15 @@ export function ItemCard({ i, showDate, onEdit, onPick }: { i: CalItem; showDate
               </p>
             )}
             {i.note && <p className="text-sub text-[0.95rem] whitespace-pre-wrap">{i.note}</p>}
-            {i.fromVisit && <p className="text-[0.8rem] text-faint mt-1">來自看診紀錄（到「看診用藥」修改）</p>}
+            {i.fromVisit && <p className="text-[0.8rem] text-faint mt-1">來自看診紀錄（到「紀錄 → 看診紀錄」修改）</p>}
             {i.event && <UpdatedBy m={i.event} />}
             {help && !i.assignee && i.event && d >= 0 && (
-              <Btn variant="leaf" className="mt-2 min-h-11" disabled={busy} onClick={() => save({ ...strip(i.event!), assignee: user.uid }, i.event!.id)}>
+              <Btn variant="leaf" className="mt-2" disabled={busy} onClick={() => save({ ...strip(i.event!), assignee: user.uid }, i.event!.id)}>
                 我來負責
               </Btn>
             )}
           </div>
-          <button type="button" onClick={onEdit} className="min-h-11 px-2 -mr-2 text-brand font-semibold text-[0.9rem] shrink-0" aria-label={`修改 ${shortDate(i.date)} ${help ? i.helpType : i.title}`}>
+          <button type="button" onClick={onEdit} className="press min-h-12 px-2 -mr-2 rounded-xl text-brand font-semibold text-[0.95rem] shrink-0" aria-label={`修改 ${shortDate(i.date)} ${help ? i.helpType : i.title}`}>
             {i.fromVisit ? '查看' : '修改'}
           </button>
         </div>

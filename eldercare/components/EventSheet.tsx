@@ -60,7 +60,7 @@ export function EventSheet({ init, id, onClose, helpOnly }: { init: NewDoc<'even
                 type="button"
                 aria-pressed={e.kind === k.key}
                 onClick={() => setE((x) => ({ ...x, kind: k.key, helpType: k.key === 'help' ? x.helpType || HELP_TYPES[1] : '' }))}
-                className={`min-h-11 px-4 rounded-full border font-semibold ${e.kind === k.key ? (k.key === 'help' ? 'bg-sun text-white border-sun' : 'bg-brand text-white border-brand') : 'bg-white border-line text-sub'}`}
+                className={`press min-h-12 px-4 rounded-full border font-semibold ${e.kind === k.key ? (k.key === 'help' ? 'bg-sun-soft text-sun border-accent' : 'bg-brand text-white border-brand') : 'bg-white border-line text-sub'}`}
               >
                 {k.label}
               </button>
@@ -73,7 +73,7 @@ export function EventSheet({ init, id, onClose, helpOnly }: { init: NewDoc<'even
           <legend className="block text-[0.95rem] font-semibold text-sub mb-1">需要協助什麼</legend>
           <div className="grid grid-cols-2 gap-2">
             {HELP_TYPES.map((t) => (
-              <button key={t} type="button" aria-pressed={e.helpType === t} onClick={() => set('helpType', t)} className={`min-h-12 rounded-2xl border font-semibold ${e.helpType === t ? 'bg-sun-soft text-sun border-sun' : 'bg-white border-line text-sub'}`}>
+              <button key={t} type="button" aria-pressed={e.helpType === t} onClick={() => set('helpType', t)} className={`press min-h-12 rounded-[14px] border font-semibold ${e.helpType === t ? 'bg-sun-soft text-sun border-accent' : 'bg-white border-line text-sub'}`}>
                 {t}
               </button>
             ))}
@@ -81,7 +81,7 @@ export function EventSheet({ init, id, onClose, helpOnly }: { init: NewDoc<'even
         </fieldset>
       )}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="日期" type="date" value={e.date} onChange={(x) => set('date', x.target.value)} />
+        <Field label="日期" required type="date" value={e.date} onChange={(x) => set('date', x.target.value)} />
         <Field label="時間（選填）" type="time" value={e.time} onChange={(x) => set('time', x.target.value)} />
       </div>
       <Field label={help ? '說明（選填）' : '內容'} placeholder={PLACEHOLDER[e.kind]} value={e.title} onChange={(x) => set('title', x.target.value)} />

@@ -39,8 +39,11 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await page.getByLabel('長輩姓名').fill('王美玉')
   await page.getByRole('button', { name: '建立照護空間' }).click()
   await page.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
-  ok('建立照護空間後進入總覽', true)
-  ok('底部導覽列有五個分頁（含行事曆）', (await page.getByRole('navigation', { name: '主要功能' }).getByRole('button').count()) === 5)
+  ok('建立照護空間後進入首頁', true)
+  const nav0 = page.getByRole('navigation', { name: '主要功能' })
+  ok('底部導覽：首頁／行事曆／＋新增／紀錄／緊急備援', (await nav0.getByRole('button').allInnerTexts()).map((t) => t.replace(/\d+/g, '').trim()).join(',') === '首頁,行事曆,,紀錄,緊急備援')
+  ok('首頁問候語與日期', await page.getByText(/^(早安|午安|下午好|晚安|夜深了)，我（預覽）$/).isVisible())
+  ok('沒有資料時今日照護不顯示「一切正常」', (await page.getByText('今天沒有排定的照護事項').count()) >= 1 && (await page.getByText('一切正常').count()) === 0)
 
   // 3) 長輩基本資料
   await page.getByRole('button', { name: '編輯長輩資料' }).click()
@@ -58,7 +61,8 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   ok('病況重點顯示「誰更新」', await page.getByText(/我（預覽） 更新・剛剛/).first().isVisible())
 
   // 4) 家人：加入沒有 App 的家人（用來分攤）
-  await page.getByRole('button', { name: '家人與邀請' }).click()
+  await page.getByRole('button', { name: '設定' }).click()
+  await page.getByRole('button', { name: /^家人與邀請/ }).click()
   const fs = sheet('家人與邀請')
   const code = (await fs.locator('p.tracking-\\[0\\.3em\\]').innerText()).trim()
   ok('顯示 6 碼家庭邀請碼', /^[A-HJ-KM-NP-Z2-9]{6}$/.test(code), code)
@@ -73,8 +77,9 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await fs.getByRole('button', { name: '關閉' }).click()
 
   // 5) 看診紀錄（含下次回診）
-  const nav = page.getByRole('navigation', { name: '主要功能' })
-  await nav.getByRole('button', { name: '看診用藥' }).click()
+  const nav = nav0
+  await nav.getByRole('button', { name: '紀錄', exact: true }).click()
+  ok('紀錄頁預設看診紀錄', (await page.getByRole('tab', { name: '看診紀錄' }).getAttribute('aria-selected')) === 'true')
   await page.getByRole('button', { name: '新增看診紀錄' }).click()
   const vs = sheet('新增看診紀錄')
   ok('新增看診時自動帶入主要醫院', (await vs.getByLabel('醫院').inputValue()) === '測試醫院')
@@ -116,7 +121,7 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await shot(page, '03-目前用藥')
 
   // 7) 開銷分攤
-  await nav.getByRole('button', { name: '開銷分攤' }).click()
+  await page.getByRole('tab', { name: '開銷分攤' }).click()
   for (const [item, amt, cat] of [
     ['看護費', '9000', '看護'],
     ['營養品', '1500', '營養品'],
@@ -183,7 +188,7 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await fill(es2, '內容', '白內障手術（右眼）')
   await es2.getByRole('button', { name: '儲存' }).click()
   await page.getByText('白內障手術（右眼）').first().waitFor()
-  ok('看診紀錄的下次回診自動出現在行事曆', await page.getByText('來自看診紀錄（到「看診用藥」修改）').first().isVisible())
+  ok('看診紀錄的下次回診自動出現在行事曆', await page.getByText('來自看診紀錄（到「紀錄 → 看診紀錄」修改）').first().isVisible())
   ok('行事曆上協助日特別標示', (await page.getByRole('button', { name: /有協助交接/ }).count()) >= 1)
   ok('行事曆列出協助與負責人', await page.getByText('接送・由 我（預覽） 負責').first().isVisible())
   await shot(page, '08-行事曆')
@@ -191,19 +196,19 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await page.waitForTimeout(200)
   await shot(page, '08b-行事曆-協助日')
 
-  await nav.getByRole('button', { name: /^總覽/ }).click()
+  await nav.getByRole('button', { name: /^首頁/ }).click()
   const week = page.getByLabel('近 7 天行程')
-  ok('總覽「近 7 天行程」含手術與接送', (await week.innerText()).includes('白內障手術') && (await week.innerText()).includes('接送'))
+  ok('首頁「近 7 天行程」含手術與接送', (await week.innerText()).includes('白內障手術') && (await week.innerText()).includes('接送'))
   const bell = page.getByRole('button', { name: /^通知，\d+ 則未讀/ })
   const n0 = +((await bell.getAttribute('aria-label')).match(/(\d+) 則未讀/) || [])[1]
   ok('鈴鐺顯示未讀數字（手術提前 3 天提醒）', n0 >= 1, String(n0))
-  ok('底部「總覽」也顯示未讀數', await nav.getByRole('button', { name: `總覽，${n0} 則未讀通知` }).isVisible())
+  ok('底部「首頁」也顯示未讀數', await nav.getByRole('button', { name: `首頁，${n0} 則未讀通知` }).isVisible())
   const card = page.getByLabel('給你的通知')
-  ok('總覽「給你的通知」列出手術提醒', await card.getByText('還有 3 天手術（請預先安排）').isVisible())
+  ok('首頁「給你的通知」列出手術提醒', await card.getByText('還有 3 天手術（請預先安排）').isVisible())
   await shot(page, '02b-總覽通知')
   await card.getByRole('button', { name: /未讀：還有 3 天手術/ }).click()
   ok('點通知帶到行事曆那一天', (await page.getByRole('heading', { name: '行事曆' }).isVisible()) && (await page.getByRole('button', { pressed: true, name: /個行程/ }).getAttribute('aria-label')).includes(`${+tw(3).slice(5, 7)}/${+tw(3).slice(8, 10)}`))
-  await nav.getByRole('button', { name: /^總覽/ }).click()
+  await nav.getByRole('button', { name: /^首頁/ }).click()
   const after = await page.getByRole('button', { name: /^通知/ }).getAttribute('aria-label')
   ok('點開後未讀數減少', n0 === 1 ? after === '通知' : after.includes(`${n0 - 1} 則未讀`), after)
   if (n0 > 1) {
@@ -232,22 +237,71 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
   await shot(page, '07-交接卡')
   await hs.getByRole('button', { name: '關閉' }).click()
 
+  // 9b) 介面 2.0：今日照護、＋新增、快速記錄、刪除確認、大字
+  const today = page.getByLabel('今日照護清單')
+  ok('今日照護：用藥標「未記錄服藥」（不當成已完成）', (await today.getByText('未記錄服藥').count()) >= 1 && (await today.getByText('已完成').count()) === 0)
+  ok('今日照護：狀態有圖示與文字', (await today.locator('svg').count()) > 0)
+  ok('家人最新動態列出更新者', await page.getByLabel('家人最新動態').getByText(/我（預覽） 更新了/).first().isVisible())
+  await nav.getByRole('button', { name: '新增紀錄' }).click()
+  const add = sheet('新增紀錄')
+  ok('＋新增列出六種紀錄', (await add.getByRole('button').count()) === 7)
+  await add.getByRole('button', { name: /^用藥/ }).click()
+  await sheet('新增藥物').waitFor({ timeout: 5000 }).catch(() => {})
+  ok('＋新增 → 用藥：切到紀錄頁並打開新增藥物', (await sheet('新增藥物').isVisible()) && (await page.getByRole('tab', { name: '目前用藥' }).getAttribute('aria-selected')) === 'true')
+  await sheet('新增藥物').getByRole('button', { name: '儲存' }).click()
+  ok('必填欄位錯誤顯示在欄位旁', await sheet('新增藥物').getByText(/請填寫藥名|藥名/).first().isVisible())
+  await sheet('新增藥物').getByRole('button', { name: '關閉' }).click()
+  await nav.getByRole('button', { name: /^首頁/ }).click()
+  await page.getByRole('button', { name: '新增照護開銷' }).click()
+  await page.getByRole('dialog', { name: /開銷/ }).waitFor({ timeout: 5000 }).catch(() => {})
+  ok('快速記錄 → 照護開銷：打開新增開銷', await page.getByRole('dialog', { name: /開銷/ }).isVisible())
+  await page.getByRole('dialog', { name: /開銷/ }).getByRole('button', { name: '關閉' }).click()
+  // 刪除要先確認：取消不會刪，確認才刪
+  await page.getByRole('tab', { name: '目前用藥' }).click()
+  await page.getByRole('button', { name: '編輯 降壓藥 A' }).click()
+  await sheet('編輯藥物').getByRole('button', { name: /刪除/ }).click()
+  const cf = page.getByRole('alertdialog')
+  ok('刪除前跳出確認視窗', await cf.isVisible() && (await cf.innerText()).includes('降壓藥 A'))
+  await cf.getByRole('button', { name: '取消' }).click()
+  ok('按取消不會刪除', await sheet('編輯藥物').isVisible())
+  await sheet('編輯藥物').getByRole('button', { name: '關閉' }).click()
+  ok('取消後藥物仍在', await page.getByRole('button', { name: '編輯 降壓藥 A' }).isVisible())
+  await page.getByRole('button', { name: '編輯 止痛藥 C' }).click()
+  await sheet('編輯藥物').getByRole('button', { name: /刪除/ }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
+  await page.getByRole('button', { name: '編輯 止痛藥 C' }).waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  ok('確認後才刪除', (await page.getByRole('button', { name: '編輯 止痛藥 C' }).count()) === 0)
+  // 大字模式：記在這支手機
+  await nav.getByRole('button', { name: /^首頁/ }).click()
+  await page.getByRole('button', { name: '設定' }).click()
+  await sheet('家人與設定').getByRole('tab', { name: '大字' }).click()
+  const fsz = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))
+  ok('切換大字後字體變大', (await fsz()) >= 20, String(await fsz()))
+  await page.reload()
+  await page.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
+  ok('大字設定重新整理後仍保留', (await fsz()) >= 20)
+  await page.getByRole('button', { name: '設定' }).click()
+  await sheet('家人與設定').getByRole('tab', { name: '標準' }).click()
+  await sheet('家人與設定').getByRole('button', { name: '關閉' }).click()
+  ok('切回標準字', (await fsz()) < 20)
+  await shot(page, '09-首頁2.0')
+
   // 10) 版面：390px 沒有橫向捲動
   ok('390px 寬沒有橫向捲動', await page.evaluate(() => document.documentElement.scrollWidth <= 390))
   // 11) 重新整理後資料還在
   await page.reload()
   await page.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
-  ok('重新整理後資料仍在', await page.getByText('還有 5 天').isVisible())
+  ok('重新整理後資料仍在', await page.getByLabel('最近一次回診').getByText('還有 5 天').isVisible())
 
   // 12) 同一支手機另一個分頁：即時同步（本機預覽模式）
   const p2 = await ctx.newPage()
   await p2.goto(BASE)
   await p2.getByRole('heading', { name: '阿嬤 王美玉' }).waitFor()
-  await page.getByRole('button', { name: '更新' }).click()
+  await page.getByRole('button', { name: '更新', exact: true }).click()
   await fill(sheet('長輩基本資料與病況'), '近期病況重點提醒', '今天量血壓 128/80，穩定')
   await sheet('長輩基本資料與病況').getByRole('button', { name: '儲存' }).click()
-  await p2.getByText('今天量血壓 128/80，穩定').waitFor({ timeout: 5000 }).catch(() => {})
-  ok('另一個分頁即時看到更新', await p2.getByText('今天量血壓 128/80，穩定').isVisible())
+  await p2.getByText('今天量血壓 128/80，穩定').first().waitFor({ timeout: 5000 }).catch(() => {})
+  ok('另一個分頁即時看到更新', await p2.getByText('今天量血壓 128/80，穩定').first().isVisible())
 
   // 13) 邀請連結：另一個人（新的瀏覽器）用連結加入
   const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } })

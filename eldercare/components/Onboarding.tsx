@@ -50,9 +50,9 @@ export function Onboarding({ store, user, joinCode, onDone, onCancel }: { store:
   }
 
   return (
-    <div className="min-h-dvh max-w-lg mx-auto px-5 pt-8 pb-10">
+    <div className="min-h-dvh max-w-lg mx-auto px-5 pt-8 pb-10 safe-top">
       {(onCancel || mode !== 'pick') && (
-        <button type="button" className="min-h-11 -ml-2 px-2 flex items-center gap-1 text-sub font-semibold" onClick={() => (mode === 'pick' || joinCode ? onCancel?.() : setMode('pick'))}>
+        <button type="button" className="press min-h-12 -ml-2 px-2 rounded-xl flex items-center gap-1 text-sub font-semibold" onClick={() => (mode === 'pick' || joinCode ? onCancel?.() : setMode('pick'))}>
           <ArrowLeft size={20} /> 返回
         </button>
       )}
@@ -62,8 +62,8 @@ export function Onboarding({ store, user, joinCode, onDone, onCancel }: { store:
           <p className="text-sub mt-1">要建立新的照護空間，還是加入家人已經建好的？</p>
           <div className="space-y-4 mt-8">
             <button type="button" onClick={() => setMode('create')} className="w-full text-left">
-              <Card className="flex gap-4 items-center active:bg-brand-soft">
-                <span className="w-14 h-14 rounded-2xl bg-brand text-white flex items-center justify-center shrink-0">
+              <Card className="press flex gap-4 items-center hover:border-sage">
+                <span className="w-14 h-14 rounded-[16px] bg-brand-soft text-brand flex items-center justify-center shrink-0">
                   <UserPlus size={28} />
                 </span>
                 <span>
@@ -73,8 +73,8 @@ export function Onboarding({ store, user, joinCode, onDone, onCancel }: { store:
               </Card>
             </button>
             <button type="button" onClick={() => setMode('join')} className="w-full text-left">
-              <Card className="flex gap-4 items-center active:bg-leaf-soft">
-                <span className="w-14 h-14 rounded-2xl bg-leaf text-white flex items-center justify-center shrink-0">
+              <Card className="press flex gap-4 items-center hover:border-sage">
+                <span className="w-14 h-14 rounded-[16px] bg-leaf-soft text-leaf flex items-center justify-center shrink-0">
                   <KeyRound size={28} />
                 </span>
                 <span>
@@ -98,7 +98,7 @@ export function Onboarding({ store, user, joinCode, onDone, onCancel }: { store:
       )}
       {mode === 'join' && (
         <div className="space-y-4 mt-6">
-          <p className="text-sub">請輸入家人在 App「總覽 → 家人與邀請」看到的 6 碼邀請碼。</p>
+          <p className="text-sub">請輸入家人在 App 首頁右上角「家人與邀請」看到的 6 碼邀請碼。</p>
           <Field
             label="家庭邀請碼"
             placeholder="例如：K7MP3Q"
@@ -115,7 +115,7 @@ export function Onboarding({ store, user, joinCode, onDone, onCancel }: { store:
         </div>
       )}
       {err && (
-        <p role="alert" className="mt-4 rounded-2xl bg-alert-soft text-alert px-4 py-3">
+        <p role="alert" className="mt-4 rounded-[16px] bg-alert-soft text-alert px-4 py-3">
           {err}
         </p>
       )}

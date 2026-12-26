@@ -12,7 +12,7 @@ export interface CalItem {
   note: string
   assignee: string
   helpType: string
-  /** 從看診紀錄帶入（要到「看診用藥」修改） */
+  /** 從看診紀錄帶入（要到「紀錄 → 看診紀錄」修改） */
   fromVisit?: Visit
   event?: CareEvent
 }

@@ -1,26 +1,44 @@
 @import 'tailwindcss';
 
+/*
+ * 長輩安心照護管家・設計系統 2.0
+ * 70% 暖白自然底色、20% 森林綠、10% 功能色（警示紅、提醒橘、資訊藍）
+ * 所有文字顏色在底色上對比 ≥ 4.5:1
+ */
 @theme {
-  --color-bg: #fbf6ee;
-  --color-card: #ffffff;
-  --color-ink: #2d2620;
-  --color-sub: #6b5e52;
-  --color-faint: #9a8c7f;
-  --color-line: #eaded0;
-  --color-brand: #b4532a; /* 暖磚紅：主要按鈕 */
-  --color-brand-soft: #fbe9df;
-  --color-leaf: #2f7a55; /* 已結清、正常 */
-  --color-leaf-soft: #e3f2e9;
-  --color-alert: #c0362c; /* 過敏、緊急 */
-  --color-alert-soft: #fde8e6;
-  --color-sun: #a86a00; /* 提醒 */
-  --color-sun-soft: #fdf1d8;
-  --font-sans: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --color-bg: #f7f9f6; /* background */
+  --color-card: #ffffff; /* surface */
+  --color-ink: #203831; /* text-primary 11.9:1 */
+  --color-sub: #52665e; /* text-secondary 5.8:1 */
+  --color-faint: #5e6f68; /* 輔助說明 5.0:1（不再使用過淺的灰） */
+  --color-line: #dde7e1; /* border */
+  --color-brand: #246b5a; /* primary 森林綠 */
+  --color-brand-hover: #1c5548;
+  --color-brand-soft: #e8f4ee; /* primary-light */
+  --color-sage: #a8c8b5;
+  --color-accent: #f2b885;
+  --color-leaf: #23734e; /* success 已完成、已結清 */
+  --color-leaf-soft: #e6f2ea;
+  --color-alert: #b83e48; /* danger 需要注意、過敏、刪除 */
+  --color-alert-soft: #fdecee;
+  --color-sun: #8a4b12; /* warning-text 待處理、提醒 */
+  --color-sun-soft: #fff3e5; /* warning-bg */
+  --color-info: #35658a;
+  --color-info-soft: #eaf3fa;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --shadow-soft: 0 4px 16px rgba(32, 56, 49, 0.05);
+  --shadow-lift: 0 8px 28px rgba(32, 56, 49, 0.1);
+  --radius-card: 20px;
 }
 
 html {
+  /* 一般 17px；大字模式 20px（全站以 rem 為單位，一起放大） */
   font-size: 17px;
   -webkit-text-size-adjust: 100%;
+}
+html[data-text='large'] {
+  font-size: 20px;
 }
 body {
   background: var(--color-bg);
@@ -28,19 +46,96 @@ body {
   font-family: var(--font-sans);
   line-height: 1.6;
   -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
 }
 :focus-visible {
   outline: 3px solid var(--color-brand);
   outline-offset: 2px;
+  border-radius: 6px;
 }
 input,
 textarea,
 select {
-  font-size: 1rem; /* iPhone 輸入時不會自動放大 */
+  font-size: 1rem; /* ≥16px：iPhone 輸入時不會自動放大 */
 }
 .safe-bottom {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 .safe-top {
   padding-top: env(safe-area-inset-top);
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 微互動：按下縮放、柔和進場；尊重「減少動態效果」設定 */
+.press {
+  transition:
+    transform 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pop-in {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.anim-sheet {
+  animation: sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.anim-fade {
+  animation: fade-in 200ms ease;
+}
+.anim-pop {
+  animation: pop-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes shimmer {
+  0% {
+    background-position: -200px 0;
+  }
+  100% {
+    background-position: calc(200px + 100%) 0;
+  }
+}
+.skeleton {
+  background: linear-gradient(90deg, #edf2ee 0, #f6f9f7 40px, #edf2ee 80px) no-repeat #edf2ee;
+  background-size: 200px 100%;
+  animation: shimmer 1.4s infinite linear;
+  border-radius: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

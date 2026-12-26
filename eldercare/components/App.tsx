@@ -9,8 +9,10 @@ import { FamilyCtx, useFamilySubscriptions, usePeople } from './useFamily'
 import { Welcome } from './Welcome'
 import { Onboarding } from './Onboarding'
 import { Overview } from './Overview'
-import { CareTab } from './CareTab'
-import { MoneyTab } from './MoneyTab'
+import { RecordsTab } from './RecordsTab'
+import { AddSheet } from './AddSheet'
+import { IntentCtx, type AddAction, type Intent, type Seg } from './intent'
+import { ConfirmHost, Skeleton } from './ui'
 import { SosTab } from './SosTab'
 import { PreviewBanner } from './PreviewBanner'
 import { CalendarTab } from './CalendarTab'
@@ -111,43 +113,68 @@ function Main({ store, user, family, families, onSwitch, onAdd }: { store: Store
       }),
     [family.id, user.uid, list],
   )
+  // 「＋新增」與快速記錄：切到對應頁面並直接打開新增表單
+  const [adding, setAdding] = useState(false)
+  const [intent, setIntent] = useState<Intent>({ n: 0 })
+  const clearIntent = useCallback(() => setIntent((i) => ({ n: i.n })), [])
+  const goTab = (t: Tab, seg?: Seg, date?: string) => {
+    if (t === 'cal') setCalFocus(date)
+    if (seg) setIntent((i) => ({ seg, n: i.n + 1 }))
+    setTab(t)
+  }
+  const quick = (a: AddAction) => {
+    setAdding(false)
+    const t: Tab = a === 'event' ? 'cal' : a === 'help' || a === 'contact' ? 'sos' : 'records'
+    if (t === 'cal') setCalFocus(undefined)
+    setIntent((i) => ({ action: a, n: i.n + 1 }))
+    setTab(t)
+  }
+
   const notices: NoticeState = {
     list,
     unread: list.filter((n) => !read.has(n.key)),
     isRead: (k) => read.has(k),
     open: (n: Notice) => {
       markRead([n.key])
-      if (n.tab === 'cal') setCalFocus(n.date)
-      if (n.tab !== 'home') setTab(n.tab)
+      if (n.tab === 'cal') goTab('cal', undefined, n.date)
+      else if (n.tab === 'care') goTab('records', 'visits')
+      else if (n.tab === 'money') goTab('records', 'money')
+      else if (n.tab === 'sos') goTab('sos')
     },
     readAll: () => markRead(list.map((n) => n.key)),
   }
-  const goTab = (t: Tab) => {
-    if (t === 'cal') setCalFocus(undefined)
-    setTab(t)
-  }
   return (
     <FamilyCtx.Provider value={{ store, user, family, ...data, people, nameOf }}>
-      <div className="min-h-dvh pb-28 safe-top">
-        {store.mode === 'local' && <PreviewBanner />}
-        <main className="max-w-lg mx-auto px-4 pt-3">
-          {data.error && <p className="mb-3 rounded-2xl bg-alert-soft text-alert px-4 py-3 text-[0.95rem]">{data.error}</p>}
-          {tab === 'home' && <Overview families={families} onSwitch={onSwitch} onAdd={onAdd} onTab={goTab} notices={notices} />}
-          {tab === 'cal' && <CalendarTab key={calFocus ?? 'cal'} focus={calFocus} onTab={goTab} />}
-          {tab === 'care' && <CareTab />}
-          {tab === 'money' && <MoneyTab />}
-          {tab === 'sos' && <SosTab onTab={goTab} />}
-        </main>
-      </div>
-      <BottomNav tab={tab} onTab={goTab} badge={notices.unread.length} />
+      <IntentCtx.Provider value={{ intent, clear: clearIntent }}>
+        <div className="min-h-dvh pb-[calc(6.5rem+env(safe-area-inset-bottom))] safe-top">
+          {store.mode === 'local' && <PreviewBanner />}
+          <main className={`mx-auto px-4 min-[375px]:px-5 pt-3 ${tab === 'home' ? 'max-w-lg md:max-w-3xl lg:max-w-6xl' : 'max-w-lg md:max-w-3xl lg:max-w-5xl'}`}>
+            {data.error && <p className="mb-3 rounded-[16px] bg-alert-soft text-alert px-4 py-3 text-[0.95rem]">{data.error}</p>}
+            {tab === 'home' && <Overview families={families} onSwitch={onSwitch} onAddFamily={onAdd} onOpenAdd={() => setAdding(true)} onTab={goTab} onQuick={quick} notices={notices} />}
+            {tab === 'cal' && <CalendarTab key={calFocus ?? 'cal'} focus={calFocus} onTab={(t) => goTab(t)} />}
+            {tab === 'records' && <RecordsTab />}
+            {tab === 'sos' && <SosTab onTab={(t) => goTab(t)} />}
+          </main>
+        </div>
+        <BottomNav tab={tab} onTab={(t) => goTab(t)} onAdd={() => setAdding(true)} badge={notices.unread.length} />
+        {adding && <AddSheet onPick={quick} onClose={() => setAdding(false)} />}
+        <ConfirmHost />
+      </IntentCtx.Provider>
     </FamilyCtx.Provider>
   )
 }
 
+/** 載入中：骨架畫面（沿用「載入中…」文字給讀屏軟體） */
 function Loading() {
   return (
-    <div className="min-h-dvh flex items-center justify-center text-sub gap-2" role="status">
-      <Loader2 className="animate-spin" /> 載入中…
+    <div className="min-h-dvh max-w-lg mx-auto px-5 pt-8 space-y-4" role="status">
+      <p className="text-sub flex items-center gap-2">
+        <Loader2 className="animate-spin" size={18} /> 載入中…
+      </p>
+      <Skeleton className="h-7 w-1/2" />
+      <Skeleton className="h-40 w-full !rounded-[22px]" />
+      <Skeleton className="h-24 w-full !rounded-[20px]" />
+      <Skeleton className="h-24 w-full !rounded-[20px]" />
     </div>
   )
 }

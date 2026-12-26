@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
-import { BellRing, ChevronLeft, ChevronRight, CircleCheck, Circle, Pencil, Plus, Trash2, Crown } from 'lucide-react'
+import { BellRing, ChevronLeft, ChevronRight, CircleCheck, Circle, Pencil, Plus, Trash2, Crown, Wallet } from 'lucide-react'
 import { shortDate, todayStr } from '@/lib/dates'
 import { balances, inMonth, isFullySettled, money, monthSummary, shareOf, unsettledOf } from '@/lib/expenses'
 import { buildSettleReminder } from '@/lib/handover'
@@ -10,6 +10,7 @@ import { useFam } from './useFamily'
 import { strip, useSave } from './useSave'
 import { Btn, Card, Chip, Empty, Field, SectionTitle, Select, Sheet, UpdatedBy } from './ui'
 import { shareText } from './share'
+import { useIntentAction } from './intent'
 
 const ymOf = (d: string) => d.slice(0, 7)
 const shiftYm = (ym: string, n: number) => {
@@ -36,12 +37,12 @@ export function MoneyTab() {
     split: people.map((p) => p.id),
     settled: {},
   })
+  useIntentAction('expense', () => setEdit({ e: newExpense() }))
   const settleAll = (e: Expense) => save(strip({ ...e, settled: Object.fromEntries(e.split.map((p) => [p, true])) }), e.id)
 
   return (
     <>
-      <h1 className="text-[1.6rem] font-bold">開銷分攤</h1>
-      <div className="flex items-center justify-between mt-3 bg-white rounded-2xl border border-line">
+      <div className="flex items-center justify-between mt-4 bg-card rounded-[16px] border border-line">
         <button type="button" className="w-12 h-12 flex items-center justify-center text-sub" aria-label="上個月" onClick={() => setYm(shiftYm(ym, -1))}>
           <ChevronLeft />
         </button>
@@ -70,7 +71,7 @@ export function MoneyTab() {
 
       <SectionTitle
         action={
-          <button type="button" className="min-h-11 px-2 text-brand font-semibold flex items-center gap-1" onClick={() => shareText('分攤提醒', buildSettleReminder(expenses, nameOf, who))}>
+          <button type="button" className="press min-h-12 px-2 rounded-xl text-brand font-semibold flex items-center gap-1" onClick={() => shareText('分攤提醒', buildSettleReminder(expenses, nameOf, who))}>
             <BellRing size={18} /> 分攤提醒
           </button>
         }
@@ -97,7 +98,7 @@ export function MoneyTab() {
       </Btn>
 
       <SectionTitle>本月明細</SectionTitle>
-      {list.length === 0 && <Empty>這個月還沒有開銷紀錄。</Empty>}
+      {list.length === 0 && <Empty icon={Wallet}>這個月還沒有開銷紀錄。</Empty>}
       <ul className="space-y-3">
         {list.map((e) => {
           const open = unsettledOf(e)
@@ -134,7 +135,7 @@ export function MoneyTab() {
                             aria-pressed={ok}
                             aria-label={`${nameOf(p)} ${ok ? '已結清' : '未結清'}，點一下切換`}
                             onClick={() => save(strip({ ...e, settled: { ...e.settled, [p]: !ok } }), e.id)}
-                            className={`min-h-10 px-3 rounded-full flex items-center gap-1.5 text-[0.9rem] font-semibold border ${ok ? 'bg-leaf-soft text-leaf border-leaf/30' : 'bg-white text-alert border-alert/30'}`}
+                            className={`press min-h-12 px-3.5 rounded-full flex items-center gap-1.5 text-[0.9rem] font-semibold border ${ok ? 'bg-leaf-soft text-leaf border-leaf/30' : 'bg-white text-alert border-alert/30'}`}
                           >
                             {ok ? <CircleCheck size={16} /> : <Circle size={16} />}
                             {nameOf(p)} {ok ? '已結清' : '未結清'}
@@ -144,7 +145,7 @@ export function MoneyTab() {
                     })}
                 </ul>
                 {!done && open.length > 1 && (
-                  <Btn variant="leaf" className="w-full mt-3 min-h-11" onClick={() => settleAll(e)}>
+                  <Btn variant="leaf" className="w-full mt-3" onClick={() => settleAll(e)}>
                     <CircleCheck size={18} /> 一鍵全部標記已結清
                   </Btn>
                 )}
@@ -192,9 +193,9 @@ function ExpenseSheet({ init, id, onClose }: { init: NewDoc<'expenses'>; id?: st
         </div>
       }
     >
-      <Field label="項目" placeholder="例如：2 月看護費" value={e.item} onChange={(x) => set('item', x.target.value)} />
+      <Field label="項目" required placeholder="例如：2 月看護費" value={e.item} onChange={(x) => set('item', x.target.value)} />
       <div className="grid grid-cols-2 gap-3">
-        <Field label="金額（元）" inputMode="numeric" placeholder="0" value={amountText} onChange={(x) => setAmountText(x.target.value)} />
+        <Field label="金額（元）" required inputMode="numeric" pattern="[0-9]*" placeholder="0" value={amountText} onChange={(x) => setAmountText(x.target.value)} />
         <Field label="日期" type="date" value={e.date} onChange={(x) => set('date', x.target.value)} />
       </div>
       <Select label="分類" options={EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c }))} value={e.category} onChange={(x) => set('category', x.target.value)} />

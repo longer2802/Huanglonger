@@ -5,7 +5,8 @@ import { CONTACT_ROLES, type Backup, type Contact } from '@/lib/types'
 import type { NewDoc } from '@/lib/store'
 import { useFam } from './useFamily'
 import { strip, useSave } from './useSave'
-import { Area, Btn, Card, Chip, Empty, Field, SectionTitle, Select, Sheet, UpdatedBy } from './ui'
+import { AppHeader, Area, Btn, Card, Chip, Empty, Field, SectionTitle, Select, Sheet, UpdatedBy } from './ui'
+import { useIntentAction } from './intent'
 import type { Tab } from './BottomNav'
 import { EventSheet, emptyEvent } from './EventSheet'
 import { ItemCard } from './CalendarTab'
@@ -21,6 +22,8 @@ const ROLE_ORDER = (r: string) => {
 export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
   const { contacts, backups, events } = useFam()
   const [help, setHelp] = useState<{ id?: string; e: NewDoc<'events'> } | null>(null)
+  useIntentAction('help', () => setHelp({ e: emptyEvent({ kind: 'help', helpType: '接送' }) }))
+  useIntentAction('contact', () => setEc({ c: { name: '', role: CONTACT_ROLES[0], phone: '', note: '' } }))
   const helps = upcoming(buildCalendar([], events.filter((e) => e.kind === 'help')), todayStr(), 60)
   const [ec, setEc] = useState<{ id?: string; c: NewDoc<'contacts'> } | null>(null)
   const [eb, setEb] = useState<{ id?: string; b: NewDoc<'backups'> } | null>(null)
@@ -30,8 +33,10 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
 
   return (
     <>
-      <h1 className="text-[1.6rem] font-bold">緊急備援</h1>
-      <a href="tel:119" className="mt-3 flex items-center gap-4 rounded-3xl bg-alert text-white px-5 min-h-20 shadow-md active:brightness-95">
+      <AppHeader title="緊急備援" sub="緊急電話、臨時支援與重要物品" />
+      <div className="lg:grid lg:grid-cols-2 lg:gap-6 lg:items-start">
+      <div>
+      <a href="tel:119" className="press mt-4 flex items-center gap-4 rounded-[22px] bg-alert text-white px-5 min-h-20 shadow-[var(--shadow-soft)]">
         <Ambulance size={36} />
         <span>
           <b className="text-[1.5rem] block leading-tight">撥打 119</b>
@@ -42,14 +47,14 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
       {/* 請家人協助：交接班、接送，會特別標示在行事曆上 */}
       <SectionTitle
         action={
-          <button type="button" className="min-h-11 px-2 text-brand font-semibold" onClick={() => onTab('cal')}>
+          <button type="button" className="press min-h-12 px-2 rounded-xl text-brand font-semibold" onClick={() => onTab('cal')}>
             看行事曆
           </button>
         }
       >
         請家人協助
       </SectionTitle>
-      <Btn className="w-full min-h-16 text-[1.1rem] rounded-3xl !bg-sun" onClick={() => setHelp({ e: emptyEvent({ kind: 'help', helpType: '接送' }) })}>
+      <Btn className="w-full min-h-[3.75rem] text-[1.08rem] rounded-[18px] !bg-sun-soft !text-sun border-2 border-accent !shadow-none" onClick={() => setHelp({ e: emptyEvent({ kind: 'help', helpType: '接送' }) })}>
         <HandHelping size={24} /> 請家人協助（交接班、接送）
       </Btn>
       <p className="text-center text-faint text-[0.85rem] mt-1">會出現在行事曆並通知所有家人，可指定由誰負責</p>
@@ -63,14 +68,14 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
 
       <SectionTitle
         action={
-          <button type="button" className="min-h-11 px-2 text-brand font-semibold flex items-center gap-1" onClick={() => setEc({ c: { name: '', role: CONTACT_ROLES[0], phone: '', note: '' } })}>
+          <button type="button" className="press min-h-12 px-2 -mr-2 rounded-xl text-brand font-semibold flex items-center gap-1" onClick={() => setEc({ c: { name: '', role: CONTACT_ROLES[0], phone: '', note: '' } })}>
             <Plus size={18} /> 新增
           </button>
         }
       >
         緊急聯絡人
       </SectionTitle>
-      {list.length === 0 && <Empty>加入醫院急診、主治科別、主要照顧者、鄰居、里長、照服員的電話，緊急時一鍵直撥。</Empty>}
+      {list.length === 0 && <Empty icon={Phone}>加入醫院急診、主治科別、主要照顧者、鄰居、里長、照服員的電話，緊急時一鍵直撥。</Empty>}
       <ul className="space-y-3">
         {list.map((c) => (
           <li key={c.id}>
@@ -84,7 +89,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
               </div>
               <div className="flex flex-col items-center gap-1 shrink-0">
                 {c.phone && (
-                  <a href={telHref(c.phone)} aria-label={`撥電話給 ${c.name}`} className="w-16 h-16 rounded-full bg-leaf text-white flex items-center justify-center shadow-sm active:brightness-95">
+                  <a href={telHref(c.phone)} aria-label={`撥電話給 ${c.name}`} className="w-16 h-16 rounded-full bg-leaf text-white flex items-center justify-center shadow-[var(--shadow-soft)] press">
                     <Phone size={28} />
                   </a>
                 )}
@@ -97,9 +102,11 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
         ))}
       </ul>
 
+      </div>
+      <div>
       <SectionTitle
         action={
-          <button type="button" className="min-h-11 px-2 text-brand font-semibold flex items-center gap-1" onClick={() => setEb({ b: { kind: 'support', title: '', detail: '', phone: '' } })}>
+          <button type="button" className="press min-h-12 px-2 -mr-2 rounded-xl text-brand font-semibold flex items-center gap-1" onClick={() => setEb({ b: { kind: 'support', title: '', detail: '', phone: '' } })}>
             <Plus size={18} /> 新增
           </button>
         }
@@ -115,7 +122,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
 
       <SectionTitle
         action={
-          <button type="button" className="min-h-11 px-2 text-brand font-semibold flex items-center gap-1" onClick={() => setEb({ b: { kind: 'place', title: '', detail: '', phone: '' } })}>
+          <button type="button" className="press min-h-12 px-2 -mr-2 rounded-xl text-brand font-semibold flex items-center gap-1" onClick={() => setEb({ b: { kind: 'place', title: '', detail: '', phone: '' } })}>
             <Plus size={18} /> 新增
           </button>
         }
@@ -131,7 +138,7 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
       )}
       <div className="flex flex-wrap gap-2 mb-3">
         {['健保卡', '身分證', '保單', '常用備藥', '重大傷病卡'].filter((t) => !places.some((p) => p.title === t)).map((t) => (
-          <button key={t} type="button" className="min-h-10 px-3 rounded-full border border-dashed border-brand/50 text-brand text-[0.9rem] font-semibold" onClick={() => setEb({ b: { kind: 'place', title: t, detail: '', phone: '' } })}>
+          <button key={t} type="button" className="press min-h-12 px-3.5 rounded-full border border-dashed border-brand/50 text-brand text-[0.9rem] font-semibold" onClick={() => setEb({ b: { kind: 'place', title: t, detail: '', phone: '' } })}>
             + {t}
           </button>
         ))}
@@ -142,6 +149,8 @@ export function SosTab({ onTab }: { onTab: (t: Tab) => void }) {
         ))}
       </ul>
 
+      </div>
+      </div>
       {help && <EventSheet init={help.e} id={help.id} helpOnly onClose={() => setHelp(null)} />}
       {ec && <ContactSheet init={ec.c} id={ec.id} onClose={() => setEc(null)} />}
       {eb && <BackupSheet init={eb.b} id={eb.id} onClose={() => setEb(null)} />}
@@ -154,7 +163,7 @@ function BackupCard({ b, onEdit }: { b: Backup; onEdit: () => void }) {
   return (
     <li>
       <Card className="flex gap-3 items-start">
-        <span className="w-11 h-11 rounded-2xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+        <span className="w-11 h-11 rounded-[13px] bg-brand-soft text-brand flex items-center justify-center shrink-0">
           <Icon size={22} />
         </span>
         <div className="flex-1 min-w-0">
@@ -168,7 +177,7 @@ function BackupCard({ b, onEdit }: { b: Backup; onEdit: () => void }) {
               <Phone size={22} />
             </a>
           )}
-          <button type="button" aria-label={`編輯 ${b.title}`} className="w-11 h-11 flex items-center justify-center text-sub" onClick={onEdit}>
+          <button type="button" aria-label={`編輯 ${b.title}`} className="press w-12 h-12 rounded-full flex items-center justify-center text-sub" onClick={onEdit}>
             <Pencil size={18} />
           </button>
         </div>
@@ -200,8 +209,8 @@ function ContactSheet({ init, id, onClose }: { init: NewDoc<'contacts'>; id?: st
       }
     >
       <Select label="身分" options={CONTACT_ROLES.map((r) => ({ value: r, label: r }))} value={c.role} onChange={(e) => set('role', e.target.value)} />
-      <Field label="名稱" placeholder="臺大醫院急診" value={c.name} onChange={(e) => set('name', e.target.value)} />
-      <Field label="電話" type="tel" inputMode="tel" placeholder="02-2312-3456" value={c.phone} onChange={(e) => set('phone', e.target.value)} />
+      <Field label="名稱" required placeholder="臺大醫院急診" value={c.name} onChange={(e) => set('name', e.target.value)} />
+      <Field label="電話" required type="tel" inputMode="tel" placeholder="02-2312-3456" value={c.phone} onChange={(e) => set('phone', e.target.value)} />
       <Area label="備註" rows={2} placeholder="分機、適合聯絡的時段" value={c.note} onChange={(e) => set('note', e.target.value)} />
     </Sheet>
   )

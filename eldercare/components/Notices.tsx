@@ -11,18 +11,18 @@ export interface NoticeState {
   readAll: () => void
 }
 
-/** 總覽右上角的鈴鐺，紅色數字＝還沒點開的通知 */
+/** 首頁右上角的鈴鐺，紅色數字＝還沒點開的通知 */
 export function Bellbutton({ count, onClick }: { count: number; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={count ? `通知，${count} 則未讀` : '通知'}
-      className="relative w-11 h-11 rounded-full bg-white border border-line flex items-center justify-center text-sub"
+      className="press relative w-12 h-12 rounded-full bg-card border border-line flex items-center justify-center text-sub"
     >
       {count ? <BellRing size={20} className="text-brand" /> : <Bell size={20} />}
       {count > 0 && (
-        <span aria-hidden className="absolute -top-1 -right-1 min-w-6 h-6 px-1.5 rounded-full bg-alert text-white text-[0.8rem] font-bold flex items-center justify-center tabular-nums ring-2 ring-bg">
+        <span aria-hidden className="absolute -top-1 -right-1 min-w-6 h-6 px-1.5 rounded-full bg-alert text-white text-[0.8rem] font-bold flex items-center justify-center tabular-nums ring-2 ring-white">
           {count > 99 ? '99+' : count}
         </span>
       )}
@@ -30,7 +30,7 @@ export function Bellbutton({ count, onClick }: { count: number; onClick: () => v
   )
 }
 
-/** 總覽上的「給你的通知」：只列未讀，最多 3 則 */
+/** 首頁上的「給你的通知」：只列未讀，最多 3 則 */
 export function NoticeCard({ s, onAll }: { s: NoticeState; onAll: () => void }) {
   if (!s.unread.length) return null
   const top = s.unread.slice(0, 3)
@@ -41,7 +41,7 @@ export function NoticeCard({ s, onAll }: { s: NoticeState; onAll: () => void }) 
           <BellRing size={20} className="text-alert" /> 給你的通知
           <span className="min-w-6 h-6 px-1.5 rounded-full bg-alert text-white text-[0.8rem] font-bold inline-flex items-center justify-center tabular-nums">{s.unread.length}</span>
         </p>
-        <button type="button" onClick={onAll} className="min-h-11 px-2 -mr-2 text-brand font-semibold text-[0.95rem]">
+        <button type="button" onClick={onAll} className="press min-h-12 px-2 -mr-2 rounded-xl text-brand font-semibold text-[0.98rem]">
           全部通知
         </button>
       </div>
@@ -58,7 +58,7 @@ export function NoticeCard({ s, onAll }: { s: NoticeState; onAll: () => void }) 
 function NoticeRow({ n, unread, onOpen }: { n: Notice; unread: boolean; onOpen: () => void }) {
   return (
     <li>
-      <button type="button" onClick={onOpen} className="w-full text-left py-3 flex items-start gap-3 min-h-14" aria-label={`${unread ? '未讀：' : ''}${n.title}`}>
+      <button type="button" onClick={onOpen} className="press w-full text-left py-3 flex items-start gap-3 min-h-14" aria-label={`${unread ? '未讀：' : ''}${n.title}`}>
         <span className={`mt-2 w-2.5 h-2.5 rounded-full shrink-0 ${unread ? (n.important ? 'bg-alert' : 'bg-brand') : 'bg-transparent'}`} />
         <span className="flex-1 min-w-0">
           <span className={`block text-[1.02rem] ${unread ? 'font-bold text-ink' : 'text-sub'}`}>
@@ -92,7 +92,7 @@ export function NoticeSheet({ s, onClose }: { s: NoticeState; onClose: () => voi
       {s.list.length === 0 ? (
         <Empty>目前沒有通知。家人指派你接送、有人需要協助、回診前一天，都會出現在這裡。</Empty>
       ) : (
-        <ul className="divide-y divide-line bg-card rounded-3xl border border-line px-3">
+        <ul className="divide-y divide-line bg-card rounded-[20px] border border-line px-3">
           {s.list.map((n) => (
             <NoticeRow key={n.key} n={n} unread={!s.isRead(n.key)} onOpen={() => (onClose(), s.open(n))} />
           ))}

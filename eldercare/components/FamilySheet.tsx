@@ -27,7 +27,7 @@ export function FamilySheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="家人與邀請" onClose={onClose}>
-      <div className="rounded-3xl bg-white border border-line p-4 text-center">
+      <div className="rounded-[20px] bg-card border border-line p-4 text-center shadow-[var(--shadow-soft)]">
         <p className="text-sub font-semibold">家庭邀請碼</p>
         <p className="text-[2.4rem] font-bold tracking-[0.3em] text-brand my-1" aria-label={`邀請碼 ${family.inviteCode.split('').join(' ')}`}>
           {family.inviteCode}
@@ -45,12 +45,12 @@ export function FamilySheet({ onClose }: { onClose: () => void }) {
       </div>
 
       <div>
-        <h3 className="font-bold text-[1.05rem] mb-2">已加入的家人（{family.memberUids.length}）</h3>
+        <h3 className="font-semibold text-[1.05rem] mb-2">已加入的家人（{family.memberUids.length}）</h3>
         <ul className="space-y-2">
           {family.memberUids.map((uid) => {
             const m = family.members[uid]
             return (
-              <li key={uid} className="flex items-center gap-3 bg-white rounded-2xl border border-line px-3 py-2">
+              <li key={uid} className="flex items-center gap-3 bg-card rounded-[16px] border border-line px-3 py-2 min-h-14">
                 {m?.photo ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={m.photo} alt="" className="w-10 h-10 rounded-full" referrerPolicy="no-referrer" />
@@ -66,13 +66,13 @@ export function FamilySheet({ onClose }: { onClose: () => void }) {
       </div>
 
       <div>
-        <h3 className="font-bold text-[1.05rem]">沒有用 App 的家人</h3>
+        <h3 className="font-semibold text-[1.05rem]">沒有用 App 的家人</h3>
         <p className="text-sub text-[0.9rem] mb-2">例如不常用手機的兄弟姊妹，加進來就能一起分攤開銷。</p>
         <ul className="space-y-2 mb-2">
           {guests.map((g) => (
-            <li key={g.id} className="flex items-center justify-between bg-white rounded-2xl border border-line pl-4 pr-1 py-1">
+            <li key={g.id} className="flex items-center justify-between bg-card rounded-[16px] border border-line pl-4 pr-1 py-1">
               <span className="font-semibold">{g.name}</span>
-              <button type="button" className="w-11 h-11 flex items-center justify-center text-faint" aria-label={`移除 ${g.name}`} onClick={() => removeGuest(g.id)}>
+              <button type="button" className="press w-12 h-12 rounded-full flex items-center justify-center text-sub" aria-label={`移除 ${g.name}`} onClick={() => removeGuest(g.id)}>
                 <X size={20} />
               </button>
             </li>

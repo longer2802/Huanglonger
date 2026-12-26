@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { NewDoc } from '@/lib/store'
 import type { ColName } from '@/lib/types'
 import { useFam } from './useFamily'
-import { toast } from './ui'
+import { confirmDialog, toast } from './ui'
 
 /** 新增／修改／刪除一筆資料，統一處理錯誤與提示 */
 export function useSave<C extends ColName>(col: C) {
@@ -23,7 +23,7 @@ export function useSave<C extends ColName>(col: C) {
     }
   }
   const remove = async (id: string, what: string) => {
-    if (!confirm(`確定要刪除「${what}」嗎？刪除後所有家人都看不到。`)) return false
+    if (!(await confirmDialog({ title: `確定要刪除「${what}」嗎？`, body: '刪除後所有家人都看不到，無法復原。', confirmLabel: '刪除', danger: true }))) return false
     try {
       await store.removeDoc(family.id, col, id)
       toast('已刪除')

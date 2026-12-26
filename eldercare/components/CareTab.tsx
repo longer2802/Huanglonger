@@ -1,6 +1,6 @@
 'use client'
 import { useMemo, useState } from 'react'
-import { CalendarPlus, ChevronDown, ChevronUp, Pencil, Pill, Plus, Trash2 } from 'lucide-react'
+import { CalendarPlus, ChevronDown, ChevronUp, Pencil, Pill, Plus, Stethoscope, Trash2 } from 'lucide-react'
 import { countdownLabel, daysBetween, shortDate, todayStr } from '@/lib/dates'
 import { sortVisits } from '@/lib/handover'
 import { MED_TIMES, type Med, type MedTime, type Visit } from '@/lib/types'
@@ -8,34 +8,13 @@ import type { NewDoc } from '@/lib/store'
 import { useFam } from './useFamily'
 import { strip, useSave } from './useSave'
 import { Area, Btn, Card, Chip, Empty, Field, SectionTitle, Sheet, UpdatedBy } from './ui'
-
-export function CareTab() {
-  const [seg, setSeg] = useState<'visits' | 'meds'>('visits')
-  return (
-    <>
-      <h1 className="text-[1.6rem] font-bold">看診用藥</h1>
-      <div role="tablist" aria-label="看診或用藥" className="grid grid-cols-2 bg-line/50 rounded-2xl p-1 mt-3">
-        {(
-          [
-            ['visits', '看診紀錄'],
-            ['meds', '目前用藥'],
-          ] as const
-        ).map(([k, label]) => (
-          <button key={k} role="tab" type="button" aria-selected={seg === k} onClick={() => setSeg(k)} className={`min-h-12 rounded-xl font-bold ${seg === k ? 'bg-white text-brand shadow-sm' : 'text-sub'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {seg === 'visits' ? <Visits /> : <Meds />}
-    </>
-  )
-}
+import { useIntentAction } from './intent'
 
 /* ───────── 看診紀錄 ───────── */
 
 const emptyVisit = (): NewDoc<'visits'> => ({ date: todayStr(), hospital: '', dept: '', doctor: '', diagnosis: '', orders: '', nextDate: '', companion: '' })
 
-function Visits() {
+export function Visits() {
   const { visits, family } = useFam()
   const [edit, setEdit] = useState<{ id?: string; v: NewDoc<'visits'> } | null>(null)
   const list = useMemo(() => sortVisits(visits), [visits])
@@ -45,12 +24,13 @@ function Visits() {
     // 新增時沿用上次的醫院、科別、醫師，少打字
     setEdit({ v: { ...emptyVisit(), hospital: last?.hospital || family.profile.hospital, dept: last?.dept ?? '', doctor: last?.doctor ?? '' } })
   }
+  useIntentAction('visit', add)
   return (
     <>
       <Btn className="w-full mt-4 min-h-14" onClick={add}>
         <CalendarPlus size={20} /> 新增看診紀錄
       </Btn>
-      {list.length === 0 && <Empty>還沒有看診紀錄。每次回診後花 30 秒記下醫囑，家人就不用一直打電話問。</Empty>}
+      {list.length === 0 && <Empty icon={Stethoscope}>還沒有看診紀錄。每次回診後花 30 秒記下醫囑，家人就不用一直打電話問。</Empty>}
       <ul className="space-y-3 mt-4">
         {list.map((v) => {
           const nd = v.nextDate ? daysBetween(today, v.nextDate) : null
@@ -62,7 +42,7 @@ function Visits() {
                     <p className="font-bold text-[1.15rem]">{shortDate(v.date)}</p>
                     <p className="text-sub">{[v.hospital, v.dept, v.doctor].filter(Boolean).join('・')}</p>
                   </div>
-                  <button type="button" className="w-11 h-11 -mr-2 -mt-1 flex items-center justify-center text-sub" aria-label={`編輯 ${v.date} 看診紀錄`} onClick={() => setEdit({ id: v.id, v })}>
+                  <button type="button" className="press w-12 h-12 -mr-2 -mt-1 rounded-full flex items-center justify-center text-sub" aria-label={`編輯 ${v.date} 看診紀錄`} onClick={() => setEdit({ id: v.id, v })}>
                     <Pencil size={20} />
                   </button>
                 </div>
@@ -119,7 +99,7 @@ function VisitSheet({ init, id, onClose }: { init: NewDoc<'visits'>; id?: string
         </div>
       }
     >
-      <Field label="看診日期" type="date" value={v.date} onChange={(e) => set('date', e.target.value)} />
+      <Field label="看診日期" required type="date" value={v.date} onChange={(e) => set('date', e.target.value)} />
       <div className="grid grid-cols-2 gap-3">
         <Field label="醫院" value={v.hospital} onChange={(e) => set('hospital', e.target.value)} />
         <Field label="科別" placeholder="心臟內科" value={v.dept} onChange={(e) => set('dept', e.target.value)} />
@@ -142,12 +122,13 @@ function VisitSheet({ init, id, onClose }: { init: NewDoc<'visits'>; id?: string
 
 const emptyMed = (): NewDoc<'meds'> => ({ name: '', purpose: '', dose: '', times: [], notes: '', stopped: false })
 
-function Meds() {
+export function Meds() {
   const { meds } = useFam()
   const [edit, setEdit] = useState<{ id?: string; m: NewDoc<'meds'> } | null>(null)
   const [showStopped, setShowStopped] = useState(false)
   const active = meds.filter((m) => !m.stopped).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
   const stopped = meds.filter((m) => m.stopped)
+  useIntentAction('med', () => setEdit({ m: emptyMed() }))
   return (
     <>
       <Btn className="w-full mt-4 min-h-14" onClick={() => setEdit({ m: emptyMed() })}>
@@ -155,7 +136,7 @@ function Meds() {
       </Btn>
       {active.length > 0 && <TimeTable meds={active} />}
       <SectionTitle>正在服用（{active.length}）</SectionTitle>
-      {active.length === 0 && <Empty>還沒有登記藥物。把藥袋上的藥名、用途、劑量記下來，任何家人接手都看得懂。</Empty>}
+      {active.length === 0 && <Empty icon={Pill}>還沒有登記藥物。把藥袋上的藥名、用途、劑量記下來，任何家人接手都看得懂。</Empty>}
       <ul className="space-y-3">
         {active.map((m) => (
           <MedCard key={m.id} m={m} onEdit={() => setEdit({ id: m.id, m })} />
@@ -222,7 +203,7 @@ function MedCard({ m, onEdit }: { m: Med; onEdit: () => void }) {
               {m.purpose && <p className="text-sub">{m.purpose}</p>}
             </div>
           </div>
-          <button type="button" className="w-11 h-11 -mr-2 -mt-1 flex items-center justify-center text-sub" aria-label={`編輯 ${m.name}`} onClick={onEdit}>
+          <button type="button" className="press w-12 h-12 -mr-2 -mt-1 rounded-full flex items-center justify-center text-sub" aria-label={`編輯 ${m.name}`} onClick={onEdit}>
             <Pencil size={20} />
           </button>
         </div>
@@ -246,7 +227,9 @@ function MedSheet({ init, id, onClose }: { init: NewDoc<'meds'>; id?: string; on
   const { save, remove, busy } = useSave('meds')
   const set = <K extends keyof Med>(k: K, v: Med[K]) => setM((x) => ({ ...x, [k]: v }))
   const toggle = (t: MedTime) => set('times', m.times.includes(t) ? m.times.filter((x) => x !== t) : [...m.times, t])
+  const [tried, setTried] = useState(false)
   const submit = async () => {
+    setTried(true)
     if (!m.name.trim()) return
     if (await save(strip({ ...m, name: m.name.trim() }), id)) onClose()
   }
@@ -261,13 +244,13 @@ function MedSheet({ init, id, onClose }: { init: NewDoc<'meds'>; id?: string; on
               <Trash2 size={18} />
             </Btn>
           )}
-          <Btn className="flex-1 min-h-14" onClick={submit} disabled={busy || !m.name.trim()}>
+          <Btn className="flex-1 min-h-14" onClick={submit} disabled={busy}>
             儲存
           </Btn>
         </div>
       }
     >
-      <Field label="藥名" placeholder="脈優錠 5mg" value={m.name} onChange={(e) => set('name', e.target.value)} />
+      <Field label="藥名" required error={tried && !m.name.trim() ? '請填寫藥名' : undefined} placeholder="脈優錠 5mg" value={m.name} onChange={(e) => set('name', e.target.value)} />
       <Field label="用途" placeholder="降血壓" value={m.purpose} onChange={(e) => set('purpose', e.target.value)} />
       <Field label="劑量" placeholder="1 顆" value={m.dose} onChange={(e) => set('dose', e.target.value)} />
       <fieldset>
@@ -276,7 +259,7 @@ function MedSheet({ init, id, onClose }: { init: NewDoc<'meds'>; id?: string; on
           {MED_TIMES.map(({ key, label }) => {
             const on = m.times.includes(key)
             return (
-              <button key={key} type="button" aria-pressed={on} onClick={() => toggle(key)} className={`min-h-12 min-w-16 px-4 rounded-2xl font-bold border ${on ? 'bg-brand text-white border-brand' : 'bg-white text-sub border-line'}`}>
+              <button key={key} type="button" aria-pressed={on} onClick={() => toggle(key)} className={`min-h-12 min-w-16 px-4 rounded-[14px] font-semibold border ${on ? 'bg-brand text-white border-brand' : 'bg-white text-sub border-line'}`}>
                 {label}
               </button>
             )

@@ -100,7 +100,7 @@ export function buildNotices({ me, family, visits, meds, expenses, events, nameO
 
   // 5. 我還沒還的錢
   const owe = openDebts(expenses).filter((d) => d.from === me)
-  for (const d of owe) out.push({ key: `owe:${d.to}:${d.amount}`, title: `你還需給 ${nameOf(d.to)} ${money(d.amount)}`, body: '結清後請到「開銷分攤」標記', important: false, tab: 'money', at: nowMs - 2 * dayMs })
+  for (const d of owe) out.push({ key: `owe:${d.to}:${d.amount}`, title: `你還需給 ${nameOf(d.to)} ${money(d.amount)}`, body: '結清後請到「紀錄 → 開銷分攤」標記', important: false, tab: 'money', at: nowMs - 2 * dayMs })
 
   return out.sort((a, b) => Number(b.important) - Number(a.important) || b.at - a.at)
 }
