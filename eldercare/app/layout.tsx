@@ -4,10 +4,10 @@ import { SwRegister } from '@/components/SwRegister'
 import { TEXT_BOOT } from '@/lib/textSize'
 
 export const metadata: Metadata = {
-  title: '長輩安心照護管家',
+  title: '安心照護管家',
   description: '分隔兩地的家人一起照顧長輩：看診用藥、開銷分攤、緊急聯絡，一鍵產出交接現況。',
   manifest: '/manifest.webmanifest',
-  appleWebApp: { capable: true, title: '照護管家', statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: '安心照護管家', statusBarStyle: 'default' },
   icons: { icon: '/icon-192.png', apple: '/apple-touch-icon.png' },
   formatDetection: { telephone: false },
 }

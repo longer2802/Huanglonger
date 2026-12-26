@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { firebaseConfigured, missingKeys } from '@/lib/firebaseConfig'
 
-export const metadata = { title: 'Firebase 設定說明｜長輩安心照護管家' }
+export const metadata = { title: 'Firebase 設定說明｜安心照護管家' }
 
 const Step = ({ n, title, children }: { n: number; title: string; children: React.ReactNode }) => (
   <li className="bg-white rounded-3xl border border-line p-4">

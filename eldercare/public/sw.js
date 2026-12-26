@@ -1,6 +1,6 @@
-// 長輩安心照護管家 Service Worker：讓 App 可加入主畫面，並在離線時仍能打開
+// 安心照護管家 Service Worker：讓 App 可加入主畫面，並在離線時仍能打開
 // 家人資料由 Firestore 自己的離線快取處理，這裡只快取網頁本身
-const CACHE = 'eldercare-shell-v2'
+const CACHE = 'eldercare-shell-v3'
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png']
 
 self.addEventListener('install', (e) => {

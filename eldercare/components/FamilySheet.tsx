@@ -12,7 +12,7 @@ export function FamilySheet({ onClose }: { onClose: () => void }) {
   const [guest, setGuest] = useState('')
   useEffect(() => setOrigin(location.origin), [])
   const link = inviteLink(origin, family.inviteCode)
-  const msg = `邀請你一起照顧${family.profile.title || family.profile.name || '長輩'}！\n打開「長輩安心照護管家」用 Google 登入，輸入邀請碼 ${family.inviteCode}\n或直接點連結加入：${link}`
+  const msg = `邀請你一起照顧${family.profile.title || family.profile.name || '長輩'}！\n打開「安心照護管家」用 Google 登入，輸入邀請碼 ${family.inviteCode}\n或直接點連結加入：${link}`
   const guests = family.guests ?? []
 
   const addGuest = async () => {

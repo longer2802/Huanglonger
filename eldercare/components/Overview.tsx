@@ -32,6 +32,7 @@ import { HandoverSheet } from './HandoverSheet'
 import { ProfileSheet } from './ProfileSheet'
 import { FamilySheet } from './FamilySheet'
 import { SettingsSheet } from './SettingsSheet'
+import { ElderAvatar, elderGender } from './Brand'
 import { Bellbutton, NoticeCard, NoticeSheet, type NoticeState } from './Notices'
 
 type SheetName = 'handover' | 'profile' | 'family' | 'switch' | 'notices' | 'settings' | 'activity' | null
@@ -102,39 +103,40 @@ export function Overview({
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-6 lg:items-start">
         <div>
-          {/* B. 長輩資訊主卡片 */}
-          <section className="mt-4 rounded-[22px] overflow-hidden border border-brand/20 shadow-[var(--shadow-soft)]" aria-label="長輩資訊">
-            <div className="bg-brand text-white p-4 sm:p-5">
-              <div className="flex items-start gap-3">
-                <span className="w-14 h-14 rounded-full bg-white/15 ring-2 ring-white/30 flex items-center justify-center text-[1.5rem] font-bold shrink-0" aria-hidden>
-                  {(p.title || p.name || '長').slice(0, 1)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <h1 className="text-[1.4rem] min-[420px]:text-[1.6rem] font-bold leading-tight break-words">{who}</h1>
-                  <p className="text-white/90">{[age !== undefined ? `${age} 歲` : '', p.bloodType ? `血型 ${p.bloodType}` : ''].filter(Boolean).join('・') || '基本資料尚未填寫'}</p>
-                </div>
-                <button type="button" onClick={() => setSheet('profile')} aria-label="編輯長輩資料" className="press min-h-12 px-3.5 rounded-[14px] bg-white/15 hover:bg-white/25 font-semibold flex items-center gap-1.5 shrink-0">
+          {/* B. 長輩資訊主卡片：插畫橫幅 + 暖杏色資料區（與森林綠操作區區隔） */}
+          <section className="mt-4 rounded-[22px] overflow-hidden border border-[#EED9C0] shadow-[var(--shadow-soft)]" aria-label="長輩資訊">
+            <div className="relative h-28 sm:h-36 bg-[#f3eadb]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/elders-640.jpg" alt="" aria-hidden className="w-full h-full object-cover object-[70%_58%]" decoding="async" />
+              <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-b from-transparent to-[#FDF3E7]" />
+            </div>
+            <div className="bg-[#FDF3E7] px-4 sm:px-5 pb-4 sm:pb-5">
+              <div className="relative flex items-end justify-between gap-3 -mt-10">
+                <ElderAvatar gender={elderGender(p.title, p.name)} size={80} className="shrink-0 rounded-full ring-4 ring-[#FDF3E7] relative" />
+                <button type="button" onClick={() => setSheet('profile')} aria-label="編輯長輩資料" className="press min-h-12 px-3.5 rounded-[14px] bg-white border border-[#EED9C0] text-sun hover:bg-[#FFF9F2] font-semibold flex items-center gap-1.5 shrink-0">
                   <Pencil size={17} />
-                  <span className="max-[359px]:sr-only">編輯</span>
+                  <span>編輯</span>
                 </button>
               </div>
+              <h1 className="mt-2 text-[1.5rem] min-[420px]:text-[1.65rem] font-bold leading-tight break-words text-ink">{who}</h1>
+              <p className="text-sub">{[age !== undefined ? `${age} 歲` : '', p.bloodType ? `血型 ${p.bloodType}` : ''].filter(Boolean).join('・') || '基本資料尚未填寫'}</p>
               <div className="mt-3 flex flex-wrap gap-2 text-[0.92rem]">
                 {!loaded ? (
-                  <span className="rounded-full bg-white/15 px-3 py-1">讀取中…</span>
+                  <span className="rounded-full bg-white px-3 py-1 text-sub">讀取中…</span>
                 ) : todayItems.length === 0 ? (
-                  <span className="rounded-full bg-white/15 px-3 py-1">今天沒有排定的照護事項</span>
+                  <span className="rounded-full bg-white px-3 py-1 text-sub">今天沒有排定的照護事項</span>
                 ) : (
                   <>
                     {alerts > 0 && (
-                      <span className="rounded-full bg-white text-alert font-semibold px-3 py-1 flex items-center gap-1">
+                      <span className="rounded-full bg-alert text-white font-semibold px-3 py-1 flex items-center gap-1">
                         <TriangleAlert size={15} /> {alerts} 項需要注意
                       </span>
                     )}
-                    {todos > 0 && <span className="rounded-full bg-white/15 px-3 py-1">{todos} 項今日待辦</span>}
+                    {todos > 0 && <span className="rounded-full bg-white px-3 py-1 text-ink">{todos} 項今日待辦</span>}
                   </>
                 )}
                 {activity[0] && (
-                  <span className="rounded-full bg-white/15 px-3 py-1">
+                  <span className="rounded-full bg-white px-3 py-1 text-sub">
                     最近更新：{activity[0].who}・{agoLabel(activity[0].at)}
                   </span>
                 )}

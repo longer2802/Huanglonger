@@ -5,7 +5,7 @@ import { ClipboardList, ShieldCheck, Users, MailOpen, Info } from 'lucide-react'
 import type { Store } from '@/lib/store'
 import { forgetLastAccount, loadLastAccount, type LastAccount } from '@/lib/lastAccount'
 import { Btn } from './ui'
-import { FamilyWalk, GoogleG, Logo } from './Brand'
+import { ElderHero, GoogleG, Logo } from './Brand'
 
 const VALUES = [
   { Icon: ClipboardList, title: '安心記錄', text: '看診、用藥、生活開銷，一處掌握' },
@@ -43,10 +43,10 @@ export function Welcome({ store, joinCode }: { store: Store; joinCode: string })
         <section aria-label="品牌介紹">
           <div className="flex items-center gap-3">
             <Logo size={52} />
-            <span className="text-brand font-semibold text-[1rem] tracking-wide">照護管家</span>
+            <span className="text-brand font-semibold text-[1rem] tracking-wide">安心照護管家</span>
           </div>
-          <FamilyWalk className="w-full h-auto max-h-[min(220px,30dvh)] lg:max-h-[340px] mt-5" />
-          <h1 className="text-[1.75rem] sm:text-[1.9rem] font-bold leading-tight mt-6 text-ink">長輩安心照護管家</h1>
+          <ElderHero className="mt-5 h-[min(220px,32dvh)] lg:h-[340px]" />
+          <h1 className="text-[1.75rem] sm:text-[1.9rem] font-bold leading-tight mt-6 text-ink">安心照護管家</h1>
           <p className="text-[1.15rem] font-semibold text-brand mt-2 leading-snug">
             即使不住在一起，
             <br />

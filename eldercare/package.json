@@ -2,7 +2,7 @@
   "name": "eldercare",
   "version": "0.1.0",
   "private": true,
-  "description": "長輩安心照護管家：分隔兩地家人共同照護長輩的手機 PWA",
+  "description": "安心照護管家：分隔兩地家人共同照護長輩的手機 PWA",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

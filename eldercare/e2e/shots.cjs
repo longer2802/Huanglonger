@@ -19,12 +19,12 @@ function seed() {
   const st = (who, min) => ({ updatedBy: who, updatedAt: ago(min) })
   const fam = {
     id: FID,
-    name: '阿嬤的照護空間',
+    name: process.env.MALE ? '阿公的照護空間' : '阿嬤的照護空間',
     inviteCode: 'ABC234',
     memberUids: ['u1', 'u2'],
     members: { u1: { name: '大哥' }, u2: { name: '二姊' } },
     guests: [{ id: 'g_1', name: '小弟' }],
-    profile: { name: '王美玉', title: '阿嬤', birthYear: 1944, bloodType: 'O', chronic: '高血壓、第二型糖尿病', allergies: '盤尼西林', hospital: '示範醫院', doctor: '心臟內科 林醫師', notes: '最近血壓偏高，早上要量。\n上週在浴室滑倒，腰還在痛。' },
+    profile: { name: process.env.MALE ? '林大明' : '王美玉', title: process.env.MALE ? '阿公' : '阿嬤', birthYear: 1944, bloodType: 'O', chronic: '高血壓、第二型糖尿病', allergies: '盤尼西林', hospital: '示範醫院', doctor: '心臟內科 林醫師', notes: '最近血壓偏高，早上要量。\n上週在浴室滑倒，腰還在痛。' },
     ...st(S2, 45),
   }
   const cols = {
@@ -111,6 +111,12 @@ const WIDTHS = [320, 375, 390, 430, 768, 1024, 1440]
     await page.goto(BASE)
     await page.waitForTimeout(1200)
     await snap(page, `home-${w}`)
+    if (w === 390) {
+      await page.addStyleTag({ content: 'nav[aria-label="主要功能"]{display:none!important}' })
+      await page.getByLabel('長輩資訊').screenshot({ path: `${OUT}/card-${w}.png` })
+      await page.reload()
+      await page.waitForTimeout(1000)
+    }
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     if (overflow > 0) errors.push(`${w}px 首頁橫向溢出 ${overflow}px`)
     if (w === 390 || w === 1440) {

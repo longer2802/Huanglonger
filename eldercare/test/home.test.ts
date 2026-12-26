@@ -63,3 +63,13 @@ describe('家人最新動態與問候', () => {
     expect(longDate(now)).toBe('1 月 10 日・星期日')
   })
 })
+
+describe('長輩大頭貼性別（由稱謂判斷）', () => {
+  it('阿公／阿嬤與常見稱謂', async () => {
+    const { elderGender } = await import('@/lib/elder')
+    expect(['阿公', '爺爺', '外公', '爸爸', '伯父'].map((t) => elderGender(t))).toEqual(Array(5).fill('male'))
+    expect(['阿嬤', '奶奶', '外婆', '媽媽', '姑姑'].map((t) => elderGender(t))).toEqual(Array(5).fill('female'))
+    expect(elderGender('', '')).toBe('unknown')
+    expect(elderGender('長輩', '王小明')).toBe('unknown')
+  })
+})

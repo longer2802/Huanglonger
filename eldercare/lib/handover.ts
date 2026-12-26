@@ -109,7 +109,7 @@ export function buildHandover({ family, visits, meds, expenses, contacts, events
   else out.push('尚未登記緊急聯絡人')
   out.push('急救：119')
   out.push(line)
-  out.push('由「長輩安心照護管家」產出')
+  out.push('由「安心照護管家」產出')
   return out.join('\n')
 }
 

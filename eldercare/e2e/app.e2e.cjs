@@ -25,7 +25,7 @@ const shot = async (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${
 
   // 1) 沒有 Firebase 金鑰：顯示預覽模式引導，不是白畫面
   await page.goto(BASE)
-  await page.getByRole('heading', { name: '長輩安心照護管家' }).waitFor()
+  await page.getByRole('heading', { name: '安心照護管家' }).waitFor()
   ok('未設定金鑰時顯示友善的本機預覽引導', await page.getByText('本機預覽模式').first().isVisible())
   await shot(page, '01-歡迎')
   await page.goto(BASE + '/setup')
