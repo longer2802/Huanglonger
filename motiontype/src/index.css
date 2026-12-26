@@ -1,0 +1,95 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-bg: #f7f7f5;
+  --color-ink: #191919;
+  --color-brand: #176b55;
+  --color-brand-dark: #0f4f3f;
+  --color-accent: #d4f56a;
+  --color-panel: #ffffff;
+  --color-stage: #202124;
+  --color-line: #e5e7eb;
+  --color-sub: #68716e;
+  --color-danger: #c62828;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --radius-card: 14px;
+}
+
+@layer base {
+html,
+body,
+#root {
+  height: 100%;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--color-bg);
+}
+body {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+/* iPhone 輸入框小於 16px 會自動放大畫面 */
+input,
+select,
+textarea {
+  font-size: max(16px, 1em);
+}
+}
+@layer utilities {
+.app-h {
+  height: 100vh;
+  height: 100dvh;
+}
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.safe-x {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+/* 內容左右留白 1rem，遇到瀏海或圓角時取較大值 */
+.safe-px {
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+}
+:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+input[type='range'] {
+  accent-color: var(--color-brand);
+  height: 28px;
+}
+.checker {
+  background-color: #fff;
+  background-image: linear-gradient(45deg, #e3e5e8 25%, transparent 25%), linear-gradient(-45deg, #e3e5e8 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e3e5e8 75%), linear-gradient(-45deg, transparent 75%, #e3e5e8 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

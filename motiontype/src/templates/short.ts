@@ -1,0 +1,191 @@
+import { anim, grad, solid, st, step, strokes, type TemplateDef } from './schema'
+import { main } from './variety'
+
+// B 短影音系列（多數可直接疊在影片上：背景可一鍵改透明）
+export const SHORT: TemplateDef[] = [
+  {
+    id: 'pop-per-char',
+    no: 20,
+    name: '逐字彈跳',
+    category: 'short',
+    mode: 'caption',
+    tags: ['逐字', '彈跳', '口播'],
+    duration: 3000,
+    sample: '每天進步一點點',
+    background: { type: 'solid', color: '#1C1C1E' },
+    decor: [],
+    layers: [
+      main(
+        st('Noto Sans TC', 900, 150, solid('#FFFFFF'), { strokes: strokes(['#000000', 10]), shadow: { color: 'rgba(0,0,0,0.45)', blur: 18, x: 0, y: 8 } }),
+        anim(step('popChars', 420, { stagger: 70 }), step('bounce', 900, { intensity: 0.4, loops: 2 })),
+      ),
+    ],
+  },
+  {
+    id: 'keyword-zoom',
+    no: 21,
+    name: '關鍵字放大',
+    category: 'short',
+    mode: 'caption',
+    tags: ['關鍵字', '數字', '強調'],
+    duration: 3000,
+    sample: '30週，做出100個App',
+    background: { type: 'solid', color: '#0E0E10' },
+    decor: [],
+    layers: [
+      main(
+        st('Noto Sans TC', 900, 150, solid('#FFFFFF'), { strokes: strokes(['#000000', 6]), lineHeight: 1.2 }),
+        anim(step('revealChars', 320, { stagger: 45 }), step('emphasis', 900, { intensity: 1 })),
+        { autoEmphasis: { color: '#D4F56A', scale: 1.5, anim: 'slam', delay: 600 } },
+      ),
+    ],
+  },
+  {
+    id: 'color-cycle',
+    no: 22,
+    name: '逐字變色',
+    category: 'short',
+    mode: 'caption',
+    tags: ['變色', '彩色', '流動'],
+    duration: 3000,
+    sample: '讓文字自己動起來',
+    background: { type: 'solid', color: '#111111' },
+    decor: [],
+    layers: [
+      main(
+        st('Noto Sans TC', 900, 150, solid('#FF5470'), { strokes: strokes(['#FFFFFF', 6]) }),
+        anim(step('revealChars', 300, { stagger: 50 }), step('colorCycle', 2400)),
+      ),
+    ],
+  },
+  {
+    id: 'flash-cut',
+    no: 23,
+    name: '快速閃現',
+    category: 'short',
+    mode: 'caption',
+    tags: ['閃現', '故障', '節奏'],
+    duration: 3000,
+    sample: 'READY GO',
+    background: { type: 'solid', color: '#000000' },
+    decor: [{ type: 'scanlines', enabled: true, colors: ['rgba(255,255,255,0.05)'], opacity: 1 }],
+    layers: [
+      main(
+        st('Anton', 400, 260, solid('#FFFFFF'), { letterSpacing: 0.04, shadow: { color: '#FF1E56', blur: 0, x: -8, y: 0 } }),
+        anim(step('glitch', 500), step('glitch', 1000)),
+      ),
+    ],
+  },
+  {
+    id: 'typewriter',
+    no: 24,
+    name: '打字機',
+    category: 'short',
+    mode: 'caption',
+    tags: ['打字機', '逐字', '紙張'],
+    duration: 3500,
+    sample: '一字一句，慢慢說給你聽。',
+    background: { type: 'solid', color: '#F3F0E8' },
+    decor: [{ type: 'paper', enabled: true, colors: ['#F3F0E8'], opacity: 1 }],
+    layers: [
+      main(
+        st('Noto Serif TC', 600, 110, solid('#2B2B2B'), { align: 'left', lineHeight: 1.5, letterSpacing: 0.06 }),
+        anim(step('typewriter', 60, { stagger: 110, ease: 'linear' })),
+        { boxW: 0.78, boxH: 0.5 },
+      ),
+    ],
+  },
+  {
+    id: 'line-slide',
+    no: 25,
+    name: '逐行滑入',
+    category: 'short',
+    mode: 'caption',
+    tags: ['逐行', '多行', '條列'],
+    duration: 3500,
+    sample: '第一步 打字\n第二步 選模板\n第三步 下載',
+    background: { type: 'solid', color: '#0F3D32' },
+    decor: [],
+    layers: [
+      main(
+        st('Noto Sans TC', 800, 130, solid('#FFFFFF'), { align: 'left', lineHeight: 1.45 }),
+        anim(step('lines', 520, { stagger: 260, ease: 'expoOut' })),
+        { boxW: 0.8, boxH: 0.56 },
+      ),
+    ],
+  },
+  {
+    id: 'tracking-in',
+    no: 26,
+    name: '文字追蹤',
+    category: 'short',
+    mode: 'caption',
+    tags: ['字距', '收合', '極簡'],
+    duration: 3000,
+    sample: 'FOCUS 專注',
+    background: { type: 'solid', color: '#FFFFFF' },
+    decor: [],
+    layers: [
+      main(
+        st('Space Grotesk', 700, 170, solid('#191919'), { letterSpacing: 0.12 }),
+        anim(step('tracking', 1100, { ease: 'expoOut' }), step('none', 1000), step('fadeOut', 300)),
+      ),
+    ],
+  },
+  {
+    id: 'highlight-box',
+    no: 27,
+    name: '動態底色',
+    category: 'short',
+    mode: 'caption',
+    tags: ['底色', '螢光筆', '重點'],
+    duration: 3000,
+    sample: '這句話很重要',
+    background: { type: 'solid', color: '#202124' },
+    decor: [],
+    layers: [
+      main(
+        st('Noto Sans TC', 900, 140, solid('#191919'), { box: { color: '#D4F56A', padding: 34, radius: 14 } }),
+        anim(step('mask', 520), step('float', 2400, { intensity: 0.6 })),
+      ),
+    ],
+  },
+  {
+    id: 'neon-glow',
+    no: 28,
+    name: '霓虹發光',
+    category: 'short',
+    mode: 'caption',
+    tags: ['霓虹', '夜晚', '發光'],
+    duration: 3000,
+    sample: 'OPEN 營業中',
+    background: { type: 'solid', color: '#0B0618' },
+    decor: [{ type: 'scanlines', enabled: true, colors: ['rgba(255,255,255,0.035)'], opacity: 1 }],
+    layers: [
+      main(
+        st('Noto Sans TC', 700, 160, solid('#FFE7F6'), { strokes: strokes(['#FF3EA5', 4]), glow: { color: '#FF3EA5', blur: 40, strength: 2 } }),
+        anim(step('blink', 600), step('neon', 1600)),
+      ),
+    ],
+  },
+  {
+    id: 'speed-trail',
+    no: 29,
+    name: '速度殘影',
+    category: 'short',
+    mode: 'caption',
+    tags: ['殘影', '速度', '衝刺'],
+    duration: 3000,
+    sample: '衝啊！',
+    background: { type: 'solid', color: '#14213D' },
+    decor: [{ type: 'speedlines', enabled: true, colors: ['rgba(255,255,255,0.18)'], opacity: 1, amount: 50 }],
+    layers: [
+      main(
+        st('Noto Sans TC', 900, 220, grad(0, '#FCA311', '#FFD166'), { skewX: -12, strokes: strokes(['#000000', 8]) }),
+        anim(step('slideRight', 520, { ease: 'expoOut' }), step('float', 1500, { intensity: 0.5 }), step('none', 300), {
+          trail: { count: 5, gap: 45, opacity: 0.55, dx: -26, dy: 0, color: '#FCA311' },
+        }),
+      ),
+    ],
+  },
+]

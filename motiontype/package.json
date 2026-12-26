@@ -1,0 +1,38 @@
+{
+  "name": "motiontype",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "字動森 MotionType：打一段文字，讓文字自己動起來。",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "lint": "oxlint src",
+    "test": "vitest run",
+    "preview": "vite preview --port 4310",
+    "e2e": "node e2e/core.e2e.cjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "gifenc": "^1.0.3",
+    "idb-keyval": "^6.3.0",
+    "lucide-react": "^1.96.0",
+    "mediabunny": "^1.66.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "oxlint": "^1.99.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
