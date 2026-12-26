@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "字動森 MotionType：打一段文字，讓文字自己動起來。",
+  "description": "字動聲 MotionType：打一段文字，做出有聲音、有氛圍的影片片頭。",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

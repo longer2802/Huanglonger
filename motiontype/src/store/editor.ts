@@ -4,7 +4,7 @@ import type { Layer, PosterData, Project, TextLayer, TextStyle } from '../engine
 import { applyTemplate, findNumberToken, getTemplate, mainText, resizeProject, type TemplateDef } from '../templates'
 import { saveProject } from './storage'
 
-export type Panel = 'template' | 'text' | 'anim' | 'bg' | 'export' | 'layers' | 'poster' | 'subtitle' | 'brand'
+export type Panel = 'template' | 'text' | 'anim' | 'bg' | 'export' | 'layers' | 'poster' | 'subtitle' | 'brand' | 'sound'
 
 interface EditorState {
   project: Project | null
@@ -154,14 +154,22 @@ export const useEditor = create<EditorState>((set, get) => {
         if (!main) return p
         // 有自動關鍵字的模板：重新找出數字關鍵字
         const auto = def.layers.find((l) => l.kind === 'text' && l.role === 'main' && l.autoEmphasis)
+        const split = main.kind === 'text' && main.part !== undefined
         const layers = p.layers.map((l) => {
-          if (l.id !== main.id || l.kind !== 'text') return l
+          // 標題／副標分開的模板：第一行給標題，其他行給副標
+          let t = text
+          if (split && l.kind === 'text' && l.role === 'main' && l.part) {
+            const lines = text.split('\n')
+            t = l.part === 'first' ? lines[0] : lines.slice(1).join('\n')
+            if (l.part === 'rest') return { ...l, text: t }
+          } else if (l.id !== main.id) return l
+          if (l.kind !== 'text') return l
           let emphasis = l.emphasis
           if (auto && auto.kind === 'text' && auto.autoEmphasis) {
-            const tok = findNumberToken(text)
+            const tok = findNumberToken(t)
             emphasis = tok ? [{ ...(l.emphasis?.[0] ?? auto.autoEmphasis), match: tok }] : []
           }
-          return { ...l, text, emphasis }
+          return { ...l, text: t, emphasis }
         })
         const name = p.name && p.name !== mainText(p).split('\n')[0].slice(0, 24) ? p.name : text.split('\n')[0].slice(0, 24) || p.name
         return { ...p, layers, name, poster: p.poster && p.mode === 'poster' ? { ...p.poster, title: text } : p.poster }

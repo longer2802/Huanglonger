@@ -1,4 +1,4 @@
-// 字動森 MotionType：專案資料結構（全部可 JSON 序列化，存在 IndexedDB 或匯出成 .json）
+// 字動聲 MotionType：專案資料結構（全部可 JSON 序列化，存在 IndexedDB 或匯出成 .json）
 
 export type Easing =
   | 'linear'
@@ -148,6 +148,8 @@ export interface LayerBase {
   end: number // ms；0＝到作品結束
   anim: AnimSpec
   role?: string // 商業海報欄位用（title、price-0…）
+  /** 主文字分成標題／副標兩個圖層時：first＝第一行，rest＝第二行以後 */
+  part?: 'first' | 'rest'
 }
 
 export interface TextLayer extends LayerBase {
@@ -284,6 +286,81 @@ export interface Project {
   poster?: PosterData
   subtitles?: SubtitleTrack
   favorite?: boolean
+  sound?: SoundTrack
+}
+
+// ───────── 音效 ─────────
+
+/** 內建音效（全部在瀏覽器即時合成，不需要下載、不需要授權） */
+export type SfxId =
+  | 'whoosh'
+  | 'swoosh'
+  | 'impact'
+  | 'boom'
+  | 'thud'
+  | 'pop'
+  | 'bubble'
+  | 'click'
+  | 'key'
+  | 'tick'
+  | 'ding'
+  | 'chime'
+  | 'sparkle'
+  | 'magic'
+  | 'riser'
+  | 'drop'
+  | 'glitch'
+  | 'zap'
+  | 'laser'
+  | 'boing'
+  | 'stamp'
+  | 'cash'
+  | 'heartbeat'
+  | 'shutter'
+  | 'scratch'
+  | 'buzz'
+  | 'clap'
+  | 'kick'
+  | 'snare'
+  | 'bass'
+  | 'notify'
+  | 'flip'
+  | 'tape'
+  | 'gong'
+  | 'swell'
+  | 'drumroll'
+
+/** 背景音樂風格（即時合成的循環配樂） */
+export type BgmId = 'none' | 'hype' | 'lofi' | 'cinematic' | 'tech' | 'cute' | 'news' | 'chill' | 'drama' | 'retro' | 'trap' | 'luxury' | 'variety'
+
+/** 音效氛圍組：同一個動畫在不同氛圍下配不同的聲音 */
+export type SoundKit = 'variety' | 'pop' | 'cinematic' | 'tech' | 'cute' | 'clean' | 'hype' | 'soft' | 'retro' | 'luxury'
+
+/** 音效觸發時機：跟著圖層動畫走（改時間、換位置都會自動對齊） */
+export type CueOn = 'enter' | 'chars' | 'idle' | 'exit' | 'emphasis'
+
+export interface SoundCue {
+  id: string
+  sfx: SfxId
+  gain: number // 0~1.5
+  pitch?: number // 半音，-12~12
+  /** 綁定的圖層；沒有綁定時使用 at（絕對時間） */
+  layer?: string
+  on?: CueOn
+  offset?: number // ms，相對於觸發點
+  at?: number // ms，絕對時間
+}
+
+export interface SoundTrack {
+  enabled: boolean
+  volume: number // 總音量 0~1
+  kit: SoundKit
+  bgm: BgmId
+  bgmVolume: number // 0~1
+  bpm?: number
+  cues: SoundCue[]
+  /** 使用者自己上傳的音樂或音效（存在 IndexedDB） */
+  upload?: { asset: string; name: string; gain: number; offset: number }
 }
 
 export type CreationMode = 'variety' | 'caption' | 'poster' | 'slide' | 'number' | 'intro'

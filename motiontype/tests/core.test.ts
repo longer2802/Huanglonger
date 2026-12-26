@@ -25,10 +25,10 @@ describe('templates', () => {
     expect(new Set(TEMPLATES.map((t) => t.no)).size).toBe(TEMPLATES.length)
     expect(new Set(TEMPLATES.map((t) => t.name)).size).toBe(TEMPLATES.length)
   })
-  it('has 10 per category and 12 featured phase-1 templates', () => {
+  it('has 10 per original category (the opening series is extra) and the phase-1 templates', () => {
     const by = new Map<string, number>()
     for (const t of TEMPLATES) by.set(t.category, (by.get(t.category) ?? 0) + 1)
-    for (const n of by.values()) expect(n).toBe(10)
+    for (const [c, n] of by) if (c !== 'opening') expect(n).toBe(10)
     const names = ['台灣綜藝爆字', '彩虹立體彈跳', '漫畫爆炸登場', '復古紅色招牌', '黑底機械翻牌', '多層文字殘影', '日系極簡排版', '電影預告標題', '店家公休印章', '咖啡廳動態菜單', '商務簡報揭幕', '動態數字成長']
     for (const n of names) expect(TEMPLATES.some((t) => t.name === n)).toBe(true)
   })

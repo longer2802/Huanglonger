@@ -29,7 +29,7 @@ export async function exportPNGZip(p: Project, spec: FrameSpec & { fps: number; 
     onProgress(i + 1, total)
     if (i % 3 === 0) await tick()
   }
-  const info = `字動森 MotionType PNG 序列\n格數：${total}\n每秒格數：${spec.fps}\n尺寸：${r.width}×${r.height}\n${spec.transparent || spec.textOnly ? '背景：透明\n' : ''}`
+  const info = `字動聲 MotionType PNG 序列\n格數：${total}\n每秒格數：${spec.fps}\n尺寸：${r.width}×${r.height}\n${spec.transparent || spec.textOnly ? '背景：透明\n' : ''}`
   const readme = new ZipPassThrough('README.txt')
   zip.add(readme)
   readme.push(new TextEncoder().encode(info), true)

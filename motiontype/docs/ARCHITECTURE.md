@@ -20,7 +20,8 @@ renderFrame(project, timeMs, ctx, options)
 | `src/engine/render.ts` | 繪製順序：背景 → 後方裝飾 → 圖層（長陰影 → 立體 → 投影 → 發光 → 多層描邊 → 填色 → 內描邊／高光）→ 字幕 → 前方裝飾 |
 | `src/engine/decor.ts` | 18 種綜藝裝飾 |
 | `src/engine/fonts.ts` | Google Fonts（OFL）載入、匯出前等待字型、使用者字型註冊 |
-| `src/templates/` | 60 款模板（純資料）＋ `applyTemplate`（換模板保留文字）＋ 數字／關鍵字自動偵測 |
+| `src/audio/` | 音效引擎：`sfx.ts` 36 種合成音效、`bgm.ts` 13 種配樂、`design.ts` 氛圍組與「動畫→音效」對應及時間換算、`render.ts` 離線合成整段音軌與 WAV、`player.ts` 編輯器預覽同步 |
+| `src/templates/` | 86 款模板（純資料）＋ `applyTemplate`（換模板保留文字）＋ 數字／關鍵字自動偵測 |
 | `src/store/` | Zustand 編輯器狀態（復原／重做、手勢合併、自動儲存）、IndexedDB 儲存、品牌套件 |
 | `src/export/` | 各格式匯出、能力偵測、替代方案 |
 | `src/asr/whisper.ts` | 選用語音辨識（CDN 動態載入 Transformers.js，平常不下載） |

@@ -1,5 +1,5 @@
 /**
- * 字動森 驗收測試（Playwright，無頭 Chromium）
+ * 字動聲 驗收測試（Playwright，無頭 Chromium）
  * 用法：先 `npm run dev`（或 preview），再 `BASE=http://localhost:5180 node e2e/core.e2e.cjs`
  * 只用匿名測試文字；匯出檔案存到 OUT 目錄後用 ffprobe／Python 檢查。
  */
@@ -68,7 +68,7 @@ async function exportAs(page, label, opts = {}) {
   await page.getByRole('button', { name: '套用模板 彩虹立體彈跳' }).click()
   await page.waitForTimeout(1200)
   const colors = await page.evaluate(() => {
-    const c = document.querySelector('canvas[aria-label*="畫布"], main canvas, canvas')
+    const c = document.querySelector('canvas[aria-label*="畫布"]')
     const x = c.getContext('2d')
     const d = x.getImageData(0, 0, c.width, c.height).data
     const set = new Set()

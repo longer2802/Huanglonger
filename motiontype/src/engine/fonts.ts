@@ -103,7 +103,7 @@ export async function ensureFonts(p: Project, timeout = 10000): Promise<string[]
 }
 
 /** 只預先下載某字型（字型選單預覽用） */
-export function preloadFont(family: string, text = '字動森 Aa') {
+export function preloadFont(family: string, text = '字動聲 Aa') {
   linkFont(family)
   return document.fonts?.load(`400 32px "${family}"`, text).then((r) => {
     if (r.length) bumpFontEpoch()

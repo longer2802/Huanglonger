@@ -27,7 +27,7 @@ export function App() {
       <Toasts />
       {update && (
         <div className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-[70] mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-ink px-4 py-3 text-white shadow-xl">
-          <span className="text-[14px]">字動森有新版本</span>
+          <span className="text-[14px]">字動聲有新版本</span>
           <button className="min-h-11 rounded-xl bg-accent px-4 text-[14px] font-semibold text-ink" onClick={() => update.postMessage('skip-waiting')}>
             立即更新
           </button>

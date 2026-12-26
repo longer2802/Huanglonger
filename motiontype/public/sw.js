@@ -1,5 +1,5 @@
-/* 字動森 Service Worker：離線可開啟、可編輯（作品存在 IndexedDB，不經過這裡） */
-const VERSION = 'mt-v1'
+/* 字動聲 Service Worker：離線可開啟、可編輯（作品存在 IndexedDB，不經過這裡） */
+const VERSION = 'mt-v2'
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/favicon.svg', '/icons/icon-192.png', '/icons/apple-touch-icon.png']
 
 self.addEventListener('install', (e) => {

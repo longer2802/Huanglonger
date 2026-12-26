@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react'
 import { FONTS, preloadFont, registerUserFont, userFonts } from '../../engine/fonts'
 import type { Fill, TextLayer, TextStyle } from '../../engine/types'
 import { useEditor } from '../../store/editor'
+import { mainText } from '../../templates'
+import { applyLayout, LAYOUTS } from '../../templates/layout'
 import { saveAsset } from '../../store/storage'
 import { Button, ColorInput, Field, Section, Segmented, Slider, Toggle, toast } from '../kit'
 
@@ -19,6 +21,7 @@ export function useTextTarget(): TextLayer | null {
 export function TextPanel() {
   const layer = useTextTarget()
   const { updateStyle, updateLayer, setMainText, addText, editingText, set } = useEditor()
+  const project = useEditor((st) => st.project)
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (editingText && area.current) {
@@ -38,17 +41,18 @@ export function TextPanel() {
   const s = layer.style
   const up = (patch: Partial<TextStyle>, key?: string) => updateStyle(layer.id, patch, key ?? Object.keys(patch).join(','))
   const isMain = layer.role === 'main'
+  const value = isMain && layer.part && project ? mainText(project) : layer.text
   return (
     <div className="px-4 pb-6">
       <div className="pt-3">
         <label htmlFor="layer-text" className="flex items-center justify-between text-[13px] font-medium text-sub">
-          <span>{isMain ? '主文字' : `編輯：${layer.name}`}</span>
-          <span>{[...layer.text].length} 字</span>
+          <span>{isMain ? (layer.part ? '主文字（第一行＝標題，第二行＝副標）' : '主文字') : `編輯：${layer.name}`}</span>
+          <span>{[...value].length} 字</span>
         </label>
         <textarea
           id="layer-text"
           ref={area}
-          value={layer.text}
+          value={value}
           rows={3}
           maxLength={400}
           onChange={(e) => (isMain ? setMainText(e.target.value) : updateLayer(layer.id, { text: e.target.value }, 'text-' + layer.id))}
@@ -63,6 +67,16 @@ export function TextPanel() {
         </div>
       </div>
 
+      <Section title="一鍵排版">
+        <div className="grid grid-cols-3 gap-1.5">
+          {LAYOUTS.map((l) => (
+            <button key={l.key} type="button" title={l.desc} onClick={() => useEditor.getState().update((p) => applyLayout(p, l.key))} className="min-h-11 rounded-lg border border-line bg-white px-1 text-[13px] font-medium active:bg-brand/10">
+              {l.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[12px] text-sub">整組文字與裝飾一起移動，音效會跟著圖層。也可以直接在畫布上拖動、雙指縮放每個圖層；不滿意可按上一步。</p>
+      </Section>
       <Section title="字型與大小">
         <FontPicker value={s.font} onChange={(f) => up({ font: f })} />
         <Slider label="最大字級" value={s.size} min={24} max={480} onChange={(v) => up({ size: v })} format={(v) => `${Math.round(v)}`} />

@@ -8,7 +8,7 @@ import { go } from './router'
 import { SettingsSheet } from './Settings'
 import { LiveProject, TemplateThumb } from './Thumb'
 
-const EXAMPLES = ['真的假的！', '今晚吃火鍋！', '週末限定', '新品上市', '今日公休', '限量50份', '30週做出100個App', '讓我們正式開始']
+const EXAMPLES = ['30 天練出腹肌', '我的創業第一年', '真的假的！', '今晚吃火鍋！', '週末限定', '新品上市', '今日公休', '限量50份', '30週做出100個App', '讓我們正式開始']
 
 const MODES: { mode: CreationMode; name: string; desc: string; template: string; icon: ReactNode }[] = [
   { mode: 'variety', name: '綜藝字卡', desc: '立體爆字、彩虹彈跳', template: 'tw-variety-burst', icon: <Sparkles size={22} /> },
@@ -33,7 +33,7 @@ export async function createAndOpen(opts: { text?: string; templateId?: string; 
 
 export function Home() {
   const [text, setText] = useState('今天，你想說什麼？')
-  const [tpl, setTpl] = useState('tw-variety-burst')
+  const [tpl, setTpl] = useState('op-fitness')
   const [settings, setSettings] = useState(false)
   const deferred = useDeferredValue(text)
   const shown = deferred.trim() || '今天，你想說什麼？'
@@ -43,10 +43,10 @@ export function Home() {
     <div className="min-h-[100dvh] bg-bg">
       <header className="safe-top safe-x sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-3 sm:px-5">
-          <a href="#/" className="flex items-center gap-2.5" aria-label="字動森 MotionType 首頁">
+          <a href="#/" className="flex items-center gap-2.5" aria-label="字動聲 MotionType 首頁">
             <Logo size={32} />
             <span className="leading-tight">
-              <span className="block text-[16px] font-bold">字動森</span>
+              <span className="block text-[16px] font-bold">字動聲</span>
               <span className="block text-[11px] tracking-wide text-sub">MotionType</span>
             </span>
           </a>
@@ -75,20 +75,20 @@ export function Home() {
             <h1 className="text-[28px] leading-tight font-bold tracking-tight sm:text-[36px]">
               打一段文字，
               <br />
-              讓文字自己動起來。
+              做出有聲音的片頭。
             </h1>
             <ol className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[14px] text-sub">
               <li>
                 <b className="text-brand">1</b> 輸入文字
               </li>
               <li>
-                <b className="text-brand">2</b> 選擇動畫模板
+                <b className="text-brand">2</b> 選片頭模板（自帶音效）
               </li>
               <li>
                 <b className="text-brand">3</b> 下載作品
               </li>
             </ol>
-            <p className="mt-1 text-[13px] text-sub">免註冊、免登入、無浮水印。作品只存在你的裝置。</p>
+            <p className="mt-1 text-[13px] text-sub">給短影音創作者與個人品牌：每款模板都配好音效與配樂。免註冊、無浮水印，作品只存在你的裝置。</p>
 
             <label htmlFor="home-text" className="mt-5 block text-[14px] font-semibold">
               你想說什麼？
@@ -161,7 +161,7 @@ export function Home() {
         </section>
 
         <footer className="mt-12 border-t border-line pt-5 text-[12px] leading-relaxed text-sub">
-          <p>字動森 MotionType · AI 數位森林</p>
+          <p>字動聲 MotionType · AI 數位森林</p>
           <p>所有作品與上傳的圖片、影片、字型都只保存在這台裝置，不會上傳到伺服器。清除瀏覽器資料會一併刪除作品，請定期到「我的作品」備份。</p>
         </footer>
       </main>

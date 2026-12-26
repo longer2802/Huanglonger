@@ -1,4 +1,4 @@
-import type { AnimSpec, AnimStep, AnimType, Background, CounterSpec, CreationMode, Decor, Easing, Emphasis, Fill, ShapeLayer, Stroke, TextStyle } from '../engine/types'
+import type { BgmId, SfxId, SoundCue, SoundKit, AnimSpec, AnimStep, AnimType, Background, CounterSpec, CreationMode, Decor, Easing, Emphasis, Fill, ShapeLayer, Stroke, TextStyle } from '../engine/types'
 
 /**
  * 模板 JSON 架構：純資料，可以直接寫成 .json 新增模板（見 TEMPLATES.md）。
@@ -36,9 +36,10 @@ export interface TemplateShape extends Omit<ShapeLayer, 'id' | 'name' | 'visible
 
 export type TemplateLayer = TemplateText | TemplateShape
 
-export type Category = 'variety' | 'short' | 'promo' | 'japan' | 'business' | 'creative'
+export type Category = 'opening' | 'variety' | 'short' | 'promo' | 'japan' | 'business' | 'creative'
 
 export const CATEGORIES: { key: Category; label: string }[] = [
+  { key: 'opening', label: '片頭開場' },
   { key: 'variety', label: '台灣綜藝' },
   { key: 'short', label: '短影音' },
   { key: 'promo', label: '商業促銷' },
@@ -73,6 +74,34 @@ export interface TemplateDef {
   decor: Omit<Decor, 'id'>[]
   layers: TemplateLayer[]
   menu?: MenuSpec
+  /** 音效設計；沒寫的話依分類套預設氛圍組 */
+  sound?: TemplateSound
+}
+
+/** 模板裡的音效：layer 是 layers 陣列的索引（套用時換成真正的圖層） */
+export interface TemplateCue extends Omit<SoundCue, 'id' | 'layer'> {
+  sfx: SfxId
+  layer?: number
+}
+export interface TemplateSound {
+  kit: SoundKit
+  bgm?: BgmId
+  bgmVolume?: number
+  bpm?: number
+  /** false＝只用 cues，不依動畫自動配（預設 true：自動配＋cues） */
+  auto?: boolean
+  cues?: TemplateCue[]
+}
+
+/** 各分類的預設氛圍（舊模板沒有寫 sound 時使用） */
+export const CATEGORY_SOUND: Record<Category, TemplateSound> = {
+  opening: { kit: 'pop' },
+  variety: { kit: 'variety' },
+  short: { kit: 'pop' },
+  promo: { kit: 'hype' },
+  japan: { kit: 'soft' },
+  business: { kit: 'clean' },
+  creative: { kit: 'cute', bgm: 'retro' },
 }
 
 // ───────── 小工具：讓模板寫起來短一點 ─────────

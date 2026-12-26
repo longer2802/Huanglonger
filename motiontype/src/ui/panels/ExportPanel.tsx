@@ -1,14 +1,15 @@
-import { CheckCircle2, Download, FileJson, Film, ImageIcon, Images, Loader2, RefreshCw, Share2, Subtitles, X } from 'lucide-react'
+import { CheckCircle2, Download, Music, Volume2, FileJson, Film, ImageIcon, Images, Loader2, RefreshCw, Share2, Subtitles, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CODEC_LABEL, detectCaps, type Caps } from '../../export/capabilities'
 import { download, formatBytes, safeName, share } from '../../export/download'
 import { Cancelled, type FrameSpec } from '../../export/frames'
 import { projectJSON, toSRT, toVTT } from '../../export/text'
 import { useEditor } from '../../store/editor'
+import { encodeWav, hasSound, renderSoundtrack } from '../../audio/render'
 import { ensureImages, images } from '../assets'
 import { Button, cx, Field, Segmented, Slider, Toggle, toast } from '../kit'
 
-type Format = 'png' | 'png-alpha' | 'gif' | 'mp4' | 'mp4-green' | 'webm-alpha' | 'zip' | 'json' | 'srt' | 'vtt'
+type Format = 'wav' | 'png' | 'png-alpha' | 'gif' | 'mp4' | 'mp4-green' | 'webm-alpha' | 'zip' | 'json' | 'srt' | 'vtt'
 
 interface Job {
   status: 'idle' | 'running' | 'done' | 'error'
@@ -30,6 +31,7 @@ const FORMATS: { key: Format; label: string; desc: string; icon: ReactNode; vide
   { key: 'mp4-green', label: '綠幕 MP4', desc: '剪輯軟體去背', icon: <Film size={18} />, video: true },
   { key: 'webm-alpha', label: '透明 WebM', desc: '帶透明度的影片', icon: <Film size={18} />, video: true },
   { key: 'zip', label: 'PNG 序列 ZIP', desc: 'frame_0001.png…', icon: <Images size={18} />, video: true },
+  { key: 'wav', label: '音效 WAV', desc: '只有聲音，拿去剪輯軟體配', icon: <Music size={18} /> },
   { key: 'json', label: '專案檔 JSON', desc: '備份、換裝置繼續編輯', icon: <FileJson size={18} /> },
 ]
 
@@ -46,6 +48,8 @@ export function ExportPanel() {
   const [gifRes, setGifRes] = useState(480)
   const [gifFps, setGifFps] = useState(15)
   const [zipAlpha, setZipAlpha] = useState(true)
+  const [withAudio, setWithAudio] = useState(true)
+  const soundOn = hasSound(project)
   const [caps, setCaps] = useState<Caps | null>(null)
   const [job, setJob] = useState<Job>({ status: 'idle', done: 0, total: 0, label: '' })
   const abort = useRef<AbortController | null>(null)
@@ -138,6 +142,12 @@ export function ExportPanel() {
         const { exportPNGZip } = await import('../../export/zip')
         blob = await exportPNGZip(project, { ...spec, transparent: zipAlpha, textOnly: zipAlpha && textOnly, fps, durationMs }, onProgress, ac.signal)
         name += '-PNG序列.zip'
+      } else if (f === 'wav') {
+        const buf = await renderSoundtrack({ ...project, duration: durationMs }, 48000)
+        if (!buf) throw new Error('這件作品還沒有音效。到「音效」分頁開啟或套用一組氛圍音效。')
+        blob = encodeWav(buf)
+        name += '-音效.wav'
+        note = `${(buf.duration).toFixed(1)} 秒 · 48kHz 立體聲`
       } else if (f === 'json') {
         blob = projectJSON(project)
         name += '.motiontype.json'
@@ -151,17 +161,19 @@ export function ExportPanel() {
         const alpha = f === 'webm-alpha'
         let container: 'mp4' | 'webm' = alpha ? 'webm' : 'mp4'
         if (container === 'mp4' && c.webcodecs && !c.mp4 && c.webm) container = 'webm'
-        const r = await exportVideo(project, { ...spec, fps, durationMs, container, alpha, transparent: alpha, textOnly: alpha && textOnly, chroma: f === 'mp4-green' ? '#00B140' : undefined }, onProgress, ac.signal)
+        const r = await exportVideo(project, { ...spec, fps, durationMs, container, alpha, withAudio: withAudio && !alpha, transparent: alpha, textOnly: alpha && textOnly, chroma: f === 'mp4-green' ? '#00B140' : undefined }, onProgress, ac.signal)
         blob = r.blob
         name += (f === 'mp4-green' ? '-綠幕' : alpha ? '-透明' : '') + '.' + (r.container === 'mp4' ? 'mp4' : 'webm')
         note = `${r.via === 'webcodecs' ? '逐格編碼' : '即時錄製（備援，秒數可能略有誤差）'} · ${CODEC_LABEL[r.codec] ?? r.codec} · ${r.frames} 格`
+        if (r.audio) note += ' · 含音效'
+        if (r.audioNote) note += ' · ' + r.audioNote
         if (alpha && !r.alphaVerified) {
           setJob({ status: 'error', done: 0, total: 0, label: '', error: '已輸出 WebM，但檢查後發現透明度沒有被保留（這個瀏覽器不支援）。為了避免給你黑底的「假透明」影片，建議改用 PNG 序列 ZIP。', fallback: 'zip' })
           return
         }
       }
       if (ac.signal.aborted) throw new Cancelled()
-      setPreview(blob.type.startsWith('image/') || blob.type.startsWith('video/') ? URL.createObjectURL(blob) : null)
+      setPreview(blob.type.startsWith('image/') || blob.type.startsWith('video/') || blob.type.startsWith('audio/') ? URL.createObjectURL(blob) : null)
       setJob({ status: 'done', done: 1, total: 1, label: '', blob, name, note })
     } catch (e) {
       if (e instanceof Cancelled || (e as Error)?.name === 'Cancelled') {
@@ -190,7 +202,13 @@ export function ExportPanel() {
         ))}
       </div>
 
-      {fmt !== 'json' && fmt !== 'srt' && fmt !== 'vtt' && (
+      {fmt === 'wav' && (
+        <div className="space-y-2 rounded-xl bg-black/[0.03] p-3">
+          <Slider label="音效秒數" value={dur} min={1} max={30} step={0.5} onChange={setDur} unit="s" />
+          <p className="text-[12.5px] text-sub">{soundOn ? `約 ${formatBytes(Math.round(dur * 192000))}，48kHz 立體聲` : '這件作品還沒有音效，先到「音效」分頁開啟。'}</p>
+        </div>
+      )}
+      {fmt !== 'json' && fmt !== 'srt' && fmt !== 'vtt' && fmt !== 'wav' && (
         <div className="space-y-2 rounded-xl bg-black/[0.03] p-3">
           {fmt === 'gif' ? (
             <>
@@ -217,6 +235,7 @@ export function ExportPanel() {
           {info.video && <Slider label="影片秒數" value={dur} min={1} max={30} step={0.5} onChange={setDur} unit="s" />}
           {(fmt === 'png-alpha' || fmt === 'webm-alpha' || (fmt === 'zip' && zipAlpha)) && <Toggle label="只保留文字" hint="去掉背景與裝飾，只輸出文字本體" checked={textOnly} onChange={setTextOnly} />}
           {fmt === 'zip' && <Toggle label="透明背景" checked={zipAlpha} onChange={setZipAlpha} />}
+          {(fmt === 'mp4' || fmt === 'mp4-green') && soundOn && <Toggle label="包含音效" hint="把音效與配樂一起編進影片" checked={withAudio} onChange={setWithAudio} />}
           {(fmt === 'png' || fmt === 'png-alpha' || fmt === 'gif' || fmt === 'zip' || fmt === 'webm-alpha') && <Toggle label="緊密裁切" hint="只留文字範圍，做貼圖、字卡素材用" checked={tight} onChange={setTight} />}
           <div className="flex justify-between text-[12.5px] text-sub">
             <span>
@@ -228,6 +247,12 @@ export function ExportPanel() {
         </div>
       )}
 
+      {(fmt === 'gif' || fmt === 'zip' || fmt === 'webm-alpha') && soundOn && (
+        <p className="flex gap-1.5 rounded-xl bg-black/[0.04] px-3 py-2 text-[12.5px] leading-relaxed text-sub">
+          <Volume2 size={15} className="mt-0.5 shrink-0" />
+          這個格式沒有聲音。需要音效的話，另外匯出「音效 WAV」，在剪映或 CapCut 對齊開頭即可。
+        </p>
+      )}
       {videoWarn && info.video && <p className="rounded-xl bg-amber-50 px-3 py-2 text-[12.5px] leading-relaxed text-amber-900">{videoWarn}</p>}
       {(fmt === 'png' || fmt === 'png-alpha') && <p className="text-[12.5px] text-sub">會輸出目前停住的畫面（{(time / 1000).toFixed(1)} 秒），可以先拖動播放進度選畫面。</p>}
 
@@ -284,6 +309,7 @@ function Result({ job, preview, onAgain }: { job: Job; preview: string | null; o
   }, [job])
   const isVideo = job.blob!.type.startsWith('video/')
   const isImg = job.blob!.type.startsWith('image/')
+  const isAudio = job.blob!.type.startsWith('audio/')
   return (
     <div className="space-y-3 rounded-xl border border-brand/30 bg-brand/[0.05] p-3">
       <div className="flex items-center gap-2 text-[14px] font-semibold text-brand">
@@ -293,9 +319,10 @@ function Result({ job, preview, onAgain }: { job: Job; preview: string | null; o
         {formatBytes(job.blob!.size)}
         {job.note ? ` · ${job.note}` : ''}
       </div>
-      {preview && (
+      {preview && isAudio && <audio src={preview} controls className="w-full" />}
+      {preview && !isAudio && (
         <div className="checker flex max-h-64 justify-center overflow-hidden rounded-lg">
-          {isVideo ? <video src={preview} controls playsInline muted loop autoPlay className="max-h-64" /> : isImg ? <img src={preview} alt="匯出結果預覽" className="max-h-64 object-contain" /> : null}
+          {isVideo ? <video src={preview} controls playsInline loop className="max-h-64" /> : isImg ? <img src={preview} alt="匯出結果預覽" className="max-h-64 object-contain" /> : null}
         </div>
       )}
       <div className="flex gap-2">

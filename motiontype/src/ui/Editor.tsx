@@ -1,4 +1,4 @@
-import { Captions, ChevronDown, ChevronLeft, ChevronUp, Download, Layers, LayoutTemplate, Maximize, Minimize, Paintbrush, Pause, Play, Presentation, Redo2, Repeat, RotateCcw, Save, ScanLine, Sparkles, Store, Type, Undo2, Palette } from 'lucide-react'
+import { Captions, ChevronDown, ChevronLeft, ChevronUp, Download, Layers, LayoutTemplate, Maximize, Minimize, Paintbrush, Pause, Play, Presentation, Redo2, Repeat, RotateCcw, Save, ScanLine, Sparkles, Store, Type, Undo2, Palette, Music } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { thumbHook, useEditor, type Panel } from '../store/editor'
 import { loadProject } from '../store/storage'
@@ -16,6 +16,8 @@ import { SubtitlePanel } from './panels/SubtitlePanel'
 import { BrandPanel } from './panels/BrandPanel'
 import { TemplatePanel } from './panels/TemplatePanel'
 import { TextPanel } from './panels/TextPanel'
+import { SoundPanel } from './panels/SoundPanel'
+import { attachPreviewAudio, unlockAudio } from '../audio/player'
 import { Timeline } from './Timeline'
 
 thumbHook.make = makeThumb
@@ -25,6 +27,7 @@ const TABS: { key: Panel; label: string; icon: ReactNode }[] = [
   { key: 'text', label: '文字', icon: <Type size={20} /> },
   { key: 'anim', label: '動畫', icon: <Sparkles size={20} /> },
   { key: 'bg', label: '背景', icon: <Paintbrush size={20} /> },
+  { key: 'sound', label: '音效', icon: <Music size={20} /> },
   { key: 'export', label: '匯出', icon: <Download size={20} /> },
 ]
 
@@ -46,6 +49,7 @@ export default function Editor({ id }: { id: string }) {
     }
   }, [id])
   useEffect(() => () => useEditor.getState().close(), [])
+  useEffect(() => attachPreviewAudio(), [])
 
   // 快捷鍵
   useEffect(() => {
@@ -66,6 +70,7 @@ export default function Editor({ id }: { id: string }) {
         void st.saveNow().then(() => toast('已儲存', 'success'))
       } else if (e.key === ' ' && (e.target as HTMLElement)?.tagName !== 'BUTTON') {
         e.preventDefault()
+        unlockAudio()
         st.setPlaying(!st.playing)
       }
     }
@@ -173,11 +178,12 @@ function Playback({ dark = true, fullscreenTarget }: { dark?: boolean; fullscree
     <div className={cx('flex h-12 shrink-0 items-center gap-1 px-1.5', dark ? 'bg-stage text-white' : 'border-t border-line bg-white')}>
       <IconButton label={playing ? '暫停' : '播放'} dark={dark} onClick={() => {
           playVideoWithSound(!playing)
+          unlockAudio()
           set({ playing: !playing, time: !playing && time >= duration ? 0 : time })
         }}>
         {playing ? <Pause size={20} /> : <Play size={20} />}
       </IconButton>
-      <IconButton label="重新播放" dark={dark} onClick={() => set({ time: 0, playing: true })}>
+      <IconButton label="重新播放" dark={dark} onClick={() => (unlockAudio(), set({ time: 0, playing: true }))}>
         <RotateCcw size={18} />
       </IconButton>
       <input aria-label="播放進度" type="range" min={0} max={duration} step={10} value={Math.min(time, duration)} onChange={(e) => set({ time: Number(e.target.value), playing: false })} className="min-w-0 flex-1" />
@@ -217,6 +223,8 @@ function PanelBody({ panel }: { panel: Panel }) {
       return <SubtitlePanel />
     case 'brand':
       return <BrandPanel />
+    case 'sound':
+      return <SoundPanel />
     default:
       return null
   }
@@ -264,7 +272,7 @@ function MobileLayout() {
       <div className={cx('flex shrink-0 flex-col overflow-hidden rounded-t-2xl bg-white transition-[height]', panelOpen ? 'h-[min(44dvh,420px)]' : 'h-11')}>
         <button type="button" onClick={() => set({ panelOpen: !panelOpen })} aria-expanded={panelOpen} className="flex h-11 shrink-0 items-center justify-center gap-1 text-[13px] text-sub" aria-label={panelOpen ? '收起參數面板' : '展開參數面板'}>
           {panelOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
-          {TABS.find((t) => t.key === panel)?.label ?? (panel === 'layers' ? '圖層' : panel === 'poster' ? '店家欄位' : panel === 'subtitle' ? '字幕' : '')}
+          {TABS.find((t) => t.key === panel)?.label ?? (panel === 'brand' ? '品牌套件' : panel === 'layers' ? '圖層' : panel === 'poster' ? '店家欄位' : panel === 'subtitle' ? '字幕' : '')}
         </button>
         {panelOpen && (
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -274,7 +282,7 @@ function MobileLayout() {
         )}
       </div>
       <nav className="safe-bottom shrink-0 border-t border-line bg-white" aria-label="編輯工具">
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {TABS.map((t) => (
             <button key={t.key} type="button" onClick={() => setPanel(t.key, panel === t.key ? !panelOpen : true)} aria-current={panel === t.key} className={cx('flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium', panel === t.key ? 'text-brand' : 'text-sub')}>
               {t.icon}
@@ -310,7 +318,7 @@ function DesktopLayout() {
           <Timeline />
         </main>
         <aside className="flex w-[350px] shrink-0 flex-col border-l border-line bg-white" aria-label="參數">
-          <div className="grid shrink-0 grid-cols-4 border-b border-line">
+          <div className="grid shrink-0 grid-cols-5 border-b border-line">
             {rightTabs.map((t) => (
               <button key={t.key} type="button" onClick={() => setPanel(t.key)} aria-current={right === t.key} className={cx('flex min-h-12 items-center justify-center gap-1.5 text-[13px] font-medium', right === t.key ? 'border-b-2 border-brand text-brand' : 'text-sub')}>
                 {t.icon}

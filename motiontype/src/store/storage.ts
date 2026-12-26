@@ -85,7 +85,7 @@ export async function exportBackup(): Promise<Blob> {
 
 export async function importBackup(file: Blob): Promise<number> {
   const json = JSON.parse(await file.text())
-  if (json?.app !== 'motiontype' || typeof json.data !== 'object') throw new Error('這不是字動森的備份檔')
+  if (json?.app !== 'motiontype' || typeof json.data !== 'object') throw new Error('這不是字動聲的備份檔')
   const data = json.data as Record<string, any>
   const existing = (await get<WorkMeta[]>(INDEX, db)) ?? []
   let count = 0

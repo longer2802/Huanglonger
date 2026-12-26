@@ -1,7 +1,7 @@
 {
-  "name": "字動森 MotionType",
-  "short_name": "字動森",
-  "description": "打一段文字，讓文字自己動起來。免註冊、無浮水印的動態字卡製作工具。",
+  "name": "字動聲 MotionType",
+  "short_name": "字動聲",
+  "description": "打一段文字，做出有聲音、有氛圍的影片片頭。86 款模板都配好音效，免註冊、無浮水印。",
   "lang": "zh-Hant-TW",
   "start_url": "/",
   "scope": "/",

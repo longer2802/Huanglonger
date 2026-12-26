@@ -137,7 +137,7 @@ export default function Works() {
           try {
             const json = JSON.parse(await f.text())
             const p = json?.project as Project | undefined
-            if (json?.app !== 'motiontype' || !p || !Array.isArray(p.layers)) throw new Error('這不是字動森的專案檔')
+            if (json?.app !== 'motiontype' || !p || !Array.isArray(p.layers)) throw new Error('這不是字動聲的專案檔')
             const now = Date.now()
             await saveProject({ ...p, id: uid() + uid(), createdAt: now, updatedAt: now })
             toast('已匯入作品', 'success')

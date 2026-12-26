@@ -198,7 +198,7 @@ export function Toasts() {
   )
 }
 
-/** 品牌 Logo：「字」＋播放符號，森林綠 */
+/** 品牌 Logo：「字」＋聲波，森林綠 */
 export function Logo({ size = 32 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
@@ -206,7 +206,7 @@ export function Logo({ size = 32 }: { size?: number }) {
       <text x="29" y="45" textAnchor="middle" fontSize="36" fontWeight="900" fill="#fff" fontFamily="'PingFang TC','Noto Sans TC',sans-serif">
         字
       </text>
-      <path d="M45 37 L57 44.5 L45 52 Z" fill="#D4F56A" />
+      <path d="M47 38 q5 6.5 0 13 M52 34 q8.5 10.5 0 21" stroke="#D4F56A" strokeWidth="3.6" fill="none" strokeLinecap="round" />
     </svg>
   )
 }

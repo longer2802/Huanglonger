@@ -24,7 +24,7 @@ export const CREATIVE: TemplateDef[] = [
     mode: 'intro',
     tags: ['圓環', '旋轉', '徽章'],
     duration: 4000,
-    sample: '字動森 MOTIONTYPE · ',
+    sample: '字動聲 MOTIONTYPE · ',
     background: { type: 'solid', color: '#F7F7F5' },
     decor: [],
     layers: [

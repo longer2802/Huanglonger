@@ -2,12 +2,15 @@ import type { Project } from '../engine/types'
 import { detectCaps } from './capabilities'
 import { Cancelled, frameCount, frameTime, makeRenderer, makeSurface, type FrameSpec } from './frames'
 import type { Progress } from './zip'
+import { hasSound, renderSoundtrack } from '../audio/render'
 
 export interface VideoOpts {
   fps: number
   durationMs: number
   container: 'mp4' | 'webm'
   alpha?: boolean
+  /** 預設 true：有音效就一起編進影片 */
+  withAudio?: boolean
 }
 
 export interface VideoResult {
@@ -18,6 +21,10 @@ export interface VideoResult {
   /** 透明 WebM：實際解碼檢查過是否保有透明度 */
   alphaVerified?: boolean
   via: 'webcodecs' | 'mediarecorder'
+  /** 影片裡有沒有音效音軌 */
+  audio: boolean
+  /** 有音效但這個瀏覽器無法編碼聲音時的說明 */
+  audioNote?: string
 }
 
 /**
@@ -47,6 +54,30 @@ export async function exportVideo(p: Project, spec: FrameSpec & VideoOpts, onPro
     alpha: spec.alpha ? 'keep' : 'discard',
   })
   output.addVideoTrack(source, { frameRate: spec.fps })
+  // 音效音軌：與預覽同一段離線合成的聲音
+  let audioSrc: InstanceType<typeof mb.AudioBufferSource> | null = null
+  let soundtrack: AudioBuffer | null = null
+  let audioNote: string | undefined
+  if (spec.withAudio !== false && hasSound(p)) {
+    soundtrack = await renderSoundtrack({ ...p, duration: spec.durationMs }, 48000).catch(() => null)
+    // MP4 優先 AAC（iPhone 相容最好），不支援時改用 Opus
+    const cands: ('aac' | 'opus')[] = spec.container === 'mp4' ? ['aac', 'opus'] : ['opus']
+    let aCodec: 'aac' | 'opus' | null = null
+    for (const c of soundtrack ? cands : []) {
+      if (await mb.canEncodeAudio(c, { numberOfChannels: 2, sampleRate: 48000, bitrate: 160_000 }).catch(() => false)) {
+        aCodec = c
+        break
+      }
+    }
+    if (soundtrack && aCodec) {
+      audioSrc = new mb.AudioBufferSource({ codec: aCodec, bitrate: 160_000 })
+      output.addAudioTrack(audioSrc)
+      if (aCodec === 'opus' && spec.container === 'mp4') audioNote = '聲音以 Opus 編碼（舊版 iPhone 可能無聲，可另外下載 WAV）'
+    } else if (soundtrack) {
+      audioNote = '這個瀏覽器無法把聲音編進影片，已輸出無聲影片；可另外下載音效 WAV 自行合併'
+      soundtrack = null
+    }
+  }
   await output.start()
   try {
     for (let i = 0; i < total; i++) {
@@ -55,6 +86,7 @@ export async function exportVideo(p: Project, spec: FrameSpec & VideoOpts, onPro
       await source.add(i / spec.fps, 1 / spec.fps)
       onProgress(i + 1, total)
     }
+    if (audioSrc && soundtrack) await audioSrc.add(soundtrack)
     await output.finalize()
   } catch (e) {
     await output.cancel().catch(() => undefined)
@@ -63,7 +95,7 @@ export async function exportVideo(p: Project, spec: FrameSpec & VideoOpts, onPro
   const blob = new Blob([target.buffer!], { type: spec.container === 'mp4' ? 'video/mp4' : 'video/webm' })
   let alphaVerified: boolean | undefined
   if (spec.alpha) alphaVerified = await verifyAlpha(blob, p.duration > 600 ? 0.5 : 0)
-  return { blob, codec, container: spec.container, frames: total, alphaVerified, via: 'webcodecs' }
+  return { blob, codec, container: spec.container, frames: total, alphaVerified, via: 'webcodecs', audio: !!audioSrc, audioNote }
 }
 
 /** 把影片解碼回來，檢查是否真的有透明像素（避免宣稱透明但其實是黑底） */
@@ -117,12 +149,26 @@ async function recordFallback(p: Project, spec: FrameSpec & VideoOpts, mime: str
   }
   const ctx = el.getContext('2d')!
   const stream = el.captureStream(spec.fps)
+  // 音效：用即時播放接到錄影串流（MediaRecorder 只能即時錄）
+  let actx: AudioContext | null = null
+  let asrc: AudioBufferSourceNode | null = null
+  const soundtrack = spec.withAudio !== false && hasSound(p) ? await renderSoundtrack({ ...p, duration: spec.durationMs }, 48000).catch(() => null) : null
+  if (soundtrack) {
+    actx = new AudioContext()
+    await actx.resume().catch(() => undefined)
+    const dest = actx.createMediaStreamDestination()
+    asrc = actx.createBufferSource()
+    asrc.buffer = soundtrack
+    asrc.connect(dest)
+    dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t))
+  }
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 })
   const chunks: Blob[] = []
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data)
   const total = frameCount(spec.durationMs, spec.fps)
   const done = new Promise<void>((res) => (rec.onstop = () => res()))
   rec.start(250)
+  asrc?.start()
   const t0 = performance.now()
   await new Promise<void>((res, rej) => {
     const step = () => {
@@ -146,7 +192,8 @@ async function recordFallback(p: Project, spec: FrameSpec & VideoOpts, mime: str
   rec.stop()
   await done
   stream.getTracks().forEach((t) => t.stop())
+  void actx?.close()
   const type = mime.split(';')[0]
   void makeSurface
-  return { blob: new Blob(chunks, { type }), codec: mime, container: type.includes('mp4') ? 'mp4' : 'webm', frames: total, via: 'mediarecorder' }
+  return { blob: new Blob(chunks, { type }), codec: mime, container: type.includes('mp4') ? 'mp4' : 'webm', frames: total, via: 'mediarecorder', audio: !!soundtrack }
 }

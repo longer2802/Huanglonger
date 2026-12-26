@@ -1,17 +1,20 @@
 import { uid } from '../engine/math'
-import type { Background, Emphasis, Layer, PosterData, Project, TextLayer } from '../engine/types'
+import type { Background, Emphasis, Layer, PosterData, Project, SoundTrack, TextLayer } from '../engine/types'
 import { BUSINESS } from './business'
 import { CREATIVE } from './creative'
 import { JAPAN } from './japan'
+import { OPENING } from './opening'
+import { autoCues, KITS } from '../audio/design'
 import { PROMO } from './promo'
-import type { TemplateDef, TemplateText } from './schema'
+import { CATEGORY_SOUND, type TemplateDef, type TemplateText } from './schema'
 import { SHORT } from './short'
 import { VARIETY } from './variety'
 
 export * from './schema'
 
-/** 全部 60 款模板，依編號排序（前 12 款為第一階段精選） */
-export const TEMPLATES: TemplateDef[] = [...VARIETY, ...SHORT, ...PROMO, ...JAPAN, ...BUSINESS, ...CREATIVE].sort((a, b) => a.no - b.no)
+/** 全部模板：片頭開場系列（61 號起）排最前面，其餘依編號 */
+const byNo = (a: TemplateDef, b: TemplateDef) => a.no - b.no
+export const TEMPLATES: TemplateDef[] = [...[...OPENING].sort(byNo), ...[...VARIETY, ...SHORT, ...PROMO, ...JAPAN, ...BUSINESS, ...CREATIVE].sort(byNo)]
 export const TEMPLATE_MAP = new Map(TEMPLATES.map((t) => [t.id, t]))
 export const getTemplate = (id?: string) => (id && TEMPLATE_MAP.get(id)) || TEMPLATES[0]
 
@@ -96,11 +99,13 @@ function splitText(text: string, from: TemplateText['from']) {
 const ROUND_SHAPES = new Set(['circle', 'ring', 'burst', 'star'])
 
 /** 依模板產生圖層（文字放進主文字圖層，尺寸改變時位置以比例保留，不會跑出畫面） */
-export function buildLayers(def: TemplateDef, text: string, W: number, H: number, poster?: PosterData): Layer[] {
+export function buildLayers(def: TemplateDef, text: string, W: number, H: number, poster?: PosterData, ids?: (string | undefined)[]): Layer[] {
   const out: Layer[] = []
+  let li = -1
   const isNumber = def.mode === 'number'
   const num = isNumber ? parseNumber(text) : null
   for (const tl of def.layers) {
+    li++
     if (tl.kind === 'shape') {
       let { w, h } = tl
       if (ROUND_SHAPES.has(tl.shape)) {
@@ -135,11 +140,12 @@ export function buildLayers(def: TemplateDef, text: string, W: number, H: number
         end: tl.end ?? 0,
         anim: structuredClone(tl.anim),
       })
+      if (ids) ids[li] = out[out.length - 1].id
       continue
     }
     const role = tl.role ?? 'text'
     let t = tl.text ?? ''
-    if (role === 'main') t = splitText(text, tl.from) || (tl.from === 'rest' ? '' : text)
+    if (role === 'main') t = tl.from === 'rest' ? splitText(text, 'rest') : splitText(text, tl.from) || text
     else if (poster && role in poster && typeof poster[role as keyof PosterData] === 'string') t = (poster[role as keyof PosterData] as string) || t
     let counter = tl.counter ? { ...tl.counter, bar: tl.counter.bar && { ...tl.counter.bar } } : undefined
     if (counter && num) {
@@ -158,7 +164,6 @@ export function buildLayers(def: TemplateDef, text: string, W: number, H: number
       const tok = findNumberToken(t)
       if (tok) emphasis = [{ match: tok, ...tl.autoEmphasis }]
     }
-    if (role === 'main' && tl.from === 'rest' && !t) continue
     const layer: TextLayer = {
       id: uid(),
       kind: 'text',
@@ -183,8 +188,10 @@ export function buildLayers(def: TemplateDef, text: string, W: number, H: number
       anim: structuredClone(tl.anim),
       counter,
       emphasis,
+      part: role === 'main' && (tl.from === 'first' || tl.from === 'rest') ? tl.from : undefined,
     }
     out.push(layer)
+    if (ids) ids[li] = layer.id
   }
   // 動態菜單：每個品項兩個圖層（品名、價格）
   if (def.menu) {
@@ -206,23 +213,53 @@ export function buildLayers(def: TemplateDef, text: string, W: number, H: number
 
 /** 目前作品的主文字（切換模板時保留） */
 export function mainText(p: Pick<Project, 'layers'>): string {
+  const first = p.layers.find((x): x is TextLayer => x.kind === 'text' && x.role === 'main' && x.part === 'first')
+  if (first) {
+    const rest = p.layers.find((x): x is TextLayer => x.kind === 'text' && x.role === 'main' && x.part === 'rest')
+    return rest?.text ? `${first.text}\n${rest.text}` : first.text
+  }
   const l = p.layers.find((x) => x.kind === 'text' && x.role === 'main') ?? p.layers.find((x) => x.kind === 'text')
   return l && l.kind === 'text' ? l.text : ''
 }
 
-/** 套用模板：保留文字、尺寸、商業欄位與作品資訊 */
+/** 模板的音效設計 → 作品音軌（綁定到剛建立的圖層） */
+export function templateSound(def: TemplateDef, p: Project, ids: (string | undefined)[], prev?: SoundTrack): SoundTrack {
+  const ts = def.sound ?? CATEGORY_SOUND[def.category]
+  const cues = [...(ts.auto === false ? [] : autoCues(p, ts.kit))]
+  for (const c of ts.cues ?? []) {
+    const { layer, ...rest } = c
+    if (layer !== undefined && !ids[layer]) continue // 例如副標沒有輸入就不配
+    cues.push({ ...rest, id: uid(), layer: layer !== undefined ? ids[layer] : undefined })
+  }
+  return {
+    enabled: prev?.enabled ?? true,
+    volume: prev?.volume ?? 0.9,
+    kit: ts.kit,
+    bgm: ts.bgm ?? KITS[ts.kit].bgm,
+    bgmVolume: ts.bgmVolume ?? 0.45,
+    bpm: ts.bpm,
+    cues,
+    upload: prev?.upload,
+  }
+}
+
+/** 套用模板：保留文字、尺寸、商業欄位與作品資訊；音效換成模板的設計 */
 export function applyTemplate(p: Project, def: TemplateDef, text = mainText(p)): Project {
   const poster = def.mode === 'poster' ? (p.poster ?? { ...DEMO_POSTER, title: text || DEMO_POSTER.title }) : p.poster
-  return {
+  const ids: (string | undefined)[] = []
+  const layers = buildLayers(def, text || def.sample || '', p.width, p.height, poster, ids)
+  const next: Project = {
     ...p,
     templateId: def.id,
     mode: def.mode,
     duration: def.duration,
     background: structuredClone(def.background) as Background,
     decor: def.decor.map((d) => ({ ...structuredClone(d), id: uid() })),
-    layers: buildLayers(def, text || def.sample || '', p.width, p.height, poster),
+    layers,
     poster,
   }
+  next.sound = templateSound(def, next, ids, p.sound)
+  return next
 }
 
 export function newProject(opts: { text?: string; templateId?: string; size?: string } = {}): Project {

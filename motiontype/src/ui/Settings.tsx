@@ -34,7 +34,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
               onClick={async () => {
                 try {
                   const b = await exportBackup()
-                  download(b, `字動森備份-${new Date().toISOString().slice(0, 10)}.json`)
+                  download(b, `字動聲備份-${new Date().toISOString().slice(0, 10)}.json`)
                   toast('已下載備份檔', 'success')
                 } catch {
                   toast('備份失敗，請稍後再試', 'error')
@@ -105,7 +105,7 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
             字型皆為 SIL Open Font License 1.1（思源黑體、思源宋體、霞鶩文楷、昭源圓體、粉圓體、芫荽、仙人掌明體等），可用於商業影片。影片封裝使用 Mediabunny（MPL-2.0）、GIF 編碼使用 gifenc（MIT）、ZIP 使用 fflate（MIT）。輸出的作品歸你所有，沒有浮水印。
           </p>
         </section>
-        <p className="text-center text-[12px] text-sub">字動森 MotionType v1.0 · AI 數位森林</p>
+        <p className="text-center text-[12px] text-sub">字動聲 MotionType v1.0 · AI 數位森林</p>
       </div>
     </Sheet>
   )

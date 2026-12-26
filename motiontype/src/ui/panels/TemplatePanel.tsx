@@ -1,7 +1,8 @@
 import { ChevronLeft, ChevronRight, Search, Shuffle, Star } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useEditor } from '../../store/editor'
-import { CATEGORIES, getTemplate, mainText, TEMPLATES, type Category, type TemplateDef } from '../../templates'
+import { KITS } from '../../audio/design'
+import { CATEGORIES, CATEGORY_SOUND, getTemplate, mainText, TEMPLATES, type Category, type TemplateDef } from '../../templates'
 import { cx, IconButton } from '../kit'
 import { usePrefs } from '../prefs'
 import { TemplateThumb } from '../Thumb'
@@ -42,7 +43,7 @@ export function TemplatePanel({ desktop }: { desktop?: boolean }) {
     used(d.id)
   }
   const chips: { key: Filter; label: string }[] = [
-    { key: 'all', label: '全部 60' },
+    { key: 'all', label: `全部 ${TEMPLATES.length}` },
     { key: 'featured', label: '精選' },
     { key: 'fav', label: '收藏' },
     { key: 'recent', label: '最近' },
@@ -58,7 +59,7 @@ export function TemplatePanel({ desktop }: { desktop?: boolean }) {
           <div className="truncate text-[14px] font-semibold">
             {String(current.no).padStart(2, '0')} {current.name}
           </div>
-          <div className="text-[11px] text-sub">左右滑動畫布也能換模板，文字不變</div>
+          <div className="truncate text-[11px] text-sub">♪ {KITS[(current.sound ?? CATEGORY_SOUND[current.category]).kit].label}音效 · 左右滑動畫布換模板，文字不變</div>
         </div>
         <IconButton label="下一款模板" onClick={() => switchTemplate(1, list.length ? list : TEMPLATES)}>
           <ChevronRight size={20} />
@@ -67,7 +68,7 @@ export function TemplatePanel({ desktop }: { desktop?: boolean }) {
       <div className="flex gap-2">
         <label className="flex min-h-10 flex-1 items-center gap-2 rounded-xl bg-black/[0.05] px-3">
           <Search size={16} className="text-sub" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋模板：公休、彩虹、數字…" aria-label="搜尋模板" className="min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋模板：Vlog、開箱、倒數…" aria-label="搜尋模板" className="min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
         </label>
         <IconButton
           label="隨機套用模板"

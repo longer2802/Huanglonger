@@ -4,6 +4,7 @@ import { ensureFonts } from '../engine/fonts'
 import { Cancelled, makeSurface } from './frames'
 import type { Progress } from './zip'
 import type { VideoResult } from './video'
+import { hasSound } from '../audio/render'
 
 /**
  * 把字幕與文字圖層「燒」進使用者的影片：
@@ -72,7 +73,7 @@ export async function burnIn(p: Project, video: Blob, opts: { res: number; image
     signal.removeEventListener('abort', onAbort)
   }
   void duration
-  return { blob: new Blob([target.buffer!], { type: 'video/mp4' }), codec, container: 'mp4', frames, via: 'webcodecs' }
+  return { blob: new Blob([target.buffer!], { type: 'video/mp4' }), codec, container: 'mp4', frames, via: 'webcodecs', audio: false, audioNote: hasSound(p) ? '燒錄字幕會保留影片原音，音效沒有混進去；需要的話可另外下載音效 WAV' : undefined }
 }
 
 /** 讀取影片長度與尺寸（上傳影片時用） */
