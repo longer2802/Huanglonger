@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { m2ToPing, pingToM2, sizeFromPing, corners, polyArea, PING } from "../src/core/geom";
 import { makeProject, makeSpace, makeObj, settle, moveObj, rotateObj, activeScheme, polyOf, byId, overlaps, platformUnder, defaultBrand } from "../src/core/model";
 import { ARCADE_LAYOUTS, CART_STYLES, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, cartTotalH, fitChildren, walkway } from "../src/core/arcade";
-import { runChecks } from "../src/core/checks";
+import { runChecks, placementNotes } from "../src/core/checks";
 import { demoShop, demoCart, demoBooth } from "../src/core/demos";
 import { validateBackup, asNewProject } from "../src/core/projectfile";
 import { legacyToProject, parseLegacy, schemeToLegacy } from "../src/core/legacy";
@@ -270,5 +270,31 @@ describe("騎樓攤車", () => {
     const c = makeObj("cart", 0, 0, { props: { canopy: true } });
     expect(canopyOf(c)).toBe("awning");
     expect(canopyOf(makeObj("cart", 0, 0, { props: { canopy: false } }))).toBe("none");
+  });
+});
+
+describe("擺放提醒：實際尺寸可能有落差", () => {
+  it("離牆 1～3 公分會提醒；貼齊牆面不提醒", () => {
+    const { s } = blank(4, 8);
+    const f = add(s, "fridge", 2, 4);
+    f.x = f.w / 2 + 0.02;
+    expect(placementNotes(s, [f.id]).map((n) => n.title)).toContain("離牆太近");
+    f.x = f.w / 2;
+    expect(placementNotes(s, [f.id]).some((n) => n.title === "離牆太近")).toBe(false);
+  });
+  it("兩件設備之間只差 2 公分會提醒；差 10 公分不提醒", () => {
+    const { s } = blank(4, 8);
+    const a = add(s, "fridge", 1.5, 4);
+    const b = add(s, "fridge", 1.5 + a.w + 0.02, 4);
+    const n = placementNotes(s, [b.id]).filter((x) => x.title === "間隙太小");
+    expect(n.length).toBe(1);
+    expect(n[0].detail).toContain("2 公分");
+    b.x = 1.5 + a.w + 0.1;
+    expect(placementNotes(s, [b.id]).some((x) => x.title === "間隙太小")).toBe(false);
+  });
+  it("高度未確認的物件會提醒", () => {
+    const { s } = blank(4, 8);
+    const f = add(s, "fridge", 2, 4, { needsCheck: true });
+    expect(placementNotes(s, [f.id]).map((n) => n.title)).toContain("高度還沒確認");
   });
 });

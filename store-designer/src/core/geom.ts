@@ -117,7 +117,7 @@ export function polysOverlap(a: P2[], b: P2[], eps = 0.002) {
   return true;
 }
 
-function segDist(p: P2, a: P2, b: P2) {
+export function segDist(p: P2, a: P2, b: P2) {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const l2 = dx * dx + dz * dz || 1e-9;

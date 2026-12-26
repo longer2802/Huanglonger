@@ -41,7 +41,13 @@ function kelvin(k: number) {
   return new THREE.Color().setRGB(1, 0.82 + 0.16 * t, 0.62 + 0.36 * t);
 }
 
-export const isMobile = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) < 820;
+/** 手機版面（由 ui/assist.ts 的裝置判斷設定 html.compact；沒有設定時用螢幕大小判斷） */
+export const isMobile = () =>
+  typeof document !== "undefined" && document.documentElement.dataset.device
+    ? document.documentElement.classList.contains("compact")
+    : typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && Math.min(window.innerWidth, window.innerHeight) < 600;
+/** 觸控裝置（手機、平板）：3D 預設用中等畫質 */
+export const isTouchDevice = () => typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
 
 export class Scene3D {
   el: HTMLElement;
@@ -76,6 +82,16 @@ export class Scene3D {
   private buildAnim: { t: number; order: Map<string, number>; total: number; done?: () => void } | null = null;
   onSelect: (id: string | null, decalId?: string | null) => void = () => {};
   onDrag: (id: string, x: number, z: number, phase: "move" | "end") => void = () => {};
+  /** 長按物件 */
+  onMenu: (id: string, cx: number, cy: number) => void = () => {};
+  /** 點兩下物件 */
+  onEdit: (id: string) => void = () => {};
+  /** 一指按著物件、第二指轉動（da：角度變化，度）或開合（k：距離比例） */
+  onTwist: (id: string, da: number, k: number, phase: "move" | "end") => void = () => {};
+  private tps = new Map<number, { x: number; y: number }>();
+  private twist: { id: string; d0: number; a0: number } | null = null;
+  private lpTimer = 0;
+  private lpFired = false;
   onDecalDrag: (id: string, u: number, v: number, phase: "move" | "end") => void = () => {};
   onPick: (h: SurfaceHit | null) => void = () => {};
   onChange: () => void = () => {};
@@ -147,7 +163,7 @@ export class Scene3D {
   }
 
   setQuality(q: "auto" | Quality) {
-    this.quality = q === "auto" ? (isMobile() ? "mid" : "high") : q;
+    this.quality = q === "auto" ? (isTouchDevice() ? "mid" : "high") : q;
     const r = this.renderer;
     const dpr = window.devicePixelRatio || 1;
     r.setPixelRatio(this.quality === "low" ? 1 : this.quality === "mid" ? Math.min(dpr, 1.5) : Math.min(dpr, 2));
@@ -988,6 +1004,24 @@ export class Scene3D {
       "pointerdown",
       (e) => {
         if (e.button !== 0) return;
+        this.tps.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        clearTimeout(this.lpTimer);
+        if (this.tps.size === 1) this.lpFired = false;
+        if (this.tps.size === 2 && this.drag?.kind === "obj" && this.editMode) {
+          // 第二指放下：改成旋轉／縮放這個物件
+          const d = this.drag;
+          if (d.moved) {
+            const o = this.scheme?.objects.find((x) => x.id === d.id);
+            if (o) this.onDrag(d.id, o.x, o.z, "end");
+          }
+          const [a, b] = [...this.tps.values()];
+          this.twist = { id: d.id, d0: Math.hypot(a.x - b.x, a.y - b.y), a0: Math.atan2(b.y - a.y, b.x - a.x) };
+          this.drag = null;
+          this.controls.enabled = false;
+          e.stopPropagation();
+          return;
+        }
+        if (this.tps.size > 1) return;
         this.downAt = { x: e.clientX, y: e.clientY, t: performance.now() };
         if (this.preset === "walk") {
           this.walk.looking = true;
@@ -1011,7 +1045,20 @@ export class Scene3D {
         }
         if (!h.group) return;
         const o = this.scheme.objects.find((x) => x.id === h.id);
-        if (!o || o.locked) return;
+        if (!o) return;
+        if (e.pointerType !== "mouse") {
+          const cx = e.clientX;
+          const cy = e.clientY;
+          const id = o.id;
+          this.lpTimer = window.setTimeout(() => {
+            if (this.tps.size !== 1 || this.drag?.moved) return;
+            this.lpFired = true;
+            this.drag = null;
+            this.controls.enabled = false;
+            this.onMenu(id, cx, cy);
+          }, 500);
+        }
+        if (o.locked) return;
         const already = this.selected === h.id || this.multi.includes(h.id);
         if (!already && e.pointerType !== "mouse") return;
         const plane = new THREE.Plane(UP.clone(), -o.y);
@@ -1025,6 +1072,19 @@ export class Scene3D {
       { capture: true },
     );
     el.addEventListener("pointermove", (e) => {
+      const tp = this.tps.get(e.pointerId);
+      if (tp) {
+        if (this.downAt && Math.hypot(e.clientX - this.downAt.x, e.clientY - this.downAt.y) > 8) clearTimeout(this.lpTimer);
+        tp.x = e.clientX;
+        tp.y = e.clientY;
+      }
+      if (this.twist && this.tps.size >= 2) {
+        const [a, b] = [...this.tps.values()];
+        let da = ((Math.atan2(b.y - a.y, b.x - a.x) - this.twist.a0) * 180) / Math.PI;
+        da = ((da + 540) % 360) - 180;
+        this.onTwist(this.twist.id, da, Math.hypot(a.x - b.x, a.y - b.y) / Math.max(10, this.twist.d0), "move");
+        return;
+      }
       if (this.preset === "walk" && this.walk.looking) {
         this.walk.yaw -= (e.clientX - this.walk.lastX) * 0.005;
         this.walk.pitch = Math.max(-1.2, Math.min(1.2, this.walk.pitch - (e.clientY - this.walk.lastY) * 0.004));
@@ -1045,6 +1105,23 @@ export class Scene3D {
       }
     });
     const up = (e: PointerEvent) => {
+      this.tps.delete(e.pointerId);
+      clearTimeout(this.lpTimer);
+      if (this.twist) {
+        if (this.tps.size < 2) {
+          this.onTwist(this.twist.id, 0, 1, "end");
+          this.twist = null;
+        }
+        if (!this.tps.size && this.preset !== "walk") this.controls.enabled = true;
+        this.downAt = null;
+        return;
+      }
+      if (this.lpFired) {
+        this.lpFired = false;
+        this.downAt = null;
+        if (this.preset !== "walk") this.controls.enabled = true;
+        return;
+      }
       this.walk.looking = false;
       const d = this.drag;
       this.drag = null;
@@ -1076,12 +1153,21 @@ export class Scene3D {
       this.lastTap = now;
       if (h && h.group) {
         this.onSelect(h.id, h.decalId);
-        if (dbl) this.focus(h.id);
+        if (dbl) {
+          this.focus(h.id);
+          this.onEdit(h.id);
+        }
       } else if (h && h.decalId) this.onSelect(null, h.decalId);
       else this.onSelect(null, null);
     };
     el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", () => {
+    el.addEventListener("pointercancel", (e) => {
+      this.tps.delete(e.pointerId);
+      clearTimeout(this.lpTimer);
+      if (this.twist && this.tps.size < 2) {
+        this.onTwist(this.twist.id, 0, 1, "end");
+        this.twist = null;
+      }
       this.drag = null;
       this.walk.looking = false;
       this.controls.enabled = this.preset !== "walk";

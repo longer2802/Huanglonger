@@ -305,6 +305,7 @@ function checksPanel(app: App) {
   const c = app.s.checks;
   return `${head("空間合理性檢查", "規則式檢查，不使用雲端 AI")}<div class="dbody">
   <div data-live>${checkList(app)}</div>
+  <div class="secb">${chk("set.placeAlert", "擺放物件後，出現重疊或其他問題時跳出提醒", app.settings.placeAlert !== false)}<p class="note">也會提醒間隙小於 3 公分、實際可能放不進去的地方。</p></div>
   ${sec("檢查門檻（可自行設定）", `<div class="grid2">${num(app, "chk.aisle", "工作走道最小寬度", c.aisle)}${num(app, "chk.doorClear", "出入口前方淨空", c.doorClear)}${num(app, "chk.fridgeClear", "冰箱開門空間", c.fridgeClear)}${num(app, "chk.seatGap", "桌子之間最小間距", c.seatGap)}${num(app, "chk.detour", "繞行倍數上限", c.detour, { raw: true, step: 0.1, suffix: "倍" })}</div>`, false)}
   <p class="disclaimer">${DISCLAIMER}</p></div>`;
 }
@@ -558,6 +559,10 @@ function applyInput(app: App, t: HTMLInputElement, live: boolean) {
         saveSettings(app.settings);
         app.p2.render();
         app.status();
+      }
+      if (f === "placeAlert") {
+        app.settings.placeAlert = !!raw;
+        saveSettings(app.settings);
       }
       if (f === "quality") {
         app.settings.quality = raw as any;

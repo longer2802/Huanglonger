@@ -1,7 +1,7 @@
 # 測試報告｜創業營運模擬器 2.0
 
-- 執行時間：2026-12-25T23:10:30.147Z（UTC）
-- 瀏覽器驗收：**20／20 通過**（Playwright + Chromium，WebGL 使用軟體繪圖 SwiftShader）
+- 執行時間：2026-12-26T00:16:01.221Z（UTC）
+- 瀏覽器驗收：**21／21 通過**（Playwright + Chromium，WebGL 使用軟體繪圖 SwiftShader）
 - 單元測試：
 - 建置：
 
@@ -11,23 +11,24 @@
 | --- | --- | --- | --- | --- |
 | 01 | 4×8 公尺店面約 9.68 坪 | ✅ 通過 | 坪數欄位顯示 9.68 坪 | UI：專案 → 新增專案 → 室內店面 4×8 → 建立；讀取空間面板的坪數欄位 |
 | 02 | 2D 新增 120×70×190 冰箱，3D 尺寸位置正確 | ✅ 通過 | 資料 1.2×0.7×1.9 m；3D 模型外框 1.20×1.90×0.75（寬×高×深，含把手）；中心差 2.8 cm | UI：設備面板點「直立式冰箱」；讀取 3D 物件的包圍盒 |
-| 03 | 3D 移動冰箱，2D 同步 | ✅ 通過 | 資料移動 406 cm，2D 圖形移動 105 px | UI：在 3D 畫面用滑鼠拖曳冰箱；比對資料與 2D 圖形位置 |
+| 03 | 3D 移動冰箱，2D 同步 | ✅ 通過 | 資料移動 407 cm，2D 圖形移動 105 px | UI：在 3D 畫面用滑鼠拖曳冰箱；比對資料與 2D 圖形位置 |
 | 04 | 旋轉 90 度，碰撞範圍同步 | ✅ 通過 | 旋轉後角度 90°；2D 外框 31×18 → 18×31 px（碰撞判定使用同一組角點，另有單元測試驗證旋轉後才會碰撞） | UI：屬性面板「順時針 90°」；讀取 2D 外框與碰撞檢查 |
 | 05 | 透明 PNG Logo 貼在招牌，旋轉攝影機後仍附著 | ✅ 通過 | 上傳後仍為 PNG、角落透明度 0；Logo 貼圖是「收銀櫃台」3D 群組的子物件（隨物件移動）＝true；招牌 Logo 位置 left；已切換 4 個視角截圖 | UI：品牌面板上傳 PNG、快速張貼到店面招牌與櫃台；切換多個視角截圖 |
-| 06 | 繁體中文菜單貼在牆壁與攤車側面 | ✅ 通過 | 店內菜單貼圖目標：wall:1（新增前共 3 張貼圖）；攤車左側貼圖 1 → 2 張（omy3lph19abxz3z:left、omy3lph19abxz3z:left） | UI：品牌面板上傳菜單 → 「貼到 3D」→ 在 3D 點牆面；攤車示範同樣點車身左側 |
+| 06 | 繁體中文菜單貼在牆壁與攤車側面 | ✅ 通過 | 店內菜單貼圖目標：wall:1（新增前共 3 張貼圖）；攤車左側貼圖 1 → 2 張（omy3o1u2cab09o4:left、omy3o1u2cab09o4:left） | UI：品牌面板上傳菜單 → 「貼到 3D」→ 在 3D 點牆面；攤車示範同樣點車身左側 |
 | 07 | 修改品牌顏色，選定物件同步更新 | ✅ 通過 | 品牌色 #8e2f4c → 櫃台 #8e2f4c、招牌底色 #8e2f4c、遮雨棚 #8e2f4c；按復原後櫃台回到 undefined | UI：品牌面板改主要顏色 → 一鍵品牌套用（勾選項目） |
 | 08 | 煎台放在工作檯上，移動工作檯時同步 | ✅ 通過 | 煎台跟著移動 305 cm，仍在工作檯上（高度 0.85 m＝檯面 0.85 m） | UI：在 2D 平面圖用滑鼠拖曳「煎台工作檯」 |
 | 09 | 行動攤車與市集攤位，所有物件可編輯 | ✅ 通過 | 新攤車：1/1 個物件可修改尺寸；新市集：2/2 個物件可修改尺寸；攤車示範：8/8 個物件可修改尺寸；市集示範：12/12 個物件可修改尺寸 | UI：新增專案（攤車、市集）；逐一選取每個物件，在屬性面板修改寬度並檢查 |
 | 10 | 設備重疊、堵住出入口顯示警示 | ✅ 通過 | 原本 0 個錯誤；加入後：設備重疊、出入口被擋住（椅子 (0.70, 7.56)、門 (0.70, 8.06, rot 180)） | UI：設備面板加入置物架與木椅，用屬性面板把位置移到冰箱上、門口前 |
 | 11 | 儲存後重新整理，設備、Logo、菜單、材質都保留 | ✅ 通過 | 重新整理後專案資料完全相同＝true；46 個物件、風格 industrial、地板 tile-retro；5/5 張圖片（Logo、菜單、貼圖）仍在 | UI：按儲存 → 重新整理頁面 → 比對專案資料並確認圖片仍在 IndexedDB |
-| 12 | 匯出 PNG 不是黑畫面、空白，且有品牌素材 | ✅ 通過 | EggGrove_iso_20261225-2308_1920x1080.png（1920×1080，標準差 31，色數 621，Logo 紅色像素 0）；EggGrove_plan_20261225-2308_1920x1080.png（1920×1080，標準差 33，色數 596，Logo 紅色像素 0）；EggGrove_brand_20261225-2308_1920x1080.png（1920×1080，標準差 42，色數 979，Logo 紅色像素 837）；EggGrove_front_20261225-2308_1920x1080.png（1920×1080，標準差 49，色數 1166，Logo 紅色像素 42） | UI：匯出面板下載 3D 鳥瞰、2D 平面、品牌配置、店面正面 PNG；用 Python 檢查像素 |
+| 12 | 匯出 PNG 不是黑畫面、空白，且有品牌素材 | ✅ 通過 | EggGrove_iso_20261226-0014_1920x1080.png（1920×1080，標準差 31，色數 621，Logo 紅色像素 0）；EggGrove_plan_20261226-0014_1920x1080.png（1920×1080，標準差 33，色數 596，Logo 紅色像素 0）；EggGrove_brand_20261226-0014_1920x1080.png（1920×1080，標準差 42，色數 979，Logo 紅色像素 837）；EggGrove_front_20261226-0014_1920x1080.png（1920×1080，標準差 49，色數 1166，Logo 紅色像素 42） | UI：匯出面板下載 3D 鳥瞰、2D 平面、品牌配置、店面正面 PNG；用 Python 檢查像素 |
 | 13 | 匯出、匯入 JSON 完整還原 | ✅ 通過 | 備份檔 233 KB（含圖片）；匯入成新專案「艾格森蛋餅（示範）」，方案、物件、貼圖、品牌資料完全相同＝true | UI：匯出 JSON 備份 → 專案面板「匯入 JSON 專案備份」選同一檔案 → 比對 |
 | 16 | 2D 平面圖交接到 3D：交接清單、確認高度、逐件組裝 | ✅ 通過 | 開啟時在「plan」步驟、2d 檢視；交接清單列出 44/44 件物件；把「玻璃門」高度改成 88 公分；產生後組裝動畫進行中＝true；完成後在「3d」步驟、3d 檢視，所有物件都有 3D 模型＝true | UI：示範店在「① 平面配置」→ 按「完成平面圖・交接到 3D」→ 在交接清單修改一件物件高度 → 產生 3D |
 | 17 | 多方案資料相互獨立 | ✅ 通過 | 原方案 46 個物件；複製方案刪除冰箱後 45 個；切回原方案仍是 46 個且內容相同 | UI：方案面板「複製目前方案」→ 在新方案刪除冰箱、改尺寸 → 切回原方案比對 |
 | 18 | 騎樓攤車：8 種攤車款式、周邊擺設、行人通道檢查 | ✅ 通過 | 8 種款式：classic(74 個網格)、yatai(77 個網格)、tricycle(55 個網格)、coffee(57 個網格)、kiosk(45 個網格)、steel(62 個網格)、crate(40 個網格)、bike(56 個網格)；「攤車靠柱子」擺設：小冰箱＝true、摺疊桌 2 張、通道警示 0、錯誤 0；把桌子移到中間後：騎樓目前最寬的連續通道只有 60 公分，少於設定的 120 公分。騎樓是公共通行空間，請留通道給行人。（2D 通道帶變成警示色＝true） | UI：騎樓攤車示範 → 交接到 3D → ③ 攤車與騎樓 → 逐一點選 8 種款式 → 套用擺設範本 → 把摺疊桌移到騎樓中間 |
 | 19 | 店面外觀：外牆、門面範本、招牌、騎樓柱子 | ✅ 通過 | 外牆 #5b6b63；鐵捲門已加入且有 3D 模型＝true，原本前方門窗剩 0 個；招牌樣式 letters；騎樓深 3 公尺、平面圖柱子 2 根、樓上 2 層 | UI：示範店 → 交接到 3D → ③ 店面外觀 → 改外牆顏色、套用「鐵捲門開放式」、換立體字招牌、打開騎樓 |
 | X1 | PDF 提案書與設備清單 | ✅ 通過 | PDF 8 頁、1051 KB；CSV 45 行 | UI：匯出 PDF、CSV |
-| 15 | 手機與平板尺寸、觸控操作 | ✅ 通過 | iPhone 13：點選加入設備＝true、單指拖曳移動 290 cm、雙指縮放 35%→130%、交接到 3D＝true、點選攤車款式＝yatai、錯誤 0；iPad (gen 7)：點選加入設備＝true、單指拖曳移動 244 cm、雙指縮放 42%→153%、交接到 3D＝true、點選攤車款式＝yatai、錯誤 0 | Playwright 模擬 iPhone 13 與 iPad（觸控事件）；不是實機 |
+| 15 | 手機與平板尺寸、觸控操作 | ✅ 通過 | iPhone 13：點選加入設備＝true（擺放提醒＝true）、單指拖曳移動 292 cm、雙指縮放 35%→130%、交接到 3D＝true、點選攤車款式＝yatai、錯誤 0；iPad (gen 7)：點選加入設備＝true（擺放提醒＝true）、單指拖曳移動 34 cm、雙指縮放 269%→986%、交接到 3D＝true、點選攤車款式＝yatai、錯誤 0 | Playwright 模擬 iPhone 13 與 iPad（觸控事件）；不是實機 |
+| 20 | 觸控手勢與擺放提醒 | ✅ 通過 | 長按選單＝true；兩指轉動＋張開：旋轉 90°、寬 110 公分（提示「旋轉 90°・110 × 110 cm」）；兩指點一下復原：旋轉 0°、寬 75 公分；點兩下開設定＝true；拖到四人桌上跳出提醒＝true，按復原後回到原位＝true；雙指縮放 737→184；錯誤 0 | 模擬 iPhone 13；用合成的多指 PointerEvent 驗證長按、兩指旋轉縮放、兩指點一下復原、點兩下開設定、拖到其他桌子上跳出提醒並復原；不是實機 |
 | -- | 瀏覽器主控台錯誤 | ✅ 通過 | 沒有錯誤 | 整個測試過程監聽 pageerror 與 console.error |
 
 ## 測試 14：原本的餐飲營運模擬器仍正常
@@ -56,61 +57,84 @@
 
 ## 截圖清單（docs/screenshots）
 
-- 00_desktop_plan_step.jpg
-- 01_new_4x8_space.jpg
-- 02_fridge_added_2d_3d.jpg
-- 03_fridge_dragged_in_3d.jpg
-- 04_fridge_rotated.jpg
-- 05_logo_customer.jpg
-- 05_logo_front.jpg
-- 05_logo_iso.jpg
-- 05_logo_right.jpg
-- 06_menu_on_cart_side.jpg
-- 06_menu_on_wall.jpg
-- 07_brand_after.jpg
-- 07_brand_before.jpg
-- 08_griddle_follows_bench.jpg
-- 09_E5B882E99B86E694A4E4BD8D.jpg
-- 09_E8A18CE58B95E694A4E8BB8A.jpg
-- 09_booth.jpg
-- 09_cart.jpg
-- 10_overlap_door_warning.jpg
-- 11_after_reload.jpg
-- 12_export_brand_20261225-2308_1920x1080.jpg
-- 12_export_front_20261225-2308_1920x1080.jpg
-- 12_export_iso_20261225-2308_1920x1080.jpg
-- 12_export_plan_20261225-2308_1920x1080.jpg
-- 13_imported_json.jpg
+- 00_desktop_plan_step.png
+- 01_new_4x8_space.png
+- 02_fridge_added_2d_3d.png
+- 03_fridge_dragged_in_3d.png
+- 04_fridge_rotated.png
+- 05_logo_customer.png
+- 05_logo_front.png
+- 05_logo_iso.png
+- 05_logo_right.png
+- 06_menu_on_cart_side.png
+- 06_menu_on_wall.png
+- 07_brand_after.png
+- 07_brand_before.png
+- 08_griddle_follows_bench.png
+- 09_E5B882E99B86E694A4E4BD8D.png
+- 09_E8A18CE58B95E694A4E8BB8A.png
+- 09_booth.png
+- 09_cart.png
+- 10_overlap_door_warning.png
+- 11_after_reload.png
+- 12_export_brand_20261225-2358_1920x1080.png
+- 12_export_brand_20261226-0001_1920x1080.png
+- 12_export_brand_20261226-0004_1920x1080.png
+- 12_export_brand_20261226-0007_1920x1080.png
+- 12_export_brand_20261226-0011_1920x1080.png
+- 12_export_brand_20261226-0014_1920x1080.png
+- 12_export_front_20261225-2358_1920x1080.png
+- 12_export_front_20261226-0001_1920x1080.png
+- 12_export_front_20261226-0004_1920x1080.png
+- 12_export_front_20261226-0007_1920x1080.png
+- 12_export_front_20261226-0011_1920x1080.png
+- 12_export_front_20261226-0014_1920x1080.png
+- 12_export_iso_20261225-2358_1920x1080.png
+- 12_export_iso_20261226-0001_1920x1080.png
+- 12_export_iso_20261226-0004_1920x1080.png
+- 12_export_iso_20261226-0007_1920x1080.png
+- 12_export_iso_20261226-0011_1920x1080.png
+- 12_export_iso_20261226-0014_1920x1080.png
+- 12_export_plan_20261225-2358_1920x1080.png
+- 12_export_plan_20261226-0001_1920x1080.png
+- 12_export_plan_20261226-0004_1920x1080.png
+- 12_export_plan_20261226-0007_1920x1080.png
+- 12_export_plan_20261226-0011_1920x1080.png
+- 12_export_plan_20261226-0014_1920x1080.png
+- 13_imported_json.png
 - 14_legacy_app_ok.jpg
-- 15_phone_2d_touch.jpg
-- 15_phone_3d.jpg
-- 15_phone_added.jpg
-- 15_phone_arcade_facade.jpg
-- 15_phone_arcade_yatai.jpg
-- 15_phone_equip_sheet.jpg
-- 15_phone_handoff.jpg
-- 15_phone_home.jpg
-- 15_tablet_2d_touch.jpg
-- 15_tablet_3d.jpg
-- 15_tablet_added.jpg
-- 15_tablet_arcade_facade.jpg
-- 15_tablet_arcade_yatai.jpg
-- 15_tablet_equip_sheet.jpg
-- 15_tablet_handoff.jpg
-- 15_tablet_home.jpg
-- 16_3d_after_handoff.jpg
-- 16_build_animation.jpg
-- 16_handoff_checklist.jpg
-- 16_plan_step_2d.jpg
-- 17_scheme_compare.jpg
-- 18_arcade_layout_pillar.jpg
-- 18_cart_kiosk.jpg
-- 18_cart_steel.jpg
-- 18_cart_tricycle.jpg
-- 18_cart_yatai.jpg
-- 18_walkway_warning_2d.jpg
-- 19_facade_after_front.jpg
-- 19_facade_after_iso.jpg
-- 19_facade_before.jpg
-- 99_final.jpg
+- 15_phone_2d_touch.png
+- 15_phone_3d.png
+- 15_phone_added.png
+- 15_phone_arcade_facade.png
+- 15_phone_arcade_yatai.png
+- 15_phone_equip_sheet.png
+- 15_phone_handoff.png
+- 15_phone_home.png
+- 15_tablet_2d_touch.png
+- 15_tablet_3d.png
+- 15_tablet_added.png
+- 15_tablet_arcade_facade.png
+- 15_tablet_arcade_yatai.png
+- 15_tablet_equip_sheet.png
+- 15_tablet_handoff.png
+- 15_tablet_home.png
+- 16_3d_after_handoff.png
+- 16_build_animation.png
+- 16_handoff_checklist.png
+- 16_plan_step_2d.png
+- 17_scheme_compare.png
+- 18_arcade_layout_pillar.png
+- 18_cart_kiosk.png
+- 18_cart_steel.png
+- 18_cart_tricycle.png
+- 18_cart_yatai.png
+- 18_walkway_warning_2d.png
+- 19_facade_after_front.png
+- 19_facade_after_iso.png
+- 19_facade_before.png
+- 20_longpress_menu.png
+- 20_place_alert.png
+- 20_twist.png
+- 99_final.png
 - X1_proposal.pdf

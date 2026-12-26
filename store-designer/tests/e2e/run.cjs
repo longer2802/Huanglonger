@@ -40,6 +40,15 @@ async function boot(page) {
   if (await skip.count()) await skip.click();
 }
 const st = (page, fn, arg) => page.evaluate(fn, arg);
+/** 觸控點擊；失敗時說明是哪個元素、被什麼擋住 */
+async function tapOn(page, sel) {
+  try {
+    await page.locator(sel).first().tap({ timeout: 8000 });
+  } catch (e) {
+    const why = e.message.split("\n").filter((l) => /intercept|not visible/.test(l)).slice(-1).join("").replace(/\x1b\[[0-9;]*m/g, "").trim();
+    throw new Error(`點不到 ${sel}：${why || e.message.split("\n")[0]}`);
+  }
+}
 async function openDemo(page, name) {
   await st(page, async (n) => {
     const a = window.__app;
@@ -614,18 +623,22 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       const tag = label.startsWith("iPhone") ? "phone" : "tablet";
       await shot(p, `15_${tag}_home.png`);
       // 點選設備面板（底部浮動工具列）
-      await p.locator(".rail-btn[data-panel=equip]").tap();
+      // 平板一開始就打開設備面板；手機要點底部工具列
+      if (!(await st(p, () => window.__app.panel === "equip"))) await tapOn(p, ".rail-btn[data-panel=equip]");
       await p.waitForTimeout(600);
       await shot(p, `15_${tag}_equip_sheet.png`);
       const n0 = await st(p, () => window.__app.s.objects.length);
-      await p.locator(".lib-item[data-k=fridge]").tap();
+      await tapOn(p, ".lib-item[data-k=fridge]");
       await p.waitForTimeout(700);
       const n1 = await st(p, () => window.__app.s.objects.length);
       await shot(p, `15_${tag}_added.png`);
+      // 加在畫面中央會和既有設備重疊：應該跳出擺放提醒，按「知道了」關閉
+      const alerted = await p.locator("#place-alert").isVisible();
+      if (alerted) await tapOn(p, '#place-alert [data-pa="close"]');
       // 2D：單指拖曳物件、雙指縮放（先關閉屬性面板，避免手指點到面板）
       const sel = await st(p, () => window.__app.sel);
-      await p.locator("#props [data-act=deselect]").tap();
-      await p.locator("[data-act=step][data-k=plan]").tap();
+      await tapOn(p, "#props [data-act=deselect]");
+      await tapOn(p, "[data-act=step][data-k=plan]");
       await p.waitForTimeout(500);
       const cdp = await c.newCDPSession(p);
       const box = await p.locator(`#pane2d [data-id="${sel}"] polygon`).boundingBox();
@@ -637,9 +650,14 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await p.waitForTimeout(500);
       const o1 = await st(p, (id) => { const o = window.__app.s.objects.find((x) => x.id === id); return [o.x, o.z]; }, sel);
+      // 拖曳後若跳出擺放提醒，先關閉（使用者也會這樣做）
+      if (await p.locator("#place-alert").isVisible()) await tapOn(p, '#place-alert [data-pa="close"]');
       const z0 = await st(p, () => window.__app.p2.zoomPct());
       const pane = await p.locator("#pane2d").boundingBox();
-      const mx = pane.x + pane.width / 2, my = pane.y + pane.height * 0.3;
+      // 平板的設備面板浮在平面圖左側：在沒有被蓋住的地方捏合
+      const dr = (await p.locator("#drawer").isVisible()) ? await p.locator("#drawer").boundingBox() : null;
+      const left = dr && dr.x + dr.width < pane.x + pane.width - 150 ? dr.x + dr.width : pane.x;
+      const mx = (left + pane.x + pane.width) / 2, my = pane.y + pane.height * 0.3;
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [tp(mx - 30, my, 1), tp(mx + 30, my, 2)] });
       for (let i = 1; i <= 8; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [tp(mx - 30 - i * 10, my, 1), tp(mx + 30 + i * 10, my, 2)] });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -647,10 +665,10 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       const z1 = await st(p, () => window.__app.p2.zoomPct());
       await shot(p, `15_${tag}_2d_touch.png`);
       // 交接到 3D（步驟列 → 交接清單 → 產生 3D）
-      await p.locator("[data-act=step][data-k='3d']").tap();
+      await tapOn(p, "[data-act=step][data-k='3d']");
       await p.waitForTimeout(500);
       await shot(p, `15_${tag}_handoff.png`);
-      await p.locator("[data-act=handoff-go]").tap();
+      await tapOn(p, "[data-act=handoff-go]");
       await p.waitForFunction(() => !window.__app.s3.building, null, { timeout: 15000 });
       await p.waitForTimeout(500);
       const step3d = await st(p, () => window.__app.step === "3d" && window.__app.view === "3d");
@@ -658,24 +676,106 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       // 騎樓攤車示範：外觀面板（攤車款式）
       await st(p, async () => { const a = window.__app; const l = await a.listProjects(); a.open(l.find((x) => x.name.includes("騎樓"))); });
       await p.waitForTimeout(800);
-      await p.locator("#handoff-cta").tap();
+      await tapOn(p, "#handoff-cta");
       await p.waitForTimeout(400);
-      await p.locator("[data-act=handoff-go]").tap();
+      await tapOn(p, "[data-act=handoff-go]");
       await p.waitForFunction(() => !window.__app.s3.building, null, { timeout: 15000 });
-      await p.locator("[data-act=step][data-k=facade]").tap();
+      await tapOn(p, "[data-act=step][data-k=facade]");
       await p.waitForTimeout(700);
       await shot(p, `15_${tag}_arcade_facade.png`);
-      await p.locator("[data-act=fa-cart-style][data-k=yatai]").tap();
+      await tapOn(p, "[data-act=fa-cart-style][data-k=yatai]");
       await p.waitForTimeout(600);
       const yatai = await st(p, () => window.__app.s.objects.find((o) => o.type === "cart").props.style);
-      await p.locator("#drawer [data-act=close-drawer]").tap();
+      await tapOn(p, "#drawer [data-act=close-drawer]");
       await p.waitForTimeout(700);
       await shot(p, `15_${tag}_arcade_yatai.png`);
       const moved = Math.hypot(o1[0] - o0[0], o1[1] - o0[1]);
-      out.push({ label, add: n1 === n0 + 1, moved, zoom: [z0, z1], errs: errs.length, step3d, yatai });
+      out.push({ label, alerted, add: n1 === n0 + 1, moved, zoom: [z0, z1], errs: errs.length, step3d, yatai });
       await c.close();
     }
-    return { ok: out.every((o) => o.add && o.moved > 0.05 && o.zoom[1] > o.zoom[0] && !o.errs && o.step3d && o.yatai === "yatai"), detail: out.map((o) => `${o.label}：點選加入設備＝${o.add}、單指拖曳移動 ${(o.moved * 100).toFixed(0)} cm、雙指縮放 ${o.zoom[0]}%→${o.zoom[1]}%、交接到 3D＝${o.step3d}、點選攤車款式＝${o.yatai}、錯誤 ${o.errs}`).join("；") };
+    return { ok: out.every((o) => o.add && o.moved > 0.05 && o.zoom[1] > o.zoom[0] && !o.errs && o.step3d && o.yatai === "yatai"), detail: out.map((o) => `${o.label}：點選加入設備＝${o.add}（擺放提醒＝${o.alerted}）、單指拖曳移動 ${(o.moved * 100).toFixed(0)} cm、雙指縮放 ${o.zoom[0]}%→${o.zoom[1]}%、交接到 3D＝${o.step3d}、點選攤車款式＝${o.yatai}、錯誤 ${o.errs}`).join("；") };
+  });
+
+  // 20：手勢（iPhone／iPad 式）與擺放提醒
+  await step("20", "觸控手勢與擺放提醒", "模擬 iPhone 13；用合成的多指 PointerEvent 驗證長按、兩指旋轉縮放、兩指點一下復原、點兩下開設定、拖到其他桌子上跳出提醒並復原；不是實機", async () => {
+    const c = await browser.newContext({ ...devices["iPhone 13"] });
+    const p = await c.newPage();
+    const errs = [];
+    p.on("pageerror", (e) => errs.push(e.message));
+    await boot(p);
+    await st(p, async () => {
+      const a = window.__app;
+      const l = await a.createDemos();
+      a.open(l[0]);
+      a.settings.placeAlert = true;
+      const P = a.p2;
+      window.scr = (x, z) => { const r = P.svg.getBoundingClientRect(); return [r.left + ((x * 100 - P.view.x) / P.view.w) * r.width, r.top + ((z * 100 - P.view.y) / P.view.h) * r.height]; };
+      window.fire = (type, id, x, y) => { const el = document.elementFromPoint(x, y); const t = el && P.svg.contains(el) ? el : P.svg; t.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, pointerType: "touch", bubbles: true, cancelable: true, isPrimary: id === 1 })); };
+      window.tgt = () => a.s.objects.find((o) => o.name === "雙人桌");
+      window.at = () => { const o = tgt(); return scr(o.x, o.z); };
+      a.select(null);
+    });
+    await p.waitForTimeout(600);
+    const W = (ms) => p.waitForTimeout(ms);
+    const id = await st(p, () => tgt().id);
+    // 長按 → 快捷選單
+    let [x, y] = await st(p, () => at());
+    await st(p, ([x, y]) => fire("pointerdown", 1, x, y), [x, y]);
+    await W(700);
+    await st(p, ([x, y]) => fire("pointerup", 1, x, y), [x, y]);
+    const menu = await p.locator("#ctx-menu").isVisible();
+    await shot(p, "20_longpress_menu.png");
+    await st(p, () => document.getElementById("ctx-menu")?.remove());
+    // 先選取（讓物件不被設定面板蓋住），再一指按住、另一指轉動並張開
+    [x, y] = await st(p, (id) => { const a = window.__app; a.select(id); a.p2.ensureVisible(id, document.getElementById("props").getBoundingClientRect().top); return at(); }, id);
+    await W(300);
+    await st(p, ([x, y]) => { fire("pointerdown", 1, x, y); fire("pointerdown", 2, x + 60, y); }, [x, y]);
+    for (let i = 1; i <= 10; i++) {
+      const ang = (Math.PI / 2) * (i / 10), rr = 60 * (1 + 0.5 * (i / 10));
+      await st(p, ([x, y, ang, rr]) => fire("pointermove", 2, x + rr * Math.cos(ang), y + rr * Math.sin(ang)), [x, y, ang, rr]);
+      await W(30);
+    }
+    const hud = await st(p, () => document.querySelector("#pane2d .gesture-hud")?.textContent || "");
+    await shot(p, "20_twist.png");
+    await st(p, ([x, y]) => { fire("pointerup", 2, x, y + 90); fire("pointerup", 1, x, y); }, [x, y]);
+    await W(300);
+    const tw = await st(p, () => { const o = tgt(); return { rot: o.rot, w: o.w }; });
+    await st(p, () => document.getElementById("place-alert")?.remove());
+    // 兩指點一下（空白處）→ 復原
+    const e0 = await st(p, () => scr(-0.4, -0.4));
+    await W(400);
+    await st(p, ([x, y]) => { fire("pointerdown", 1, x, y); fire("pointerdown", 2, x + 40, y); }, e0);
+    await W(80);
+    await st(p, ([x, y]) => { fire("pointerup", 2, x + 40, y); fire("pointerup", 1, x, y); }, e0);
+    await W(300);
+    const un = await st(p, () => { const o = tgt(); return { rot: o.rot, w: o.w }; });
+    // 點兩下 → 設定面板展開
+    await st(p, () => window.__app.select(null));
+    await W(400);
+    const s2 = await st(p, () => at());
+    await st(p, ([x, y]) => { fire("pointerdown", 1, x, y); fire("pointerup", 1, x, y); fire("pointerdown", 1, x, y); fire("pointerup", 1, x, y); }, s2);
+    await W(300);
+    const full = await st(p, () => { const e = document.getElementById("props"); return !e.hidden && e.classList.contains("full"); });
+    // 拖到「四人桌」上 → 擺放提醒（設備重疊）→ 按「復原這次擺放」
+    await st(p, () => window.__app.select(null));
+    await W(400);
+    const mv = await st(p, () => { const a = window.__app; const o = tgt(); const b = a.s.objects.find((q) => q.name === "四人桌"); return { a: scr(o.x, o.z), b: scr(b.x, b.z), pos: [o.x, o.z] }; });
+    await st(p, ([a, b]) => { fire("pointerdown", 1, a[0], a[1]); for (let i = 1; i <= 8; i++) fire("pointermove", 1, a[0] + ((b[0] - a[0]) * i) / 8, a[1] + ((b[1] - a[1]) * i) / 8); fire("pointerup", 1, b[0], b[1]); }, [mv.a, mv.b]);
+    await W(500);
+    const alertTxt = (await p.locator("#place-alert").isVisible()) ? await p.locator("#place-alert").innerText() : "";
+    await shot(p, "20_place_alert.png");
+    if (alertTxt) await p.locator('#place-alert [data-pa="undo"]').tap();
+    await W(300);
+    const back = await st(p, () => { const o = tgt(); return [o.x, o.z]; });
+    // 雙指縮放空白處
+    await st(p, () => window.__app.select(null));
+    await W(300);
+    const v0 = await st(p, () => window.__app.p2.view.w);
+    await st(p, ([x, y]) => { fire("pointerdown", 1, x, y); fire("pointerdown", 2, x + 40, y); for (let i = 1; i <= 6; i++) fire("pointermove", 2, x + 40 + i * 20, y); fire("pointerup", 2, x + 160, y); fire("pointerup", 1, x, y); }, e0);
+    const v1 = await st(p, () => window.__app.p2.view.w);
+    await c.close();
+    const ok = menu && tw.rot === 90 && tw.w > 1 && un.rot === 0 && Math.abs(un.w - 0.75) < 1e-6 && full && alertTxt.includes("設備重疊") && Math.hypot(back[0] - mv.pos[0], back[1] - mv.pos[1]) < 1e-6 && v1 < v0 && !errs.length;
+    return { ok, detail: `長按選單＝${menu}；兩指轉動＋張開：旋轉 ${tw.rot}°、寬 ${Math.round(tw.w * 100)} 公分（提示「${hud}」）；兩指點一下復原：旋轉 ${un.rot}°、寬 ${Math.round(un.w * 100)} 公分；點兩下開設定＝${full}；拖到四人桌上跳出提醒＝${alertTxt.includes("設備重疊")}，按復原後回到原位＝${Math.hypot(back[0] - mv.pos[0], back[1] - mv.pos[1]) < 1e-6}；雙指縮放 ${Math.round(v0)}→${Math.round(v1)}；錯誤 ${errs.length}` };
   });
 
   await shot(page, "99_final.png");

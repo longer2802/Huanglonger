@@ -60,6 +60,8 @@ export interface Settings {
   unit: "cm" | "m";
   lastBackup?: string;
   view?: "2d" | "3d" | "split";
+  /** 擺放後出現問題時跳出提醒（預設開啟） */
+  placeAlert?: boolean;
 }
 export function loadSettings(): Settings {
   try {

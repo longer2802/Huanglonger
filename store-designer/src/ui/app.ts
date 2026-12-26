@@ -10,6 +10,7 @@ import { canvasToImage, drawMenu, placeholderLogo, placeholderMascot, DEMO_MENU 
 import { bbox, normRot, pointInPoly, round } from "../core/geom";
 import type { Decal, Project, SObj, Scheme } from "../core/types";
 import { $, esc } from "./util";
+import { applyDeviceClasses, bindSheet, closeMenu, closePlaceAlert, isCompact, issueKeys, noteKeys, placementFindings, showMenu, showPlaceAlert } from "./assist";
 import { icon } from "./icons";
 import { renderPanel, bindPanel, PANELS, type PanelKey } from "./panels";
 import { renderProps } from "./props";
@@ -45,6 +46,19 @@ export class App {
   }
 
   async init() {
+    applyDeviceClasses();
+    let rz = 0;
+    const onResize = () => {
+      clearTimeout(rz);
+      rz = window.setTimeout(() => {
+        const was = isCompact();
+        applyDeviceClasses();
+        if (was !== isCompact()) this.setRail();
+        this.applyView();
+      }, 120);
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
     this.shell();
     this.p2 = new Plan2D($("#pane2d"), {
       select: (id, add) => this.select(id, add),
@@ -53,7 +67,19 @@ export class App {
       resize: (id, w, d, ph) => this.resizeTo(id, w, d, ph),
       drop: (t, x, z) => this.addObject(t, x, z),
       changed: () => this.status(),
+      undo: () => { this.undo(); this.toast("兩指點一下＝復原（三指點一下＝重做）", "info", 1400); },
+      redo: () => { this.redo(); this.toast("三指點一下＝重做", "info", 1400); },
+      menu: (id, cx, cy) => showMenu(this, id, cx, cy),
+      edit: (id) => this.editObject(id),
+      tapped: (id) => {
+        const pr = $("#props");
+        if (!isCompact() && !document.documentElement.classList.contains("portrait")) return;
+        if (pr.hidden || this.view === "3d") return;
+        this.p2.ensureVisible(id, pr.getBoundingClientRect().top);
+      },
     });
+    bindSheet(this, $("#drawer"), "drawer");
+    bindSheet(this, $("#props"), "props");
     try {
       this.s3 = new Scene3D($("#pane3d"));
       this.s3.setQuality(this.settings.quality);
@@ -65,6 +91,12 @@ export class App {
       this.s3.onDecalDrag = (id, u, v, ph) => this.dragDecal(id, u, v, ph);
       this.s3.onChange = () => this.status();
       this.s3.onPick = (h) => this.onPickSurface(h);
+      this.s3.onMenu = (id, cx, cy) => {
+        if (this.sel !== id) this.select(id);
+        showMenu(this, id, cx, cy);
+      };
+      this.s3.onTwist = (id, da, k, ph) => this.twist3d(id, da, k, ph);
+      this.s3.onEdit = (id) => this.editObject(id);
     } catch (e) {
       this.webgl = false;
       this.view = "2d";
@@ -123,6 +155,7 @@ export class App {
       <div><button data-act="walk" data-k="l">${icon("chevl", 22)}</button><button data-act="walk" data-k="b">${icon("chevd", 22)}</button><button data-act="walk" data-k="r">${icon("chevr", 22)}</button></div>
     </div>
     <div class="pick-hint" id="pick-hint" hidden></div>
+    <div class="gesture-hud" id="hud3d" hidden></div>
   </section>
   <div class="nogl" id="nogl" hidden>這台裝置無法顯示 3D，請使用 2D 平面圖。</div>
 </main>
@@ -185,6 +218,8 @@ export class App {
   }
 
   open(p: Project) {
+    closePlaceAlert();
+    closeMenu();
     this.p = p;
     this.sel = null;
     this.multi = [];
@@ -291,6 +326,84 @@ export class App {
     if (!this.pending) this.pending = this.snapshot();
   }
 
+  /** 這次操作之前的檢查結果（第一次需要時才計算） */
+  private placeBefore: Set<string> | null = null;
+  /** 在修改之前記下目前的問題，之後只提醒新出現的（拖曳中只在第一次記錄） */
+  placeWatch(ids: string[]) {
+    if (this.settings.placeAlert === false) return;
+    if (this.pending && this.placeBefore) return;
+    this.placeBefore = new Set([...issueKeys(this), ...noteKeys(this, ids)]);
+  }
+
+  /** 操作結束後：有新的問題就跳出擺放提醒 */
+  placeReport(ids: string[]) {
+    const before = this.placeBefore;
+    this.placeBefore = null;
+    if (this.settings.placeAlert === false || !ids.length || !before) return;
+    const { issues, notes } = placementFindings(this, ids, before);
+    if (issues.length || notes.length) showPlaceAlert(this, issues, notes);
+  }
+
+  persistSettings() {
+    saveSettings(this.settings);
+  }
+
+  /** 點兩下物件、長按選單的「設定」：打開設定面板（手機上展開成大面板） */
+  editObject(id: string) {
+    closeMenu();
+    if (this.sel !== id) this.select(id);
+    if (isCompact()) this.closeDrawer();
+    const el = $("#props");
+    el.classList.add("full");
+    el.querySelector<HTMLElement>(".pbody")?.scrollTo({ top: 0 });
+  }
+
+  private xf3: { id: string; w: number; d: number; rot: number; rotOn: boolean; scaleOn: boolean } | null = null;
+  /** 3D：一指按著選取的物件、第二指轉動或開合 */
+  twist3d(id: string, da: number, k: number, phase: "move" | "end") {
+    const o = byId(this.s, id);
+    const hud = document.getElementById("hud3d");
+    if (!o) return;
+    if (phase === "end") {
+      const x = this.xf3;
+      this.xf3 = null;
+      if (hud) hud.hidden = true;
+      if (!x) return;
+      if (x.rotOn) this.rotateTo(id, o.rot, "end");
+      if (x.scaleOn) this.resizeTo(id, o.w, o.d, "end");
+      return;
+    }
+    if (o.locked) return;
+    if (!this.xf3) {
+      this.xf3 = { id, w: o.w, d: o.d, rot: o.rot, rotOn: false, scaleOn: false };
+      this.placeWatch([id]);
+    }
+    const x = this.xf3;
+    if (!x.rotOn && Math.abs(da) > 7) x.rotOn = true;
+    if (!x.scaleOn && Math.abs(k - 1) > 0.08) x.scaleOn = true;
+    const parts: string[] = [];
+    if (x.rotOn) {
+      // 螢幕上順時針轉＝平面圖順時針
+      let deg = x.rot + da;
+      const n90 = Math.round(deg / 90) * 90;
+      deg = Math.abs(deg - n90) < 7 ? n90 : Math.round(deg / 5) * 5;
+      this.rotateTo(id, deg, "move");
+      parts.push(`旋轉 ${Math.round(((deg % 360) + 360) % 360)}°`);
+    }
+    if (x.scaleOn) {
+      const g = this.settings.grid || 0.01;
+      const w = Math.max(0.05, Math.round((x.w * k) / g) * g);
+      const d = Math.max(0.02, Math.round((x.d * k) / g) * g);
+      this.resizeTo(id, w, d, "move");
+      const f = (m: number) => (this.settings.unit === "cm" ? `${Math.round(m * 100)}` : m.toFixed(2));
+      parts.push(`${f(w)} × ${f(d)} ${this.settings.unit}`);
+    }
+    if (hud) {
+      hud.hidden = false;
+      hud.textContent = parts.length ? parts.join("・") : "轉動兩指＝旋轉・張開或捏合＝改尺寸";
+    }
+  }
+
   commit() {
     if (!this.pending) return;
     if (this.pending !== this.snapshot()) {
@@ -328,6 +441,8 @@ export class App {
   }
 
   undo() {
+    closePlaceAlert();
+    closeMenu();
     this.commit();
     const s = this.undoStack.pop();
     if (!s) return;
@@ -441,7 +556,7 @@ export class App {
     let pz = z;
     if (px === undefined || pz === undefined) {
       const b = bbox(polyOf(s));
-      const c = this.view === "3d" ? [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2] : this.p2.centerWorld();
+      const c = this.view === "3d" ? [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2] : this.visibleCenter();
       px = c[0];
       pz = c[1];
       if (s.space.walls && !pointInPoly(px, pz, polyOf(s))) {
@@ -457,6 +572,8 @@ export class App {
     }
     const o = makeObj(type, round(px, 3), round(pz, 3), extra);
     if (spec(type).mount === "top" && !extra.color) o.color = spec(type).color;
+    this.commit();
+    this.placeWatch([o.id]);
     this.mutate(() => {
       s.objects.push(o);
       settle(s, o);
@@ -464,7 +581,23 @@ export class App {
     this.select(o.id);
     if (isMobile()) this.closeDrawer();
     this.toast(`已加入「${o.name}」`, "ok", 1600);
+    this.placeReport([o.id]);
     return o;
+  }
+
+  /** 2D 畫面中「沒有被浮動面板蓋住」的區域中心（平板上設備面板浮在平面圖上） */
+  visibleCenter(): [number, number] {
+    const pane = $("#pane2d").getBoundingClientRect();
+    const dr = $("#drawer");
+    let left = pane.left;
+    let bottom = pane.bottom;
+    if (!dr.hidden) {
+      const r = dr.getBoundingClientRect();
+      if (r.right > left && r.right < pane.right - 120 && r.height > pane.height * 0.5) left = r.right;
+      else if (r.top > pane.top + 120 && r.top < bottom) bottom = r.top;
+    }
+    if (pane.width < 10) return this.p2.centerWorld();
+    return this.p2.toWorld((left + pane.right) / 2, (pane.top + bottom) / 2);
   }
 
   private dragSnapStart: Map<string, { x: number; z: number }> | null = null;
@@ -473,6 +606,7 @@ export class App {
   moveMany(ids: string[], dx: number, dz: number, phase: "start" | "move" | "end") {
     const s = this.s;
     if (phase === "start") {
+      this.placeWatch(ids);
       this.begin();
       this.dragSnapStart = new Map(ids.map((id) => { const o = byId(s, id)!; return [id, { x: o.x, z: o.z }]; }));
       this.dragAcc = { x: 0, z: 0 };
@@ -487,6 +621,7 @@ export class App {
       this.dragSnapStart = null;
       this.commit();
       this.changed();
+      this.placeReport(ids);
       return;
     }
     if (!this.dragSnapStart) return;
@@ -527,8 +662,10 @@ export class App {
       this.p2.guides = [];
       this.commit();
       this.changed();
+      this.placeReport(ids);
       return;
     }
+    this.placeWatch(this.multi.length && this.multi.includes(id) ? this.multi : [id]);
     this.begin();
     const sn = snapPosition(s, o, x, z, { grid: this.snap.grid ? this.settings.grid : 0, wall: this.snap.wall, align: this.snap.align });
     const dx = sn.x - o.x;
@@ -557,8 +694,10 @@ export class App {
       settle(this.s, o);
       this.commit();
       this.changed();
+      this.placeReport([id]);
       return;
     }
+    this.placeWatch([id]);
     this.begin();
     rotateObj(this.s, o, normRot(deg));
     this.changed({ light: [o.id, ...descendants(this.s, o.id).map((d) => d.id)] });
@@ -571,8 +710,10 @@ export class App {
     if (phase === "end") {
       this.commit();
       this.changed();
+      this.placeReport([id]);
       return;
     }
+    this.placeWatch([id]);
     this.begin();
     o.w = round(w, 3);
     o.d = round(d, 3);
@@ -584,6 +725,8 @@ export class App {
   rotateBy(deg: number) {
     const ids = this.selIds();
     if (!ids.length) return;
+    this.commit();
+    this.placeWatch(ids);
     this.mutate(() => {
       for (const id of ids) {
         const o = byId(this.s, id);
@@ -592,6 +735,7 @@ export class App {
         if (["wall", "facade", "opening"].includes(mountOf(o))) settle(this.s, o);
       }
     });
+    this.placeReport(ids);
   }
 
   duplicate() {
@@ -766,7 +910,10 @@ export class App {
     const has = !!(this.sel || this.multi.length || this.selDecal) && this.editMode;
     el.hidden = !has;
     document.body.classList.toggle("props-open", has);
-    if (!has) return;
+    if (!has) {
+      el.classList.remove("full");
+      return;
+    }
     if (el.contains(document.activeElement) && (document.activeElement as HTMLElement).matches("input,textarea") && el.dataset.for === (this.sel ?? this.selDecal ?? "")) {
       this.updatePropsFields();
       return;

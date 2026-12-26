@@ -3,7 +3,7 @@
  * 門檻都可以在設定裡調整。只是空間規劃的參考，不代表符合任何法規。
  */
 import { spec, isZone, isSeat, isTable } from "./catalog";
-import { axes, corners, edges, pointInPoly, polyDistance, polysOverlap, type P2 } from "./geom";
+import { axes, corners, edges, pointInPoly, polyDistance, polysOverlap, segDist, type P2 } from "./geom";
 import { byId, heightOverlap, mountOf, overlaps, polyOf } from "./model";
 import type { Mode, Scheme, SObj } from "./types";
 import { arcadeZone, walkway, isCart, cartTotalH } from "./arcade";
@@ -192,4 +192,40 @@ export function summary(issues: Issue[]): Level {
   if (issues.some((i) => i.level === "error")) return "error";
   if (issues.some((i) => i.level === "warn")) return "warn";
   return "ok";
+}
+
+/** 擺放提醒的補充說明：不是錯誤，而是實際施工可能有落差的地方 */
+export interface Note {
+  title: string;
+  detail: string;
+  ids: string[];
+}
+
+/** 小於這個間隙（公尺）就提醒：設備實際尺寸、牆面不平、踢腳板都可能讓它放不進去 */
+export const TIGHT_GAP = 0.03;
+
+const cmTxt = (m: number) => `${Math.max(0.1, Math.round(m * 1000) / 10)}`;
+
+export function placementNotes(s: Scheme, ids: string[]): Note[] {
+  const out: Note[] = [];
+  const poly = polyOf(s);
+  const floor = (o: SObj) => visible(o) && mountOf(o) === "floor";
+  for (const id of ids) {
+    const o = byId(s, id);
+    if (!o || !visible(o)) continue;
+    if (o.needsCheck) out.push({ title: "高度還沒確認", detail: `「${o.name}」目前用預設高度，請在設定裡輸入實際高度。`, ids: [o.id] });
+    if (!floor(o)) continue;
+    const c = corners(o);
+    if (s.space.walls) {
+      let g = Infinity;
+      for (let i = 0; i < poly.length; i++) for (const p of c) g = Math.min(g, segDist(p, poly[i], poly[(i + 1) % poly.length]));
+      if (g > 0.001 && g < TIGHT_GAP) out.push({ title: "離牆太近", detail: `「${o.name}」離牆只有 ${cmTxt(g)} 公分。實際設備尺寸、牆面不平或踢腳板，可能讓它放不進去；要靠牆可以直接貼齊。`, ids: [o.id] });
+    }
+    for (const b of s.objects) {
+      if (b.id === o.id || !floor(b) || b.parentId === o.id || o.parentId === b.id) continue;
+      const g = polyDistance(c, corners(b));
+      if (g > 0.001 && g < TIGHT_GAP) out.push({ title: "間隙太小", detail: `「${o.name}」和「${b.name}」只差 ${cmTxt(g)} 公分，實際尺寸有誤差時可能放不下，也不好清潔。`, ids: [o.id, b.id] });
+    }
+  }
+  return out;
 }

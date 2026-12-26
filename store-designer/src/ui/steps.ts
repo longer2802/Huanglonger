@@ -10,6 +10,7 @@ import { polyOf } from "../core/model";
 import { icon } from "./icons";
 import { esc } from "./util";
 import { isMobile } from "../render/scene3d";
+import { closePlaceAlert } from "./assist";
 import type { Mode } from "../core/types";
 
 export type StepKey = "plan" | "3d" | "facade" | "export";
@@ -44,6 +45,7 @@ export function renderStepBar(app: App) {
 
 /** 切換步驟 */
 export function goStep(app: App, k: StepKey) {
+  closePlaceAlert();
   if ((k === "3d" || k === "facade" || k === "export") && !app.p.handoff) return openHandoff(app, k);
   app.step = k;
   const desk = !isMobile();

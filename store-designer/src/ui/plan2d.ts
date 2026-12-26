@@ -28,7 +28,18 @@ export interface PlanCallbacks {
   resize(id: string, w: number, d: number, phase: "move" | "end"): void;
   drop(type: string, x: number, z: number): void;
   changed(): void;
+  /** 手勢：兩指點一下＝復原、三指點一下＝重做 */
+  undo(): void;
+  redo(): void;
+  /** 長按或右鍵：快捷選單 */
+  menu(id: string, cx: number, cy: number): void;
+  /** 點兩下物件：開啟設定 */
+  edit(id: string): void;
+  /** 點一下物件（不是拖曳）之後 */
+  tapped?(id: string): void;
 }
+
+type Ptr = { x: number; y: number; sx: number; sy: number };
 
 export class Plan2D {
   mode: Mode = "interior";
@@ -43,9 +54,23 @@ export class Plan2D {
   view = { x: -100, y: -100, w: 800, h: 1000 };
   multiMode = false;
   editMode = true;
-  private ptrs = new Map<number, { x: number; y: number }>();
-  private act: null | { kind: "pan" | "move" | "rotate" | "resize"; id?: string; sx: number; sy: number; vx: number; vy: number; last: P2; startRot?: number; start?: { w: number; d: number }; moved?: boolean } = null;
+  private ptrs = new Map<number, Ptr>();
+  /** 一次觸控（從第一指放下到全部離開）的紀錄：用來判斷多指點擊、三指滑動 */
+  private touchSeq: { n: number; t0: number; moved: boolean; sx: number; dx: number } | null = null;
+  private lpTimer = 0;
+  private lastTap = { t: 0, x: 0, y: 0 };
+  /** 兩指旋轉、縮放物件 */
+  private xf: { id: string; d0: number; a0: number; w0: number; dd0: number; rot0: number; rotOn: boolean; scaleOn: boolean } | null = null;
+  private trackpad = false;
+  private hudEl: HTMLDivElement;
+  private act: null | { kind: "pan" | "move" | "rotate" | "resize"; id?: string; sx: number; sy: number; vx: number; vy: number; last: P2; startRot?: number; start?: { w: number; d: number }; moved?: boolean; pre?: boolean } = null;
+  private tapTimer = 0;
   private pinch: { d: number; view: { x: number; y: number; w: number; h: number }; cx: number; cy: number } | null = null;
+  /** 手勢進行中的提示文字（旋轉角度、尺寸） */
+  hud(text: string | null) {
+    this.hudEl.hidden = !text;
+    if (text) this.hudEl.textContent = text;
+  }
   private fitted = "";
 
   constructor(el: HTMLElement, cb: PlanCallbacks) {
@@ -55,6 +80,10 @@ export class Plan2D {
     this.svg.setAttribute("class", "plan-svg");
     this.svg.style.touchAction = "none";
     el.appendChild(this.svg);
+    this.hudEl = document.createElement("div");
+    this.hudEl.className = "gesture-hud";
+    this.hudEl.hidden = true;
+    el.appendChild(this.hudEl);
     this.bind();
     new ResizeObserver(() => this.applyView()).observe(el);
   }
@@ -118,6 +147,21 @@ export class Plan2D {
     return [x / U, y / U];
   }
 
+  /** 平移畫面讓物件出現在 bottomPx（螢幕座標）以上 */
+  ensureVisible(id: string, bottomPx: number) {
+    const o = this.obj(id);
+    if (!o) return;
+    const r = this.svg.getBoundingClientRect();
+    const sy = r.top + ((o.z * U - this.view.y) / this.view.h) * r.height;
+    const half = (Math.max(o.w, o.d) / 2 / (this.view.w / U)) * r.width;
+    const limit = bottomPx - 24;
+    if (sy + half <= limit) return;
+    const target = Math.max(r.top + (limit - r.top) * 0.55, r.top + half + 10);
+    this.view.y += ((sy - target) / r.height) * this.view.h;
+    this.applyView();
+    this.cb.changed();
+  }
+
   centerWorld(): P2 {
     return [(this.view.x + this.view.w / 2) / U, (this.view.y + this.view.h / 2) / U];
   }
@@ -127,16 +171,77 @@ export class Plan2D {
     svg.addEventListener("wheel", (e) => {
       e.preventDefault();
       const [x, y] = this.toWorld(e.clientX, e.clientY);
+      // 觸控板：兩指捏合（瀏覽器送 ctrl＋滾輪）＝縮放；兩指滑動＝平移。滑鼠滾輪＝縮放
+      if (Math.abs(e.deltaX) > 0.5 || (e.deltaMode === 0 && !e.ctrlKey && !Number.isInteger(e.deltaY))) this.trackpad = true;
+      if (e.ctrlKey || e.metaKey) {
+        this.zoomBy(Math.exp(-e.deltaY * 0.012), x * U, y * U);
+        return;
+      }
+      if (this.trackpad) {
+        const r = svg.getBoundingClientRect();
+        this.view.x += (e.deltaX / r.width) * this.view.w;
+        this.view.y += (e.deltaY / r.height) * this.view.h;
+        this.applyView();
+        this.cb.changed();
+        return;
+      }
       this.zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15, x * U, y * U);
     }, { passive: false });
+    // Safari（Mac 觸控板捏合）用 gesture 事件；iPhone／iPad 上擋掉整頁縮放
+    let gScale = 1;
+    const gStart = (e: Event) => { e.preventDefault(); gScale = 1; };
+    const gChange = (e: Event) => {
+      e.preventDefault();
+      if (navigator.maxTouchPoints > 0) return;
+      const g = e as Event & { scale: number; clientX: number; clientY: number };
+      const [x, y] = this.toWorld(g.clientX, g.clientY);
+      this.zoomBy(g.scale / gScale, x * U, y * U);
+      gScale = g.scale;
+    };
+    svg.addEventListener("gesturestart", gStart);
+    svg.addEventListener("gesturechange", gChange);
+    svg.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const objEl = (e.target as Element).closest("[data-id]") as SVGElement | null;
+      if (!objEl || !this.editMode) return;
+      const id = objEl.dataset.id!;
+      if (!this.selected.includes(id)) this.cb.select(id, false);
+      this.cb.menu(id, e.clientX, e.clientY);
+    });
     svg.addEventListener("pointerdown", (e) => {
-      svg.setPointerCapture(e.pointerId);
-      this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      try {
+        svg.setPointerCapture(e.pointerId);
+      } catch {
+        /* 合成的觸控事件沒有真正的指標 */
+      }
+      clearTimeout(this.tapTimer);
+      if (!this.ptrs.size) this.touchSeq = { n: 0, t0: performance.now(), moved: false, sx: e.clientX, dx: 0 };
+      this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+      if (this.touchSeq) this.touchSeq.n = Math.max(this.touchSeq.n, this.ptrs.size);
+      clearTimeout(this.lpTimer);
+      if (this.ptrs.size >= 3) {
+        // 三指：只用來復原／重做，取消其他動作
+        this.endXf();
+        this.pinch = null;
+        if (this.act?.kind === "move" && this.act.moved) this.cb.move(this.moveIds(), 0, 0, "end");
+        this.act = null;
+        return;
+      }
       if (this.ptrs.size === 2) {
         const [a, b] = [...this.ptrs.values()];
+        const cur = this.act;
+        const o = cur?.id ? this.obj(cur.id) : undefined;
+        if (cur?.kind === "move" && cur.pre && o && !o.locked && this.editMode) {
+          // 一指按著物件、第二指放下：旋轉＋縮放這個物件（像照片一樣）
+          if (cur.moved) this.cb.move(this.moveIds(), 0, 0, "end");
+          this.act = null;
+          this.xf = { id: o.id, d0: Math.hypot(a.x - b.x, a.y - b.y), a0: Math.atan2(b.y - a.y, b.x - a.x), w0: o.w, dd0: o.d, rot0: o.rot, rotOn: false, scaleOn: false };
+          return;
+        }
         const [cx, cy] = this.toWorld((a.x + b.x) / 2, (a.y + b.y) / 2);
         this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), view: { ...this.view }, cx: cx * U, cy: cy * U };
-        if (this.act?.kind === "move" && this.act.moved) this.cb.move(this.moveIds(), 0, 0, "end");
+        if (cur?.kind === "move" && cur.moved) this.cb.move(this.moveIds(), 0, 0, "end");
         this.act = null;
         return;
       }
@@ -158,9 +263,21 @@ export class Plan2D {
         const id = objEl.dataset.id!;
         const o = this.obj(id);
         const additive = e.shiftKey || this.multiMode;
-        if (!this.selected.includes(id) || additive) this.cb.select(id, additive);
+        const pre = this.selected.includes(id);
+        if (!pre || additive) this.cb.select(id, additive);
+        // 長按（手指、觸控筆）＝快捷選單
+        if (e.pointerType !== "mouse") {
+          const cx = e.clientX;
+          const cy = e.clientY;
+          this.lpTimer = window.setTimeout(() => {
+            if (this.ptrs.size !== 1 || this.act?.moved) return;
+            this.act = null;
+            if (this.touchSeq) this.touchSeq.moved = true;
+            this.cb.menu(id, cx, cy);
+          }, 480);
+        }
         if (o && !o.locked) {
-          this.act = { kind: "move", id, ...base, moved: false };
+          this.act = { kind: "move", id, ...base, moved: false, pre };
           return;
         }
       }
@@ -168,8 +285,20 @@ export class Plan2D {
       this.act = { kind: "pan", ...base };
     });
     svg.addEventListener("pointermove", (e) => {
-      if (!this.ptrs.has(e.pointerId)) return;
-      this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = this.ptrs.get(e.pointerId);
+      if (!p) return;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      const seq = this.touchSeq;
+      if (seq && Math.hypot(p.x - p.sx, p.y - p.sy) > 10) {
+        seq.moved = true;
+        clearTimeout(this.lpTimer);
+      }
+      if (seq && this.ptrs.size >= 3) {
+        seq.dx = [...this.ptrs.values()].reduce((t, q) => t + (q.x - q.sx), 0) / this.ptrs.size;
+        return;
+      }
+      if (this.xf && this.ptrs.size >= 2) return this.moveXf();
       if (this.pinch && this.ptrs.size >= 2) {
         const [a, b] = [...this.ptrs.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -177,7 +306,12 @@ export class Plan2D {
         const v = this.pinch.view;
         const nw = Math.max(60, Math.min(6000, v.w * k));
         const kk = nw / v.w;
-        this.view = { x: this.pinch.cx - (this.pinch.cx - v.x) * kk, y: this.pinch.cy - (this.pinch.cy - v.y) * kk, w: nw, h: v.h * kk };
+        const nh = v.h * kk;
+        // 兩指中心點底下的位置保持不動：同時縮放與平移
+        const r = svg.getBoundingClientRect();
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        this.view = { x: this.pinch.cx - ((mx - r.left) / r.width) * nw, y: this.pinch.cy - ((my - r.top) / r.height) * nh, w: nw, h: nh };
         this.applyView();
         return;
       }
@@ -194,7 +328,8 @@ export class Plan2D {
       const o = this.obj(a.id!);
       if (!o) return;
       if (a.kind === "move") {
-        if (!a.moved && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < 4) return;
+        if (!a.moved && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < (e.pointerType === "mouse" ? 4 : 8)) return;
+        clearTimeout(this.lpTimer);
         if (!a.moved) this.cb.move(this.moveIds(), 0, 0, "start");
         a.moved = true;
         this.cb.move(this.moveIds(), w[0] - a.last[0], w[1] - a.last[1], "move");
@@ -203,6 +338,7 @@ export class Plan2D {
         let deg = (Math.atan2(w[1] - o.z, w[0] - o.x) * 180) / Math.PI + 90;
         if (!e.shiftKey) deg = Math.round(deg / 15) * 15;
         this.cb.rotate(o.id, deg, "move");
+        this.hud(`旋轉 ${Math.round(((deg % 360) + 360) % 360)}°`);
       } else if (a.kind === "resize") {
         const r2 = (o.rot * Math.PI) / 180;
         const dx = w[0] - o.x;
@@ -213,13 +349,58 @@ export class Plan2D {
         const nw = Math.max(0.05, Math.round((Math.abs(lx) * 2) / g) * g);
         const nd = Math.max(0.02, Math.round((Math.abs(lz) * 2) / g) * g);
         this.cb.resize(o.id, nw, nd, "move");
+        this.hud(`${this.fmt(nw)} × ${this.fmt(nd)} ${this.opts.unit}`);
       }
     });
     const up = (e: PointerEvent) => {
+      const p = this.ptrs.get(e.pointerId);
       this.ptrs.delete(e.pointerId);
+      clearTimeout(this.lpTimer);
+      if (this.xf && this.ptrs.size < 2) this.endXf();
       if (this.ptrs.size < 2) this.pinch = null;
+      const seq = this.touchSeq;
+      if (!this.ptrs.size && seq) {
+        this.touchSeq = null;
+        const quick = performance.now() - seq.t0 < 350;
+        if (e.type === "pointerup" && seq.n === 3 && Math.abs(seq.dx) > 60) {
+          if (seq.dx < 0) this.cb.undo();
+          else this.cb.redo();
+          return;
+        }
+        if (e.type === "pointerup" && quick && !seq.moved && seq.n === 2) return this.cb.undo();
+        if (e.type === "pointerup" && quick && !seq.moved && seq.n === 3) return this.cb.redo();
+      }
+      if (seq && seq.n > 1) {
+        this.act = null;
+        return;
+      }
       const a = this.act;
       this.act = null;
+      this.hud(null);
+      // 點兩下：物件＝開啟設定；空白處＝放大（已放大很多時＝回到全圖）
+      if (e.type === "pointerup" && p && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 10 && !a?.moved) {
+        const now = performance.now();
+        const near = Math.hypot(e.clientX - this.lastTap.x, e.clientY - this.lastTap.y) < 30;
+        if (now - this.lastTap.t < 320 && near) {
+          this.lastTap.t = 0;
+          if (a?.id && a.kind === "move") this.cb.edit(a.id);
+          else if (a?.kind === "pan") {
+            const before = this.view.w;
+            this.fit();
+            if (this.view.w >= before * 0.9) {
+              const [x, y] = this.toWorld(e.clientX, e.clientY);
+              this.zoomBy(2.2, x * U, y * U);
+            } else this.cb.changed();
+          }
+          return;
+        }
+        this.lastTap = { t: now, x: e.clientX, y: e.clientY };
+        // 點一下物件：等確定不是點兩下，再通知（手機上讓物件不要被設定面板蓋住）
+        if (a?.id && a.kind === "move" && this.cb.tapped) {
+          const id = a.id;
+          this.tapTimer = window.setTimeout(() => this.cb.tapped?.(id), 340);
+        }
+      }
       if (!a || !a.id) return;
       const o = this.obj(a.id);
       if (!o) return;
@@ -238,6 +419,46 @@ export class Plan2D {
       const [x, z] = this.toWorld(e.clientX, e.clientY);
       this.cb.drop(t, x, z);
     });
+  }
+
+  private moveXf() {
+    const x = this.xf!;
+    const o = this.obj(x.id);
+    if (!o) return;
+    const [a, b] = [...this.ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    let da = ((Math.atan2(b.y - a.y, b.x - a.x) - x.a0) * 180) / Math.PI;
+    da = ((da + 540) % 360) - 180;
+    const k = d / Math.max(10, x.d0);
+    if (!x.rotOn && Math.abs(da) > 7) x.rotOn = true;
+    if (!x.scaleOn && Math.abs(k - 1) > 0.08) x.scaleOn = true;
+    const parts: string[] = [];
+    if (x.rotOn) {
+      let deg = x.rot0 + da;
+      const n90 = Math.round(deg / 90) * 90;
+      deg = Math.abs(deg - n90) < 7 ? n90 : Math.round(deg / 5) * 5;
+      this.cb.rotate(o.id, deg, "move");
+      parts.push(`旋轉 ${Math.round(((deg % 360) + 360) % 360)}°`);
+    }
+    if (x.scaleOn) {
+      const g = this.opts.grid || 0.01;
+      const nw = Math.max(0.05, Math.round((x.w0 * k) / g) * g);
+      const nd = Math.max(0.02, Math.round((x.dd0 * k) / g) * g);
+      this.cb.resize(o.id, nw, nd, "move");
+      parts.push(`${this.fmt(nw)} × ${this.fmt(nd)} ${this.opts.unit}`);
+    }
+    this.hud(parts.length ? parts.join("・") : "轉動兩指＝旋轉・張開或捏合＝改尺寸");
+  }
+
+  private endXf() {
+    const x = this.xf;
+    this.xf = null;
+    this.hud(null);
+    if (!x) return;
+    const o = this.obj(x.id);
+    if (!o) return;
+    if (x.rotOn) this.cb.rotate(o.id, o.rot, "end");
+    if (x.scaleOn) this.cb.resize(o.id, o.w, o.d, "end");
   }
 
   private moveIds() {
@@ -503,14 +724,14 @@ export const PLAN_CSS = `
 .bldg-door{fill:#5d6a6c}
 .curb{fill:#b8b2a6}
 .pillar2d{fill:#a39d92;stroke:#6f6a61;stroke-width:2}
-.walkband{fill:rgba(84,160,110,.10);stroke:#4f9a68;stroke-width:3;stroke-dasharray:14 9}
+.walkband{fill:rgba(84,160,110,.10);stroke:#4f9a68;stroke-width:3;stroke-dasharray:14 9;pointer-events:none}
 .walkband.bad{fill:rgba(214,120,50,.12);stroke:#d4782f}
-.walk-label{font:700 15px sans-serif;fill:#3f7d55}
+.walk-label{font:700 15px sans-serif;fill:#3f7d55;pointer-events:none}
 .walk-label.bad{fill:#b9621f}
 .outside-label{font:600 13px sans-serif;fill:#8a8a82;text-anchor:middle}
 .floor{fill:#fbf8f1;stroke:none}
 .wall{fill:#3d423f}
-.dim{font:700 14px sans-serif;fill:#315b49;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:#fff;stroke-width:4px}
+.dim{font:700 14px sans-serif;fill:#315b49;text-anchor:middle;dominant-baseline:middle;paint-order:stroke;stroke:#fff;stroke-width:4px;pointer-events:none}
 .obj polygon{fill:var(--c,#d7e3d8);fill-opacity:.85;stroke:#4f5a53;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .obj.m-top polygon{fill:var(--c,#f3e7cf);stroke-dasharray:4 3}
 .obj.m-wall polygon,.obj.m-facade polygon{fill:var(--c,#c5a47e);fill-opacity:.7}
@@ -530,10 +751,10 @@ export const PLAN_CSS = `
 .hline{stroke:#315b49;stroke-width:1.5;vector-effect:non-scaling-stroke}
 .handle{fill:#fff;stroke:#315b49;stroke-width:2;vector-effect:non-scaling-stroke;cursor:grab}
 .handle.rot{fill:#315b49}
-.guide{stroke:#e0742b;stroke-width:1;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
-.gap{stroke:#315b49;stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke}
+.guide{stroke:#e0742b;stroke-width:1;stroke-dasharray:6 4;vector-effect:non-scaling-stroke;pointer-events:none}
+.gap{stroke:#315b49;stroke-width:1;stroke-dasharray:3 3;vector-effect:non-scaling-stroke;pointer-events:none}
 .gap.near{stroke:#c5a47e}
-.gap-t{font:600 12px sans-serif;fill:#315b49;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.gap-t{font:600 12px sans-serif;fill:#315b49;paint-order:stroke;stroke:#fff;stroke-width:3px;pointer-events:none}
 .gap-t.near{fill:#8b6b3e}
 .sel-dim{font-size:13px}
 .area-label{font:700 15px sans-serif;fill:#315b49}
