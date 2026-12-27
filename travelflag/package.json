@@ -1,0 +1,46 @@
+{
+  "name": "travelflag",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "TravelFlag｜旅旗・我的行動導遊：走遍世界，留下屬於自己的旗幟。",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "lint": "oxlint src tests e2e",
+    "test": "vitest run",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-travelflag \"vitest run --config vitest.rules.config.ts\"",
+    "e2e": "playwright test",
+    "preview": "vite preview --port 4320"
+  },
+  "dependencies": {
+    "dexie": "4.4.7",
+    "firebase": "13.5.1",
+    "lucide-react": "1.96.0",
+    "maplibre-gl": "6.23.1",
+    "motion": "15.0.3",
+    "opencc-js": "1.4.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.5",
+    "zustand": "5.1.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "fake-indexeddb": "6.2.9",
+    "firebase-tools": "16.0.1",
+    "oxlint": "1.99.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.6",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2"
+  }
+}

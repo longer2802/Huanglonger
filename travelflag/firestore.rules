@@ -1,0 +1,129 @@
+rules_version = '2';
+
+// TravelFlag 安全規則：每個人只能讀寫自己的私人資料，未定義的路徑一律拒絕。
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function data() { return request.resource.data; }
+    function str(v, max) { return v is string && v.size() <= max; }
+    function optStr(k, max) { return !(k in data()) || data()[k] == null || str(data()[k], max); }
+    function optNum(k) { return !(k in data()) || data()[k] == null || data()[k] is number; }
+    function validId(id) { return id.size() >= 4 && id.size() <= 64; }
+    function only(keys) { return data().keys().hasOnly(keys); }
+    function stamps() {
+      return data().createdAt is number && data().updatedAt is number
+        && data().schemaVersion is int && data().schemaVersion >= 1 && data().schemaVersion <= 10;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && only(['nickname', 'avatarFlagId', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && optStr('nickname', 40) && optStr('avatarFlagId', 64)
+        && stamps();
+
+      // 旗幟設計（JSON，圖形設定；照片只存在使用者裝置）
+      match /flags/{flagId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validId(flagId)
+          && only(['id', 'name', 'design', 'isDefault', 'createdAt', 'updatedAt', 'schemaVersion', 'deleted'])
+          && data().id == flagId
+          && str(data().name, 40)
+          && data().design is map
+          && data().design.size() <= 40
+          && (!('isDefault' in data()) || data().isDefault is bool)
+          && (!('deleted' in data()) || data().deleted is bool)
+          && stamps();
+      }
+
+      // 小型自訂圖案（壓縮後 data URL，64KB 以內）
+      match /flagAssets/{assetId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validId(assetId)
+          && only(['id', 'mime', 'dataUrl', 'bytes', 'createdAt', 'updatedAt', 'schemaVersion', 'deleted'])
+          && data().id == assetId
+          && data().mime in ['image/webp', 'image/png']
+          && str(data().dataUrl, 90000)
+          && data().dataUrl.matches('^data:image/(webp|png);base64,[A-Za-z0-9+/=]+$')
+          && data().bytes is int && data().bytes > 0 && data().bytes <= 65536
+          && stamps();
+      }
+
+      // 旅行紀錄（插旗）
+      match /visits/{visitId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validId(visitId)
+          && only(['id', 'attractionId', 'wikidataQid', 'attractionName', 'localName', 'countryCode', 'countryName',
+                   'adminRegion', 'city', 'latitude', 'longitude', 'flagId', 'visitedAt', 'localDate', 'timeZone',
+                   'createdAt', 'updatedAt', 'note', 'mood', 'visitType', 'sourceUrl', 'schemaVersion', 'deleted',
+                   'kinds', 'continent', 'accuracy', 'photoLocal'])
+          && data().id == visitId
+          && str(data().attractionId, 120)
+          && str(data().attractionName, 200)
+          && optStr('wikidataQid', 20) && optStr('localName', 200)
+          && optStr('countryCode', 2) && optStr('countryName', 80) && optStr('adminRegion', 120) && optStr('city', 120)
+          && optStr('continent', 2)
+          && data().latitude is number && data().latitude >= -90 && data().latitude <= 90
+          && data().longitude is number && data().longitude >= -180 && data().longitude <= 180
+          && str(data().flagId, 64)
+          && data().visitedAt is number
+          && str(data().localDate, 10) && data().localDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && str(data().timeZone, 64)
+          && optStr('note', 4000) && optStr('mood', 20) && optStr('sourceUrl', 500)
+          && data().visitType in ['gps', 'manual', 'custom']
+          && optNum('accuracy')
+          && (!('kinds' in data()) || (data().kinds is list && data().kinds.size() <= 8))
+          && (!('deleted' in data()) || data().deleted is bool)
+          && (!('photoLocal' in data()) || data().photoLocal is bool)
+          && stamps();
+      }
+
+      match /favorites/{favoriteId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validId(favoriteId)
+          && only(['id', 'attractionId', 'title', 'latitude', 'longitude', 'lang', 'sourceUrl', 'createdAt', 'updatedAt', 'schemaVersion', 'deleted'])
+          && data().id == favoriteId
+          && str(data().attractionId, 120) && str(data().title, 200)
+          && data().latitude is number && data().latitude >= -90 && data().latitude <= 90
+          && data().longitude is number && data().longitude >= -180 && data().longitude <= 180
+          && optStr('lang', 8) && optStr('sourceUrl', 500)
+          && (!('deleted' in data()) || data().deleted is bool)
+          && stamps();
+      }
+
+      match /achievements/{achievementId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validId(achievementId)
+          && only(['id', 'unlockedAt', 'createdAt', 'updatedAt', 'schemaVersion'])
+          && data().id == achievementId && data().unlockedAt is number
+          && stamps();
+      }
+
+      match /settings/{docId} {
+        allow read, delete: if isOwner(uid) && docId == 'preferences';
+        allow create, update: if isOwner(uid) && docId == 'preferences'
+          && only(['uiLang', 'guideLang', 'guideLength', 'radius', 'rate', 'voiceURI', 'createdAt', 'updatedAt', 'schemaVersion'])
+          && optStr('uiLang', 8) && optStr('guideLang', 8) && optStr('guideLength', 10) && optNum('radius') && optNum('rate')
+          && optStr('voiceURI', 200)
+          && stamps();
+      }
+
+      match /guideHistory/{historyId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && validId(historyId)
+          && only(['id', 'attractionId', 'title', 'lang', 'length', 'listenedAt', 'createdAt', 'updatedAt', 'schemaVersion'])
+          && data().id == historyId
+          && str(data().attractionId, 120) && str(data().title, 200) && str(data().lang, 8)
+          && optStr('length', 10) && data().listenedAt is number
+          && stamps();
+      }
+    }
+
+    // 其他所有路徑：拒絕
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

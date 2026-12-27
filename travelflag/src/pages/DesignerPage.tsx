@@ -1,0 +1,318 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { ArrowLeft, Download, ImagePlus, Redo2, Save, Star, Trash2, Type, Undo2, X } from 'lucide-react'
+import FlagImage from '../components/FlagImage'
+import { BGS, ICONS, PALETTE, POLES, SHAPES, defaultDesign, newFlag, rid, type Flag, type FlagDesign, type FlagLayer, type IconId } from '../flags/model'
+import { ICON_NODES } from '../flags/icons'
+import { flagPNG } from '../flags/render'
+import { ACCEPT, processImage } from '../flags/image'
+import { assetMap, deleteFlag, getFlag, saveAsset, saveFlag, setDefaultFlag } from '../lib/repo'
+import { downloadBlob } from '../share/card'
+import { useApp } from '../store/app'
+import { refreshData } from '../hooks/useData'
+
+type Panel = 'shape' | 'bg' | 'icon' | 'text' | 'image' | 'pole'
+
+export default function DesignerPage() {
+  const { id } = useParams()
+  const nav = useNavigate()
+  const notify = useApp((s) => s.notify)
+  const [flag, setFlag] = useState<Flag | null>(null)
+  const [hist, setHist] = useState<{ past: FlagDesign[]; future: FlagDesign[] }>({ past: [], future: [] })
+  const [assets, setAssets] = useState<Record<string, string>>({})
+  const [panel, setPanel] = useState<Panel>('shape')
+  const [sel, setSel] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    void (async () => {
+      setAssets(await assetMap())
+      const f = id ? await getFlag(id) : undefined
+      setFlag(f ?? newFlag('我的旗幟', defaultDesign()))
+    })()
+  }, [id])
+
+  if (!flag) return <main className="page text-muted">載入中…</main>
+  const d = flag.design
+  const layer = d.layers.find((l) => l.id === sel)
+
+  const apply = (next: FlagDesign) => {
+    setHist((h) => ({ past: [...h.past.slice(-49), d], future: [] }))
+    setFlag({ ...flag, design: next })
+    setDirty(true)
+  }
+  const patch = (p: Partial<FlagDesign>) => apply({ ...d, ...p })
+  const patchLayer = (lid: string, p: Partial<FlagLayer>) => apply({ ...d, layers: d.layers.map((l) => (l.id === lid ? { ...l, ...p } : l)) })
+  const addLayer = (l: Omit<FlagLayer, 'id'>) => {
+    if (d.layers.length >= 8) return notify('最多 8 個圖層', 'error')
+    const nl = { ...l, id: rid(6) }
+    apply({ ...d, layers: [...d.layers, nl] })
+    setSel(nl.id)
+  }
+  const removeLayer = (lid: string) => {
+    apply({ ...d, layers: d.layers.filter((l) => l.id !== lid) })
+    setSel(null)
+  }
+  const undo = () => {
+    const prev = hist.past[hist.past.length - 1]
+    if (!prev) return
+    setHist({ past: hist.past.slice(0, -1), future: [d, ...hist.future] })
+    setFlag({ ...flag, design: prev })
+  }
+  const redo = () => {
+    const next = hist.future[0]
+    if (!next) return
+    setHist({ past: [...hist.past, d], future: hist.future.slice(1) })
+    setFlag({ ...flag, design: next })
+  }
+
+  const save = async () => {
+    const saved = await saveFlag({ ...flag, name: flag.name.trim().slice(0, 40) || '我的旗幟' })
+    setFlag(saved)
+    setDirty(false)
+    refreshData()
+    notify('旗幟已儲存', 'ok')
+    if (!id) nav(`/designer/${saved.id}`, { replace: true })
+  }
+  const exportPng = async () => {
+    try {
+      downloadBlob(await flagPNG(d, assets, 3), `travelflag-flag-${flag.id.slice(2, 8)}.png`)
+    } catch (e) {
+      notify('匯出失敗：' + (e as Error).message, 'error')
+    }
+  }
+  const upload = async (file?: File) => {
+    if (!file) return
+    try {
+      const a = await processImage(file)
+      await saveAsset(a)
+      setAssets((m) => ({ ...m, [a.id]: a.dataUrl }))
+      addLayer({ kind: 'image', asset: a.id, x: 0.5, y: 0.5, size: 0.6 })
+      if (a.localOnly) notify('圖片壓縮後仍大於 64KB，只會存在這台裝置，不會同步到雲端')
+      else notify(`圖片已加入（${Math.round(a.bytes / 1024)}KB）`, 'ok')
+    } catch (e) {
+      notify((e as Error).message, 'error')
+    }
+  }
+
+  return (
+    <main className="mx-auto flex min-h-full max-w-3xl flex-col pb-8" style={{ paddingTop: 'calc(var(--safe-t) + 8px)' }}>
+      <header className="flex items-center gap-2 px-3">
+        <button className="grid h-11 w-11 place-items-center rounded-full hover:bg-black/5" onClick={() => (dirty && !confirm('還沒儲存，確定離開？') ? null : nav(-1))} aria-label="返回">
+          <ArrowLeft size={20} />
+        </button>
+        <input value={flag.name} onChange={(e) => setFlag({ ...flag, name: e.target.value })} maxLength={40} aria-label="旗幟名稱" className="h-11 min-w-0 flex-1 rounded-xl bg-black/[.04] px-3 font-bold text-ocean" />
+        <button className="grid h-11 w-11 place-items-center rounded-full disabled:opacity-30" onClick={undo} disabled={!hist.past.length} aria-label="復原">
+          <Undo2 size={20} />
+        </button>
+        <button className="grid h-11 w-11 place-items-center rounded-full disabled:opacity-30" onClick={redo} disabled={!hist.future.length} aria-label="重做">
+          <Redo2 size={20} />
+        </button>
+      </header>
+
+      <div className="checker relative mx-3 mt-3 grid place-items-center rounded-3xl bg-[length:20px_20px] p-4" style={{ backgroundImage: 'linear-gradient(45deg,#0000000a 25%,transparent 25%,transparent 75%,#0000000a 75%),linear-gradient(45deg,#0000000a 25%,transparent 25%,transparent 75%,#0000000a 75%)', backgroundPosition: '0 0,10px 10px' }}>
+        <FlagImage design={d} assets={assets} className="h-56 w-full max-w-md object-contain" alt="旗幟預覽" />
+      </div>
+
+      {d.layers.length > 0 && (
+        <div className="mx-3 mt-3 flex gap-1.5 overflow-x-auto" role="listbox" aria-label="圖層">
+          {d.layers.map((l, i) => (
+            <button key={l.id} role="option" aria-selected={sel === l.id} onClick={() => setSel(sel === l.id ? null : l.id)} className={`chip shrink-0 !py-1.5 ${sel === l.id ? '!bg-ocean !text-white' : ''}`}>
+              {i + 1}. {l.kind === 'text' ? `文字「${(l.text ?? '').slice(0, 6)}」` : l.kind === 'icon' ? `圖示 ${ICONS.find((x) => x.key === l.icon)?.label ?? ''}` : '圖片'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {layer && (
+        <section className="card mx-3 mt-2 p-3" aria-label="調整圖層">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-bold text-ocean">調整圖層</p>
+            <div className="flex gap-1">
+              <button className="grid h-9 w-9 place-items-center rounded-full text-red-700 hover:bg-red-50" onClick={() => removeLayer(layer.id)} aria-label="刪除圖層">
+                <Trash2 size={16} />
+              </button>
+              <button className="grid h-9 w-9 place-items-center rounded-full hover:bg-black/5" onClick={() => setSel(null)} aria-label="完成">
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+          {layer.kind === 'text' && (
+            <input value={layer.text ?? ''} maxLength={24} onChange={(e) => patchLayer(layer.id, { text: e.target.value })} aria-label="文字內容" className="mt-2 h-11 w-full rounded-xl border border-black/10 px-3" />
+          )}
+          <Range label="左右" v={layer.x} min={0} max={1} step={0.01} on={(x) => patchLayer(layer.id, { x })} />
+          <Range label="上下" v={layer.y} min={0} max={1} step={0.01} on={(y) => patchLayer(layer.id, { y })} />
+          <Range label="大小" v={layer.size} min={0.08} max={1.1} step={0.01} on={(size) => patchLayer(layer.id, { size })} />
+          <Range label="旋轉" v={layer.rotate ?? 0} min={-180} max={180} step={1} on={(rotate) => patchLayer(layer.id, { rotate })} />
+          {layer.kind !== 'image' && <Colors value={layer.color ?? '#FFFFFF'} on={(color) => patchLayer(layer.id, { color })} />}
+          {layer.kind === 'text' && (
+            <div className="seg mt-2">
+              {(
+                [
+                  ['sans', '黑體'],
+                  ['serif', '明體'],
+                  ['round', '圓體'],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} aria-pressed={layer.font === k} onClick={() => patchLayer(layer.id, { font: k })}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <nav className="mx-3 mt-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="設計項目">
+        {(
+          [
+            ['shape', '形狀'],
+            ['bg', '背景'],
+            ['icon', '圖示'],
+            ['text', '文字'],
+            ['image', '圖片'],
+            ['pole', '旗桿'],
+          ] as [Panel, string][]
+        ).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={panel === k} onClick={() => setPanel(k)} className={`h-10 shrink-0 rounded-full px-4 text-sm font-bold ${panel === k ? 'bg-ocean text-white' : 'bg-black/5 text-muted'}`}>
+            {l}
+          </button>
+        ))}
+      </nav>
+
+      <section className="card mx-3 mt-2 p-3">
+        {panel === 'shape' && (
+          <div className="grid grid-cols-3 gap-2">
+            {SHAPES.map((s) => (
+              <button key={s.key} aria-pressed={d.shape === s.key} onClick={() => patch({ shape: s.key })} className={`rounded-xl border-2 p-1 text-xs font-bold ${d.shape === s.key ? 'border-sunset text-ocean' : 'border-transparent bg-black/[.03] text-muted'}`}>
+                <FlagImage design={{ ...d, shape: s.key, layers: [] }} pole={false} className="mx-auto h-12 w-16 object-contain" alt="" />
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {panel === 'bg' && (
+          <>
+            <div className="seg">
+              {BGS.map((b) => (
+                <button key={b.key} aria-pressed={d.bg === b.key} onClick={() => patch({ bg: b.key, colors: d.colors.length < 2 && b.key !== 'solid' ? [...d.colors, '#F7F6F2'] : d.colors })}>
+                  {b.label}
+                </button>
+              ))}
+            </div>
+            {d.colors.slice(0, d.bg === 'solid' ? 1 : 4).map((c, i) => (
+              <div key={i} className="mt-2">
+                <p className="text-xs font-bold text-muted">顏色 {i + 1}</p>
+                <Colors value={c} on={(v) => patch({ colors: d.colors.map((x, j) => (j === i ? v : x)) })} />
+              </div>
+            ))}
+            {d.bg !== 'solid' && d.bg !== 'duo' && d.colors.length < 4 && (
+              <button className="mt-2 text-sm font-semibold text-forest" onClick={() => patch({ colors: [...d.colors, '#D6AD60'] })}>
+                ＋ 加一個顏色
+              </button>
+            )}
+            {d.bg === 'gradient' && <Range label="漸層角度" v={d.angle ?? 135} min={0} max={360} step={5} on={(angle) => patch({ angle })} />}
+          </>
+        )}
+        {panel === 'icon' && (
+          <div className="grid grid-cols-4 gap-2">
+            {ICONS.map((ic) => (
+              <button key={ic.key} onClick={() => addLayer({ kind: 'icon', icon: ic.key as IconId, color: '#F7F6F2', x: 0.5, y: 0.5, size: 0.5 })} className="grid place-items-center gap-1 rounded-xl bg-black/[.03] py-2 text-xs font-semibold text-ocean" aria-label={`加入${ic.label}圖示`}>
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  {ICON_NODES[ic.key].map(([tag, attrs], i) => {
+                    const Tag = tag as 'path'
+                    return <Tag key={i} {...(attrs as object)} />
+                  })}
+                </svg>
+                {ic.label}
+              </button>
+            ))}
+          </div>
+        )}
+        {panel === 'text' && (
+          <button className="btn btn-ghost w-full" onClick={() => addLayer({ kind: 'text', text: '我的旅程', font: 'sans', color: '#F7F6F2', x: 0.5, y: 0.5, size: 0.2, weight: 800 })}>
+            <Type size={18} /> 加入文字
+          </button>
+        )}
+        {panel === 'image' && (
+          <>
+            <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
+            <button className="btn btn-ghost w-full" onClick={() => fileRef.current?.click()}>
+              <ImagePlus size={18} /> 上傳圖片（PNG／JPG／WebP）
+            </button>
+            <p className="mt-2 text-xs text-muted">圖片會在你的裝置上壓縮；64KB 以內的小圖可以同步到雲端，較大的照片只存在這台裝置。不支援 SVG。</p>
+          </>
+        )}
+        {panel === 'pole' && (
+          <div className="grid grid-cols-4 gap-2">
+            {POLES.map((p) => (
+              <button key={p.key} aria-pressed={d.pole === p.key} onClick={() => patch({ pole: p.key })} className={`rounded-xl border-2 py-2 text-xs font-bold ${d.pole === p.key ? 'border-sunset' : 'border-transparent bg-black/[.03]'}`}>
+                <span className="mx-auto mb-1 block h-8 w-2 rounded-full" style={{ background: `linear-gradient(90deg,${p.dark},${p.color},${p.dark})` }} />
+                {p.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div className="mx-3 mt-4 grid grid-cols-2 gap-2">
+        <button className="btn btn-primary" onClick={save}>
+          <Save size={18} /> 儲存
+        </button>
+        <button className="btn btn-ghost" onClick={exportPng}>
+          <Download size={18} /> 匯出透明 PNG
+        </button>
+        {id && (
+          <>
+            <button
+              className="btn btn-ghost"
+              onClick={async () => {
+                await setDefaultFlag(flag.id)
+                setFlag({ ...flag, isDefault: true })
+                refreshData()
+                notify('已設為預設旗幟', 'ok')
+              }}
+              disabled={flag.isDefault}
+            >
+              <Star size={18} /> {flag.isDefault ? '目前是預設旗幟' : '設為預設'}
+            </button>
+            <button
+              className="btn btn-ghost text-red-700"
+              onClick={async () => {
+                if (!confirm('刪除這面旗幟？已插旗的紀錄不會被刪除。')) return
+                await deleteFlag(flag.id)
+                refreshData()
+                nav('/me')
+              }}
+            >
+              <Trash2 size={18} /> 刪除
+            </button>
+          </>
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Range({ label, v, min, max, step, on }: { label: string; v: number; min: number; max: number; step: number; on: (v: number) => void }) {
+  return (
+    <label className="mt-2 flex items-center gap-3 text-xs font-bold text-muted">
+      <span className="w-14 shrink-0">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={v} onChange={(e) => on(Number(e.target.value))} className="w-full accent-sunset" />
+    </label>
+  )
+}
+
+function Colors({ value, on }: { value: string; on: (c: string) => void }) {
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      {PALETTE.map((c) => (
+        <button key={c} onClick={() => on(c)} aria-label={`顏色 ${c}`} aria-pressed={value.toUpperCase() === c} className={`h-8 w-8 rounded-full border ${value.toUpperCase() === c ? 'ring-2 ring-sunset ring-offset-2' : 'border-black/10'}`} style={{ background: c }} />
+      ))}
+      <label className="relative h-8 w-8 overflow-hidden rounded-full border border-black/10" style={{ background: 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' }} aria-label="自訂顏色">
+        <input type="color" value={value} onChange={(e) => on(e.target.value.toUpperCase())} className="absolute inset-0 opacity-0" />
+      </label>
+    </div>
+  )
+}

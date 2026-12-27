@@ -1,0 +1,180 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router'
+import { AlertTriangle, Crosshair, Loader2, Navigation, RefreshCw, Search } from 'lucide-react'
+import { useApp } from '../store/app'
+import { locateOnce, refreshNearby, startGuide, stopGuide } from '../services/location'
+import { formatDistance } from '../lib/geo'
+import { KIND_LABEL, searchByName } from '../services/attractions'
+import { wikiOf } from '../services/guide'
+import { RADII } from '../services/arrival'
+import { geoErrorText } from '../components/geoText'
+import SimPanel from '../components/SimPanel'
+import { openAttraction } from '../components/ArrivalSheet'
+import type { Attraction } from '../lib/types'
+
+export default function NearbyPage() {
+  const s = useApp()
+  const nav = useNavigate()
+  const [q, setQ] = useState('')
+  const [results, setResults] = useState<Attraction[] | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [searchErr, setSearchErr] = useState<string | null>(null)
+  const wiki = wikiOf(s.settings.guideLang)
+
+  const open = (a: Attraction) => {
+    openAttraction(a)
+    nav('/attraction')
+  }
+  const search = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!q.trim()) return
+    setSearching(true)
+    setSearchErr(null)
+    try {
+      setResults(await searchByName(q.trim(), wiki))
+    } catch (err) {
+      setSearchErr((err as Error).message)
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  return (
+    <main className="page" style={s.simSpot ? { paddingTop: 'calc(var(--safe-t) + 40px)' } : undefined}>
+      <h1 className="text-2xl font-black text-ocean">附近探索</h1>
+      <p className="mt-1 text-sm text-muted">景點資料來自維基百科與 Wikidata，距離依你的位置即時計算。</p>
+
+      <section className="card mt-4 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-bold text-ocean">行動導遊模式</p>
+            <p className="text-xs text-muted">{s.guideMode ? '持續定位中，靠近景點會跳出提示' : '開啟後，App 在前景時才會持續定位'}</p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={s.guideMode}
+            aria-label="行動導遊模式"
+            onClick={() => (s.guideMode ? stopGuide() : startGuide())}
+            className={`relative h-8 w-14 shrink-0 rounded-full transition ${s.guideMode ? 'bg-forest' : 'bg-black/15'}`}
+          >
+            <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-all ${s.guideMode ? 'left-7' : 'left-1'}`} />
+          </button>
+        </div>
+        <div className="mt-3">
+          <p className="mb-1 text-xs font-bold text-muted">偵測範圍</p>
+          <div className="seg" role="group" aria-label="偵測範圍">
+            {RADII.map((r) => (
+              <button key={r} aria-pressed={s.settings.radius === r} onClick={() => s.setSettings({ radius: r })}>
+                {r >= 1000 ? `${r / 1000}km` : `${r}m`}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="mt-3 text-[11px] leading-relaxed text-muted">iPhone 的網頁 App 在鎖定螢幕或切到背景時會停止定位，請保持 App 在前景。GPS 在室內、高樓間可能有數十公尺誤差。</p>
+      </section>
+
+      <div className="mt-4 flex gap-2">
+        <button className="btn btn-ocean flex-1" onClick={async () => !(await locateOnce()) && s.notify(geoErrorText(useApp.getState().geoError), 'error')} disabled={s.locating}>
+          {s.locating ? <Loader2 className="animate-spin" size={18} /> : <Crosshair size={18} />} 定位並找景點
+        </button>
+        <button className="btn btn-ghost" onClick={() => refreshNearby(true, wiki)} disabled={!s.position || s.nearbyStatus === 'loading'} aria-label="重新整理附近景點">
+          <RefreshCw size={18} />
+        </button>
+      </div>
+
+      {s.position && (
+        <p className="mt-2 text-xs text-muted">
+          {s.position.simulated ? `模擬位置：${s.simSpot}` : `定位精準度約 ${Math.round(s.position.accuracy)} 公尺`}
+          {s.lowAccuracy && <span className="ml-1 font-bold text-sunset">（精準度不足，暫不判定抵達）</span>}
+        </p>
+      )}
+      {s.geoError && !s.position && (
+        <p className="mt-3 flex gap-2 rounded-xl bg-sunset/10 p-3 text-sm text-ocean" role="alert">
+          <AlertTriangle size={18} className="shrink-0 text-sunset" /> {geoErrorText(s.geoError)}
+        </p>
+      )}
+
+      <section className="mt-4" aria-live="polite">
+        {s.nearbyStatus === 'loading' && (
+          <ul className="space-y-2" aria-label="載入中">
+            {[0, 1, 2].map((i) => (
+              <li key={i} className="card h-20 animate-pulse bg-white/70" />
+            ))}
+          </ul>
+        )}
+        {s.nearbyStatus === 'error' && (
+          <div className="card p-4 text-sm" role="alert">
+            <p className="font-bold text-ocean">景點查詢失敗</p>
+            <p className="mt-1 text-muted">{s.nearbyError}</p>
+            <button className="btn btn-ghost mt-3" onClick={() => refreshNearby(true, wiki)}>
+              再試一次
+            </button>
+          </div>
+        )}
+        {s.nearbyStatus === 'ok' && s.nearby.length === 0 && (
+          <div className="card p-4 text-sm text-muted">附近沒有找到維基百科收錄的景點。可以擴大偵測範圍，或用下面的搜尋手動找景點。</div>
+        )}
+        {s.nearbyStatus === 'ok' && s.nearby.length > 0 && (
+          <ul className="space-y-2">
+            {[...s.nearby]
+              .sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0))
+              .slice(0, 30)
+              .map((a) => (
+                <AttractionRow key={a.id} a={a} onOpen={() => open(a)} />
+              ))}
+          </ul>
+        )}
+      </section>
+
+      <form onSubmit={search} className="mt-6" role="search">
+        <label htmlFor="q" className="text-sm font-bold text-ocean">
+          用名稱搜尋景點
+        </label>
+        <div className="mt-1 flex gap-2">
+          <input id="q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="例如：赤崁樓、清水寺" className="h-11 min-w-0 flex-1 rounded-xl border border-black/10 bg-white px-3" />
+          <button className="btn btn-ocean" disabled={searching} aria-label="搜尋">
+            {searching ? <Loader2 className="animate-spin" size={18} /> : <Search size={18} />}
+          </button>
+        </div>
+      </form>
+      {searchErr && <p className="mt-2 text-sm text-red-700" role="alert">{searchErr}</p>}
+      {results && (
+        <ul className="mt-3 space-y-2">
+          {results.length === 0 && <li className="text-sm text-muted">沒有找到有座標的條目。</li>}
+          {results.map((a) => (
+            <AttractionRow key={a.id} a={a} onOpen={() => open(a)} />
+          ))}
+        </ul>
+      )}
+      <SimPanel />
+    </main>
+  )
+}
+
+function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
+  return (
+    <li>
+      <button className="card flex w-full items-center gap-3 p-3 text-left" onClick={onOpen}>
+        {a.thumbnail ? (
+          <img src={a.thumbnail} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded-xl object-cover" referrerPolicy="no-referrer" />
+        ) : (
+          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-forest/10 text-forest">
+            <Navigation size={22} />
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-bold text-ocean">{a.title}</span>
+          <span className="mt-0.5 flex flex-wrap gap-1">
+            {a.kinds.slice(0, 2).map((k) => (
+              <span key={k} className="chip">
+                {KIND_LABEL[k]}
+              </span>
+            ))}
+          </span>
+          {a.description && <span className="mt-0.5 block truncate text-xs text-muted">{a.description}</span>}
+        </span>
+        {a.distance !== undefined && <span className="shrink-0 text-sm font-bold text-forest">{formatDistance(a.distance)}</span>}
+      </button>
+    </li>
+  )
+}

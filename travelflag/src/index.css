@@ -1,0 +1,180 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-ocean: #102d46;
+  --color-ocean-2: #0b2236;
+  --color-forest: #26766b;
+  --color-sunset: #f28c52;
+  --color-sunset-2: #e0763a;
+  --color-warm: #f7f6f2;
+  --color-gold: #d6ad60;
+  --color-ink: #1c2a36;
+  --color-muted: #5f6b76;
+  --font-sans: 'Inter', 'Noto Sans TC', system-ui, -apple-system, 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --nav-h: calc(64px + var(--safe-b));
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--color-warm);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+button,
+[role='button'] {
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 3px solid var(--color-sunset);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+/* 星空背景（在地球後方；MapLibre 畫布外圍是透明的） */
+.stars {
+  background:
+    radial-gradient(1px 1px at 12% 18%, #fff9 50%, transparent 51%),
+    radial-gradient(1px 1px at 72% 12%, #fff8 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 35% 64%, #fffa 50%, transparent 51%),
+    radial-gradient(1px 1px at 88% 44%, #fff7 50%, transparent 51%),
+    radial-gradient(1px 1px at 52% 32%, #fff6 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 20% 84%, #fff8 50%, transparent 51%),
+    radial-gradient(1px 1px at 64% 78%, #fff6 50%, transparent 51%),
+    radial-gradient(1px 1px at 92% 88%, #fff7 50%, transparent 51%),
+    radial-gradient(1px 1px at 6% 50%, #fff6 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 44% 8%, #fff9 50%, transparent 51%),
+    radial-gradient(ellipse at 50% 120%, #174a4e 0%, #102d46 45%, #0a1c2c 100%);
+  background-size: 340px 340px, 280px 280px, 420px 420px, 300px 300px, 260px 260px, 380px 380px, 320px 320px, 360px 360px, 240px 240px, 400px 400px, 100% 100%;
+}
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
+}
+.maplibregl-ctrl-bottom-right {
+  bottom: calc(var(--nav-h) + 4px) !important;
+}
+
+.me-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #3b82f6;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 6px #3b82f633, 0 2px 6px #0004;
+}
+.me-dot.sim {
+  background: #f28c52;
+  box-shadow: 0 0 0 6px #f28c5244, 0 2px 6px #0004;
+}
+
+.card {
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px #102d460d, 0 6px 20px #102d4612;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 15px;
+  transition: transform 0.12s, background 0.15s, opacity 0.15s;
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.btn-primary {
+  background: var(--color-sunset);
+  color: #fff;
+}
+.btn-primary:hover {
+  background: var(--color-sunset-2);
+}
+.btn-ocean {
+  background: var(--color-ocean);
+  color: #fff;
+}
+.btn-ghost {
+  background: #102d460d;
+  color: var(--color-ocean);
+}
+.btn-ghost:hover {
+  background: #102d4617;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #26766b14;
+  color: var(--color-forest);
+}
+.seg {
+  display: flex;
+  background: #102d460d;
+  border-radius: 12px;
+  padding: 3px;
+}
+.seg > button {
+  flex: 1;
+  min-height: 38px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-muted);
+}
+.seg > button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--color-ocean);
+  box-shadow: 0 1px 3px #0002;
+}
+.page {
+  min-height: 100%;
+  padding: calc(var(--safe-t) + 16px) 16px calc(var(--nav-h) + 24px);
+  max-width: 720px;
+  margin: 0 auto;
+}
+.sim-banner {
+  background: repeating-linear-gradient(-45deg, #f28c52, #f28c52 10px, #e0763a 10px, #e0763a 20px);
+}
+.prose-guide p {
+  line-height: 1.85;
+  margin: 0 0 0.9em;
+}
+.prose-guide .now {
+  background: #f28c5222;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

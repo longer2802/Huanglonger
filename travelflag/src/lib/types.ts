@@ -1,0 +1,96 @@
+export type Lang = 'zh-TW' | 'en-US' | 'ja-JP'
+export const GUIDE_LANGS: { code: Lang; wiki: 'zh' | 'en' | 'ja'; label: string; short: string }[] = [
+  { code: 'zh-TW', wiki: 'zh', label: '繁體中文', short: '中' },
+  { code: 'en-US', wiki: 'en', label: 'English', short: 'EN' },
+  { code: 'ja-JP', wiki: 'ja', label: '日本語', short: '日' },
+]
+/** 架構預留：之後加入只要補上 wiki 語言代碼 */
+export const FUTURE_LANGS = ['ko-KR', 'fr-FR', 'es-ES', 'de-DE', 'it-IT'] as const
+
+export type AttractionKind =
+  | 'heritage' | 'historic' | 'temple' | 'shrine' | 'church' | 'castle' | 'museum' | 'gallery' | 'building'
+  | 'park' | 'mountain' | 'lake' | 'coast' | 'landmark' | 'nature' | 'district' | 'other'
+
+export interface Attraction {
+  /** 有 Wikidata 時是 QID，否則是 wiki:<lang>:<pageid> */
+  id: string
+  qid?: string
+  title: string // 依偏好語言的標題
+  titles: Partial<Record<'zh' | 'en' | 'ja' | string, string>> // sitelinks
+  localTitle?: string // 當地語言原名
+  lat: number
+  lon: number
+  distance?: number // 公尺
+  kinds: AttractionKind[]
+  score: number
+  sitelinkCount: number
+  description?: string
+  countryQid?: string
+  countryCode?: string
+  adminQid?: string
+  thumbnail?: string
+  /** 大型景點（公園、城堡）允許的有效範圍 */
+  radius?: number
+  source: { lang: string; pageid: number; url: string }
+}
+
+export type Mood = 'happy' | 'amazed' | 'relaxed' | 'moved' | 'tired' | 'excited'
+export type VisitType = 'gps' | 'manual' | 'custom'
+
+export interface Visit {
+  id: string
+  attractionId: string
+  wikidataQid?: string
+  attractionName: string
+  localName?: string
+  countryCode?: string
+  countryName?: string
+  adminRegion?: string
+  city?: string
+  continent?: string
+  latitude: number
+  longitude: number
+  flagId: string
+  visitedAt: number
+  localDate: string // YYYY-MM-DD
+  timeZone: string
+  createdAt: number
+  updatedAt: number
+  note?: string
+  mood?: Mood
+  visitType: VisitType
+  sourceUrl?: string
+  kinds?: AttractionKind[]
+  accuracy?: number
+  photoLocal?: boolean
+  schemaVersion: number
+  deleted?: boolean
+}
+
+export interface Favorite {
+  id: string
+  attractionId: string
+  title: string
+  latitude: number
+  longitude: number
+  lang?: string
+  sourceUrl?: string
+  createdAt: number
+  updatedAt: number
+  schemaVersion: number
+  deleted?: boolean
+}
+
+export interface GuideHistory {
+  id: string
+  attractionId: string
+  title: string
+  lang: string
+  length?: string
+  listenedAt: number
+  createdAt: number
+  updatedAt: number
+  schemaVersion: number
+}
+
+export const SCHEMA_VERSION = 1

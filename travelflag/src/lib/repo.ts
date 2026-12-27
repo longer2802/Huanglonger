@@ -1,0 +1,144 @@
+import { newFlag, type Flag, type FlagAsset } from '../flags/model'
+import { db, space, type Coll } from './db'
+import { SCHEMA_VERSION, type Favorite, type GuideHistory, type Visit } from './types'
+import { rid } from '../flags/model'
+
+/**
+ * 資料存取：一律先寫本機（IndexedDB），再把變更排入 outbox，登入且上線時同步到 Firestore。
+ * 刪除採「軟刪除」（deleted=true），讓其他裝置也能同步到刪除。
+ */
+let onChange: (() => void) | null = null
+export const setSyncKick = (f: () => void) => (onChange = f)
+
+async function enqueue(coll: Coll, docId: string, op: 'put' | 'delete' = 'put') {
+  // 模擬模式與訪客模式的資料不會上傳
+  if (!space().startsWith('u_')) return
+  await db().outbox.put({ key: `${coll}/${docId}`, coll, docId, op, at: Date.now(), tries: 0 })
+  onChange?.()
+}
+
+// ── 旗幟 ──
+export async function listFlags(): Promise<Flag[]> {
+  const all = await db().flags.toArray()
+  return all.filter((f) => !f.deleted).sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault) || b.updatedAt - a.updatedAt)
+}
+export async function getFlag(id: string) {
+  const f = await db().flags.get(id)
+  return f && !f.deleted ? f : undefined
+}
+export async function saveFlag(f: Flag) {
+  const v = { ...f, updatedAt: Date.now() }
+  await db().flags.put(v)
+  await enqueue('flags', v.id)
+  return v
+}
+export async function setDefaultFlag(id: string) {
+  const all = await db().flags.toArray()
+  for (const f of all) {
+    const want = f.id === id
+    if (!!f.isDefault !== want) await saveFlag({ ...f, isDefault: want })
+  }
+}
+export async function deleteFlag(id: string) {
+  const f = await db().flags.get(id)
+  if (!f) return
+  await saveFlag({ ...f, deleted: true, isDefault: false })
+}
+export async function defaultFlag(): Promise<Flag> {
+  const list = await listFlags()
+  if (list.length) return list.find((f) => f.isDefault) ?? list[0]
+  const f = { ...newFlag('我的第一面旗'), isDefault: true }
+  return saveFlag(f)
+}
+
+// ── 自訂圖案 ──
+export async function saveAsset(a: FlagAsset) {
+  await db().flagAssets.put(a)
+  if (!a.localOnly) await enqueue('flagAssets', a.id)
+}
+export async function assetMap(ids?: string[]): Promise<Record<string, string>> {
+  const rows = ids ? await db().flagAssets.bulkGet(ids) : await db().flagAssets.toArray()
+  const out: Record<string, string> = {}
+  for (const r of rows) if (r && !r.deleted) out[r.id] = r.dataUrl
+  return out
+}
+
+// ── 旅行紀錄 ──
+export async function listVisits(): Promise<Visit[]> {
+  const all = await db().visits.orderBy('visitedAt').reverse().toArray()
+  return all.filter((v) => !v.deleted)
+}
+export async function getVisit(id: string) {
+  const v = await db().visits.get(id)
+  return v && !v.deleted ? v : undefined
+}
+export async function addVisit(v: Omit<Visit, 'id' | 'createdAt' | 'updatedAt' | 'schemaVersion'>): Promise<Visit> {
+  const now = Date.now()
+  const visit: Visit = { ...v, id: 'v_' + rid(), createdAt: now, updatedAt: now, schemaVersion: SCHEMA_VERSION }
+  await db().visits.put(visit)
+  await enqueue('visits', visit.id)
+  return visit
+}
+export async function updateVisit(id: string, patch: Partial<Pick<Visit, 'note' | 'mood' | 'flagId' | 'photoLocal'>>) {
+  const v = await db().visits.get(id)
+  if (!v) return
+  await db().visits.put({ ...v, ...patch, updatedAt: Date.now() })
+  await enqueue('visits', id)
+}
+export async function deleteVisit(id: string) {
+  const v = await db().visits.get(id)
+  if (!v) return
+  await db().visits.put({ ...v, deleted: true, updatedAt: Date.now() })
+  await enqueue('visits', id)
+}
+/** 今天是否已在這個景點插過旗（避免重複） */
+export async function visitedToday(attractionId: string, localDate: string) {
+  const list = await db().visits.where('attractionId').equals(attractionId).toArray()
+  return list.some((v) => !v.deleted && v.localDate === localDate)
+}
+
+// ── 收藏 ──
+export async function listFavorites(): Promise<Favorite[]> {
+  return (await db().favorites.toArray()).filter((f) => !f.deleted).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+export async function toggleFavorite(f: Omit<Favorite, 'id' | 'createdAt' | 'updatedAt' | 'schemaVersion'>): Promise<boolean> {
+  const id = 'fav_' + f.attractionId.replace(/[^A-Za-z0-9]/g, '_').slice(0, 56)
+  const old = await db().favorites.get(id)
+  const now = Date.now()
+  const on = !old || !!old.deleted
+  await db().favorites.put({ ...(old ?? { createdAt: now }), ...f, id, updatedAt: now, schemaVersion: SCHEMA_VERSION, deleted: !on })
+  await enqueue('favorites', id)
+  return on
+}
+export async function isFavorite(attractionId: string) {
+  const id = 'fav_' + attractionId.replace(/[^A-Za-z0-9]/g, '_').slice(0, 56)
+  const f = await db().favorites.get(id)
+  return !!f && !f.deleted
+}
+
+// ── 導覽紀錄 ──
+export async function addHistory(h: Omit<GuideHistory, 'id' | 'createdAt' | 'updatedAt' | 'schemaVersion' | 'listenedAt'>) {
+  const now = Date.now()
+  const id = 'h_' + rid()
+  await db().guideHistory.put({ ...h, id, listenedAt: now, createdAt: now, updatedAt: now, schemaVersion: SCHEMA_VERSION })
+  // 只保留最近 100 筆
+  const n = await db().guideHistory.count()
+  if (n > 100) await db().guideHistory.bulkDelete(await db().guideHistory.orderBy('listenedAt').limit(n - 100).primaryKeys())
+  await enqueue('guideHistory', id)
+}
+export const listHistory = () => db().guideHistory.orderBy('listenedAt').reverse().limit(30).toArray()
+
+/** 匯出全部本機資料（JSON） */
+export async function exportAll() {
+  const d = db()
+  return {
+    app: 'TravelFlag',
+    exportedAt: new Date().toISOString(),
+    schemaVersion: SCHEMA_VERSION,
+    flags: await d.flags.toArray(),
+    flagAssets: (await d.flagAssets.toArray()).map((a) => ({ ...a })),
+    visits: await d.visits.toArray(),
+    favorites: await d.favorites.toArray(),
+    guideHistory: await d.guideHistory.toArray(),
+  }
+}

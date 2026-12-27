@@ -1,0 +1,182 @@
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { Award, Building2, Castle, Crown, Earth, Flag, Globe, Landmark, Loader2, Map as MapIcon, MapPin, Mountain, Share2, Sparkles, type LucideIcon } from 'lucide-react'
+
+const ICONS: Record<string, LucideIcon> = { Award, Building2, Castle, Crown, Earth, Flag, Globe, Landmark, Map: MapIcon, MapPin, Mountain, Sparkles }
+import { useData } from '../hooks/useData'
+import FlagImage from '../components/FlagImage'
+import { ACHIEVEMENTS, CONTINENTS, computeStats } from '../stats/passport'
+import { JP_PREFS, TW_COUNTIES, jpZh } from '../stats/regions'
+import { renderCard, shareOrDownload } from '../share/card'
+import { useApp } from '../store/app'
+
+type Tab = 'overview' | 'tw' | 'jp' | 'list'
+
+export default function PassportPage() {
+  const { visits, flags, flagMap, assets } = useData()
+  const s = useMemo(() => computeStats(visits), [visits])
+  const [tab, setTab] = useState<Tab>('overview')
+  const [busy, setBusy] = useState<string | null>(null)
+  const nav = useNavigate()
+  const notify = useApp((x) => x.notify)
+  const flag = flags.find((f) => f.isDefault) ?? flags[0]
+
+  const share = async (ratio: '9:16' | '1:1') => {
+    if (!flag) return notify('請先設計一面旗幟', 'error')
+    setBusy(ratio)
+    try {
+      await document.fonts?.ready
+      const last = visits[0]
+      const c = await renderCard({ ratio, flag: flag.design, assets, stats: s, highlight: last ? { name: last.attractionName, date: last.localDate, country: last.countryName } : undefined })
+      const r = await shareOrDownload(c, `travelflag-${ratio === '9:16' ? 'story' : 'post'}.png`)
+      if (r === 'downloaded') notify('分享卡已下載', 'ok')
+    } catch (e) {
+      notify('分享卡產生失敗：' + (e as Error).message, 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <main className="page">
+      <h1 className="text-2xl font-black text-ocean">旅行護照</h1>
+      <section className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-ocean to-forest p-5 text-white shadow-lg">
+        <div className="flex items-center gap-3">
+          {flag && <FlagImage design={flag.design} assets={assets} className="h-16 w-20 object-contain" />}
+          <div>
+            <p className="text-xs tracking-widest text-gold">TRAVELFLAG PASSPORT</p>
+            <p className="text-lg font-extrabold">我的旅行足跡</p>
+          </div>
+        </div>
+        <dl className="mt-4 grid grid-cols-4 gap-2 text-center">
+          {[
+            ['插旗', s.total],
+            ['國家', s.countries.length],
+            ['城市', s.cities.length],
+            ['洲', s.continents.filter((c) => c !== 'AN').length],
+          ].map(([k, v]) => (
+            <div key={k} className="rounded-2xl bg-white/10 py-2">
+              <dd className="text-2xl font-black">{v}</dd>
+              <dt className="text-[11px] text-white/75">{k}</dt>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-3 text-[11px] text-white/70">
+          GPS 抵達 {s.gps} 次・手動補登 {s.manual} 次{s.firstAt && `・第一次插旗 ${new Date(s.firstAt).toLocaleDateString('zh-TW')}`}
+        </p>
+      </section>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button className="btn btn-ghost" onClick={() => share('9:16')} disabled={!!busy}>
+          {busy === '9:16' ? <Loader2 className="animate-spin" size={16} /> : <Share2 size={16} />} 限時動態 9:16
+        </button>
+        <button className="btn btn-ghost" onClick={() => share('1:1')} disabled={!!busy}>
+          {busy === '1:1' ? <Loader2 className="animate-spin" size={16} /> : <Share2 size={16} />} 貼文 1:1
+        </button>
+      </div>
+
+      <div className="seg mt-5" role="tablist">
+        {(
+          [
+            ['overview', '成就'],
+            ['tw', '台灣'],
+            ['jp', '日本'],
+            ['list', '紀錄'],
+          ] as [Tab, string][]
+        ).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => setTab(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'overview' && (
+        <>
+          <section className="card mt-3 p-4">
+            <h2 className="font-bold text-ocean">五大洲</h2>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {CONTINENTS.map((c) => (
+                <span key={c.code} className={`rounded-full px-3 py-1 text-sm font-semibold ${s.continents.includes(c.code) ? 'bg-forest text-white' : 'bg-black/5 text-muted'}`}>
+                  {c.label}
+                </span>
+              ))}
+            </div>
+            {s.byCountry.length > 0 && (
+              <>
+                <h2 className="mt-4 font-bold text-ocean">國家</h2>
+                <ul className="mt-1 text-sm">
+                  {s.byCountry.map((c) => (
+                    <li key={c.code} className="flex justify-between border-b border-black/5 py-1.5">
+                      <span>{c.name}</span>
+                      <span className="font-bold text-forest">{c.count} 面旗</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+          <ul className="mt-3 grid grid-cols-2 gap-2">
+            {ACHIEVEMENTS.map((a) => {
+              const [x, y] = a.progress(s)
+              const done = x >= y
+              const Icon = ICONS[a.icon] ?? Award
+              return (
+                <li key={a.id} className={`card p-3 ${done ? '' : 'opacity-70'}`}>
+                  <span className={`grid h-10 w-10 place-items-center rounded-full ${done ? 'bg-gold text-white' : 'bg-black/5 text-muted'}`}>
+                    <Icon size={20} />
+                  </span>
+                  <p className="mt-2 text-sm font-extrabold text-ocean">{a.title}</p>
+                  <p className="text-[11px] text-muted">{a.desc}</p>
+                  <div className="mt-2 h-1.5 rounded-full bg-black/5" role="progressbar" aria-valuemin={0} aria-valuemax={y} aria-valuenow={x} aria-label={a.title}>
+                    <div className={`h-full rounded-full ${done ? 'bg-gold' : 'bg-forest'}`} style={{ width: `${(x / y) * 100}%` }} />
+                  </div>
+                  <p className="mt-1 text-right text-[11px] font-bold text-muted">
+                    {x} / {y}
+                  </p>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+
+      {tab === 'tw' && <RegionGrid title={`台灣縣市 ${s.tw.length} / 22`} all={TW_COUNTIES} done={s.tw} label={(x) => x} />}
+      {tab === 'jp' && <RegionGrid title={`日本都道府縣 ${s.jp.length} / 47`} all={JP_PREFS} done={s.jp} label={jpZh} />}
+      {tab === 'list' && (
+        <ul className="mt-3 space-y-2">
+          {!visits.length && <li className="card p-4 text-sm text-muted">還沒有插旗紀錄。</li>}
+          {visits.map((v) => (
+            <li key={v.id}>
+              <button className="card flex w-full items-center gap-3 p-3 text-left" onClick={() => nav(`/visit/${v.id}`)}>
+                {flagMap[v.flagId] && <FlagImage design={flagMap[v.flagId].design} assets={assets} className="h-10 w-12 shrink-0 object-contain" />}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-bold text-ocean">{v.attractionName}</span>
+                  <span className="block text-xs text-muted">
+                    {[v.countryName, v.adminRegion].filter(Boolean).join('・')}・{v.localDate}
+                  </span>
+                </span>
+                <span className={`chip ${v.visitType === 'gps' ? '' : '!bg-black/5 !text-muted'}`}>{v.visitType === 'gps' ? 'GPS' : '補登'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  )
+}
+
+function RegionGrid({ title, all, done, label }: { title: string; all: string[]; done: string[]; label: (x: string) => string }) {
+  return (
+    <section className="card mt-3 p-4">
+      <h2 className="font-bold text-ocean">{title}</h2>
+      <ul className="mt-2 grid grid-cols-3 gap-1.5 sm:grid-cols-4">
+        {all.map((r) => (
+          <li key={r} className={`rounded-xl px-2 py-2 text-center text-[13px] font-semibold ${done.includes(r) ? 'bg-forest text-white' : 'bg-black/[.04] text-muted'}`}>
+            {label(r)}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-[11px] text-muted">縣市依 Wikidata 的行政區資料判斷；資料不完整的景點可能無法對應到縣市。</p>
+    </section>
+  )
+}

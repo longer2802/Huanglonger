@@ -1,0 +1,144 @@
+import { expect, test, type Page } from '@playwright/test'
+import { mockWiki, SPOT } from './fixtures'
+
+const nav = (p: Page, label: string) => p.getByRole('navigation', { name: '主要導覽' }).getByRole('link', { name: label }).click()
+
+async function noHorizontalOverflow(p: Page) {
+  const [sw, cw] = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+  expect(sw).toBeLessThanOrEqual(cw + 1)
+}
+
+test.describe('TravelFlag', () => {
+  test('3D 地球載入：WebGL 畫布、OpenStreetMap 版權標示、控制按鈕', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible({ timeout: 20000 })
+    await expect(page.locator('.maplibregl-ctrl-attrib')).toContainText('OpenStreetMap')
+    await expect(page.getByRole('button', { name: '回到地球全景' })).toBeVisible()
+    await page.getByRole('button', { name: '切換成 2D 平面地圖' }).click()
+    await expect(page.getByRole('button', { name: '切換成 3D 地球' })).toBeVisible()
+    await expect(page.getByText('地球上還沒有你的旗幟')).toBeVisible()
+  })
+
+  test('底部導覽五個分頁都能開啟、沒有水平捲動', async ({ page }) => {
+    await page.goto('/')
+    for (const [label, heading] of [
+      ['附近探索', '附近探索'],
+      ['插旗', '插旗'],
+      ['旅行護照', '旅行護照'],
+      ['我的', '我的'],
+    ]) {
+      await nav(page, label)
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+      await noHorizontalOverflow(page)
+    }
+  })
+
+  test('旗幟設計：換形狀、加文字、復原／重做、儲存、匯出透明 PNG', async ({ page }) => {
+    await page.goto('/designer')
+    await page.getByRole('button', { name: '盾牌' }).click()
+    await expect(page.getByRole('button', { name: '盾牌' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '復原' }).click()
+    await expect(page.getByRole('button', { name: '燕尾旗' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: '重做' }).click()
+    await expect(page.getByRole('button', { name: '盾牌' })).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('tab', { name: '文字' }).click()
+    await page.getByRole('button', { name: '加入文字' }).click()
+    await page.getByLabel('文字內容').fill('<b>台南</b>')
+    await page.getByLabel('旗幟名稱').fill('測試旗幟')
+    await page.getByRole('button', { name: '儲存', exact: true }).click()
+    await expect(page.getByText('旗幟已儲存')).toBeVisible()
+    const dl = page.waitForEvent('download')
+    await page.getByRole('button', { name: '匯出透明 PNG' }).click()
+    const file = await dl
+    expect(file.suggestedFilename()).toMatch(/^travelflag-flag-[a-z0-9]{6}\.png$/)
+    const buf = await (await file.createReadStream()).toArray()
+    const png = Buffer.concat(buf)
+    expect(png.subarray(1, 4).toString()).toBe('PNG')
+    expect(png[25]).toBe(6) // color type 6 = RGBA（透明背景）
+  })
+
+  test('手動補登插旗：搜尋景點 → 確認 → 護照統計更新', async ({ page }) => {
+    await mockWiki(page)
+    await page.goto('/plant')
+    await page.getByLabel('搜尋景點名稱').fill('搜尋景點')
+    await page.getByRole('button', { name: '搜尋' }).click()
+    await page.getByRole('button', { name: /搜尋景點（測試）/ }).click()
+    await expect(page.getByText('沒有定位資料，將記錄為「手動補登」')).toBeVisible()
+    await page.getByRole('button', { name: /感動/ }).click()
+    await page.getByLabel('旅行筆記').fill('測試筆記')
+    await page.getByRole('button', { name: '確認插旗' }).click()
+    await expect(page.getByRole('heading', { name: '插旗成功！' })).toBeVisible()
+    await page.getByRole('button', { name: '查看紀錄' }).click()
+    await expect(page.getByText('手動補登')).toBeVisible()
+    await expect(page.getByText('臺灣・臺南市')).toBeVisible()
+    await nav(page, '旅行護照')
+    await page.getByRole('tab', { name: '台灣' }).click()
+    await expect(page.getByText('台灣縣市 1 / 22')).toBeVisible()
+  })
+
+  test('定位權限被拒絕時顯示說明', async ({ page, context }) => {
+    await context.clearPermissions()
+    await page.goto('/nearby')
+    await page.evaluate(() => {
+      navigator.geolocation.getCurrentPosition = (_ok, err) => err?.({ code: 1, message: 'denied', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError)
+    })
+    await page.getByRole('button', { name: '定位並找景點' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: '定位權限被拒絕' }).first()).toBeVisible()
+  })
+
+  test('允許定位 → 附近景點（測試資料）→ 語音導覽頁顯示文章與來源授權', async ({ page, context }) => {
+    await mockWiki(page)
+    await context.grantPermissions(['geolocation'])
+    await context.setGeolocation({ latitude: SPOT.lat, longitude: SPOT.lon, accuracy: 20 })
+    await page.goto('/nearby')
+    await page.getByRole('button', { name: '定位並找景點' }).click()
+    await expect(page.getByText('定位精準度約 20 公尺')).toBeVisible()
+    await page.getByRole('button', { name: /測試塔（測試）/ }).click()
+    await expect(page.getByRole('heading', { name: '測試塔（測試）' })).toBeVisible()
+    await expect(page.getByText('這裡是測試塔（測試）。')).toBeVisible()
+    await expect(page.getByText('測試書目')).toHaveCount(0) // 參考資料不朗讀
+    await expect(page.getByText('CC BY-SA 4.0')).toBeVisible()
+    // 沒有日文條目：明確告知，不用其他語言冒充
+    await page.getByRole('button', { name: /日本語/ }).click()
+    await expect(page.getByText(/沒有日本語版維基百科條目/)).toBeVisible()
+    await page.getByRole('button', { name: /English/ }).click()
+    await expect(page.getByText(/This is Test Tower \(fixture\)/)).toBeVisible()
+  })
+
+  test('開發者模擬：抵達提示 → 插旗存在獨立測試空間，不會出現在正式紀錄', async ({ page }) => {
+    await mockWiki(page)
+    await page.goto('/me')
+    await page.getByText('開發者 GPS 模擬').click()
+    await page.getByRole('button', { name: '台北101' }).click()
+    await expect(page.getByRole('status').filter({ hasText: '開發者模擬模式' })).toBeVisible()
+    const sheet = page.getByRole('dialog', { name: '你已抵達景點' })
+    await expect(sheet).toBeVisible({ timeout: 15000 })
+    await sheet.getByRole('button', { name: /插旗/ }).first().click()
+    await expect(page.getByText(/GPS 確認抵達/)).toBeVisible()
+    await page.getByRole('button', { name: '確認插旗' }).click()
+    await expect(page.getByText('（模擬模式測試紀錄）')).toBeVisible()
+    await nav(page, '旅行護照')
+    await expect(page.locator('dd').first()).toHaveText('1')
+    await nav(page, '我的')
+    await page.getByText('開發者 GPS 模擬').click()
+    await page.getByRole('button', { name: '結束模擬' }).click()
+    await nav(page, '旅行護照')
+    await expect(page.locator('dd').first()).toHaveText('0')
+  })
+
+  test('正式建置：預設關閉開發者模擬', async ({ page }) => {
+    await page.goto('http://localhost:4320/me')
+    await expect(page.getByRole('heading', { name: '我的', exact: true })).toBeVisible()
+    await expect(page.getByTestId('sim-panel')).toHaveCount(0)
+  })
+
+  test('維基百科限流（429）時顯示可理解的錯誤', async ({ page, context }) => {
+    await mockWiki(page, { fail: 429 })
+    await context.grantPermissions(['geolocation'])
+    await context.setGeolocation({ latitude: SPOT.lat, longitude: SPOT.lon, accuracy: 20 })
+    await page.goto('/nearby')
+    await page.getByRole('button', { name: '定位並找景點' }).click()
+    await expect(page.getByText('景點查詢失敗')).toBeVisible({ timeout: 30000 })
+    await expect(page.getByText(/查詢太頻繁/)).toBeVisible()
+  })
+})
