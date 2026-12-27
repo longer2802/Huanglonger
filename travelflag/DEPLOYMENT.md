@@ -2,6 +2,8 @@
 
 ## 第一階段：Vercel（免費 Hobby 方案）＋本機資料，不需要 Firebase
 
+**正式網址：https://travelflag.vercel.app**（2026-12-27 部署，commit `9d06c8d`，本機模式、未啟用 Firebase）
+
 - Vercel 新增專案 → 匯入 GitHub 倉庫 `Huanglonger` → **Root Directory 設為 `travelflag`**。
 - 建置設定都在 `vercel.json`（`npm ci`、`npm run build`、輸出 `dist/`、SPA 轉址、CSP 等安全標頭、`sw.js` 不快取）。
 - 環境變數**全部留空**即可（`VITE_ENABLE_FIREBASE` 沒設定＝本機模式）。`VITE_DEV_SIM` 正式版務必留空。
