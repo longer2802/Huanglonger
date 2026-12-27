@@ -139,3 +139,14 @@ describe('OpenStreetMap 地址與類型', () => {
     expect(osmKind('highway', 'residential')).toBeNull()
   })
 })
+
+import { photoCandidates } from '../../src/components/AttractionPhoto'
+describe('景點照片網址（不需 API）', () => {
+  it('有 Wikidata 主要照片或 Commons 縮圖時，直接產生可載入的網址', () => {
+    const r = photoCandidates({ image: 'Chihkan Tower.jpg', thumbnail: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Chihkan_Tower.jpg/330px-Chihkan_Tower.jpg' })
+    expect(r.file).toBe('Chihkan Tower.jpg')
+    expect(r.urls[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Chihkan_Tower.jpg/960px-Chihkan_Tower.jpg')
+    expect(r.urls).toContain('https://commons.wikimedia.org/wiki/Special:FilePath/Chihkan_Tower.jpg?width=960')
+    expect(photoCandidates({}).urls).toHaveLength(0)
+  })
+})

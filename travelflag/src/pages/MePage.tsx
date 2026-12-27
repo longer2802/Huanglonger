@@ -224,7 +224,7 @@ export default function MePage() {
       <SimPanel />
 
       <footer className="mt-6 space-y-1 text-center text-[11px] leading-relaxed text-muted">
-        <p>TravelFlag 旅旗・我的行動導遊 v0.1</p>
+        <p>TravelFlag 旅旗・我的行動導遊 v0.1（版本 {__APP_VERSION__}・{new Date(__BUILD_TIME__).toLocaleString('zh-TW')}）</p>
         <p>
           景點與導覽內容：
           <a className="underline" href="https://www.wikipedia.org/" target="_blank" rel="noopener noreferrer">
