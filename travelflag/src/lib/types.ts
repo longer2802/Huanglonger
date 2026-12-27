@@ -30,6 +30,8 @@ export interface Attraction {
   countryCode?: string
   adminQid?: string
   thumbnail?: string
+  /** Wikidata P18 主要圖片（Commons 檔名） */
+  image?: string
   /** 大型景點（公園、城堡）允許的有效範圍 */
   radius?: number
   source: { lang: string; pageid: number; url: string }

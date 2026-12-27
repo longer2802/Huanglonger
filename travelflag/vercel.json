@@ -28,7 +28,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://upload.wikimedia.org https://tiles.openfreemap.org; worker-src 'self' blob:; child-src blob:; frame-src https://*.firebaseapp.com https://accounts.google.com; connect-src 'self' https://*.wikipedia.org https://www.wikidata.org https://tiles.openfreemap.org https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+          "value": "default-src 'self'; script-src 'self' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://upload.wikimedia.org https://tiles.openfreemap.org; worker-src 'self' blob:; child-src blob:; frame-src https://*.firebaseapp.com https://accounts.google.com; connect-src 'self' https://*.wikipedia.org https://www.wikidata.org https://commons.wikimedia.org https://tiles.openfreemap.org https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         }
       ]
     },

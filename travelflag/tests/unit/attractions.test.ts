@@ -68,3 +68,19 @@ describe('nearby()（使用測試假資料模擬 API 回應）', () => {
     expect(urls.find((u) => u.includes('ggscoord'))).toContain('ggscoord=25%7C121')
   })
 })
+
+import { commonsThumb } from '../../src/services/attractions'
+import { fileFromThumb, plain } from '../../src/services/photos'
+describe('景點照片', () => {
+  it('只接受 Wikimedia Commons 圖片（不轉用維基百科本地的非自由圖片）', () => {
+    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/330px-X.jpg')).toBeTruthy()
+    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/zh/a/ab/Logo.png')).toBeUndefined()
+  })
+  it('從縮圖網址取出 Commons 檔名', () => {
+    expect(fileFromThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Taipei_101%2C_2023.jpg/330px-Taipei_101%2C_2023.jpg')).toBe('Taipei_101,_2023.jpg')
+    expect(fileFromThumb('https://upload.wikimedia.org/wikipedia/commons/a/ab/X.png')).toBe('X.png')
+  })
+  it('作者欄位去掉 HTML', () => {
+    expect(plain('<a href="//x">王小明</a>&nbsp;(talk)')).toBe('王小明 (talk)')
+  })
+})

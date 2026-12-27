@@ -147,7 +147,11 @@ test.describe('TravelFlag', () => {
     await expect(page.getByRole('heading', { name: '測試塔（測試）' })).toBeVisible()
     await expect(page.getByText('這裡是測試塔（測試）。')).toBeVisible()
     await expect(page.getByText('測試書目')).toHaveCount(0) // 參考資料不朗讀
-    await expect(page.getByText('CC BY-SA 4.0')).toBeVisible()
+    await expect(page.getByText('CC BY-SA 4.0').first()).toBeVisible()
+    // 景點照片：來自 Wikimedia Commons，標示作者與授權
+    await expect(page.getByRole('img', { name: '測試塔（測試）' })).toBeVisible()
+    await expect(page.locator('figcaption')).toContainText('測試攝影師')
+    await expect(page.locator('figcaption')).toContainText('CC BY-SA 4.0')
     // 沒有日文條目：明確告知，不用其他語言冒充
     await page.getByRole('button', { name: /日本語/ }).click()
     await expect(page.getByText(/沒有日本語版維基百科條目/)).toBeVisible()

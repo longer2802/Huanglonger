@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowLeft, ExternalLink, Flag, Heart, Loader2, Pause, Play, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react'
 import { useApp } from '../store/app'
+import AttractionPhoto from '../components/AttractionPhoto'
 import { KIND_LABEL } from '../services/attractions'
 import { buildGuide, fetchArticle, LENGTHS, wikiOf, type Article, type Guide, type GuideLength } from '../services/guide'
 import { loadVoices, player, speechSupported, voicesFor, type PlayerState } from '../services/speech'
@@ -101,7 +102,7 @@ export default function AttractionPage() {
       <button className="btn btn-ghost -ml-2 h-10 min-h-0 px-3" onClick={() => nav(-1)}>
         <ArrowLeft size={18} /> 返回
       </button>
-      {a.thumbnail && <img src={a.thumbnail} alt="" className="mt-3 h-44 w-full rounded-2xl object-cover" referrerPolicy="no-referrer" />}
+      <AttractionPhoto a={a} />
       <h1 className="mt-3 text-2xl font-black text-ocean">{a.title}</h1>
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-muted">
         {a.kinds.map((k) => (

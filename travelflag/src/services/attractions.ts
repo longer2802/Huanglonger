@@ -76,7 +76,7 @@ interface GeoPage {
   description?: string
   thumbnail?: { source: string }
 }
-interface Entity {
+export interface Entity {
   id: string
   labels?: Record<string, { value: string }>
   descriptions?: Record<string, { value: string }>
@@ -91,7 +91,7 @@ async function geosearch(w: Wiki, lat: number, lon: number, radius: number, sign
   const url = `${wikiURL(w)}?${qs({
     action: 'query', format: 'json', formatversion: 2, origin: '*',
     generator: 'geosearch', ggscoord: `${coarse(lat)}|${coarse(lon)}`, ggsradius: Math.min(10000, Math.max(10, Math.round(radius))), ggslimit: 50,
-    prop: 'coordinates|pageprops|description|pageimages', ppprop: 'wikibase_item', piprop: 'thumbnail', pithumbsize: 400, pilimit: 50, colimit: 50,
+    prop: 'coordinates|pageprops|description|pageimages', ppprop: 'wikibase_item', piprop: 'thumbnail', pithumbsize: 330, pilimit: 50, colimit: 50,
     ...(w === 'zh' ? { variant: 'zh-tw' } : {}),
   })}`
   const r = await getJSON<{ query?: { pages?: GeoPage[] } }>(url, { signal, cacheMs: DAY })
@@ -109,9 +109,12 @@ export async function entities(ids: string[], signal?: AbortSignal, props = 'cla
   return out
 }
 
+/** 只使用 Wikimedia Commons 的自由授權圖片（維基百科本地上傳的圖片可能是非自由的合理使用圖片，不轉用） */
+export const commonsThumb = (u?: string) => (u && u.startsWith('https://upload.wikimedia.org/wikipedia/commons/') ? u : undefined)
+
 const claimIds = (e: Entity | undefined, p: string): string[] =>
   (e?.claims?.[p] ?? []).map((c) => (c.mainsnak.datavalue?.value as { id?: string } | undefined)?.id).filter((x): x is string => !!x)
-const claimStr = (e: Entity | undefined, p: string): string | undefined => {
+export const claimStr = (e: Entity | undefined, p: string): string | undefined => {
   const v = e?.claims?.[p]?.[0]?.mainsnak.datavalue?.value
   return typeof v === 'string' ? v : undefined
 }
@@ -210,7 +213,8 @@ export async function nearby(lat: number, lon: number, radius: number, prefer: W
       description: desc,
       countryQid: claimIds(e, 'P17')[0],
       adminQid: claimIds(e, 'P131')[0],
-      thumbnail: m.pages.find((x) => x.p.thumbnail)?.p.thumbnail?.source,
+      thumbnail: commonsThumb(m.pages.find((x) => commonsThumb(x.p.thumbnail?.source))?.p.thumbnail?.source),
+      image: claimStr(e, 'P18'),
       radius: Math.max(...finalKinds.map((k) => KIND_RADIUS[k] ?? 150)),
       score: score({ kinds: finalKinds, sitelinkCount, distance: d, hasDesc: !!desc, hasThumb: m.pages.some((x) => x.p.thumbnail), titles: Object.keys(titles).length }, radius),
       source: { lang: main.w, pageid: main.p.pageid, url: pageURL(main.w, main.p.title) },
@@ -259,7 +263,7 @@ export async function resolvePlace(a: Pick<Attraction, 'countryQid' | 'adminQid'
 export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSignal): Promise<Attraction[]> {
   const url = `${wikiURL(w)}?${qs({
     action: 'query', format: 'json', formatversion: 2, origin: '*', generator: 'search', gsrsearch: q, gsrlimit: 10,
-    prop: 'coordinates|pageprops|description|pageimages', ppprop: 'wikibase_item', piprop: 'thumbnail', pithumbsize: 400, colimit: 10,
+    prop: 'coordinates|pageprops|description|pageimages', ppprop: 'wikibase_item', piprop: 'thumbnail', pithumbsize: 330, colimit: 10,
     ...(w === 'zh' ? { variant: 'zh-tw' } : {}),
   })}`
   const r = await getJSON<{ query?: { pages?: (GeoPage & { index?: number })[] } }>(url, { signal, cacheMs: DAY })
@@ -287,7 +291,8 @@ export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSign
       description: p.description,
       countryQid: claimIds(e, 'P17')[0],
       adminQid: claimIds(e, 'P131')[0],
-      thumbnail: p.thumbnail?.source,
+      thumbnail: commonsThumb(p.thumbnail?.source),
+      image: claimStr(e, 'P18'),
       score: 0,
       source: { lang: w, pageid: p.pageid, url: pageURL(w, p.title) },
     }

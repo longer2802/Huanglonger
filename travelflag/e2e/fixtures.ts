@@ -28,7 +28,7 @@ export async function mockWiki(p: Page, opts: { geoEmpty?: boolean; fail?: numbe
     const P = (id: string) => [{ mainsnak: { datavalue: { value: { id } } } }]
     const S = (v: string) => [{ mainsnak: { datavalue: { value: v } } }]
     const all: Record<string, unknown> = {
-      Q9990001: { id: 'Q9990001', sitelinks: { zhwiki: { title: '測試塔（測試）' }, enwiki: { title: 'Test Tower (fixture)' } }, labels: { 'zh-tw': { value: '測試塔（測試）' } }, claims: { P31: P('Q11303'), P17: P('Q9990100'), P131: P('Q9990101') } },
+      Q9990001: { id: 'Q9990001', sitelinks: { zhwiki: { title: '測試塔（測試）' }, enwiki: { title: 'Test Tower (fixture)' } }, labels: { 'zh-tw': { value: '測試塔（測試）' } }, claims: { P31: P('Q11303'), P17: P('Q9990100'), P131: P('Q9990101'), P18: S('Test tower fixture.jpg') } },
       Q9990002: { id: 'Q9990002', sitelinks: { zhwiki: { title: '測試寺（測試）' } }, claims: { P31: P('Q44539'), P17: P('Q9990100'), P131: P('Q9990101') } },
       Q9990003: { id: 'Q9990003', sitelinks: { zhwiki: { title: '搜尋景點（測試）' } }, claims: { P31: P('Q839954'), P17: P('Q9990100'), P131: P('Q9990102') } },
       Q9990100: { id: 'Q9990100', labels: { 'zh-tw': { value: '臺灣' } }, claims: { P297: S('TW') } },
@@ -38,4 +38,16 @@ export async function mockWiki(p: Page, opts: { geoEmpty?: boolean; fail?: numbe
     const entities = Object.fromEntries(ids.filter((i) => all[i]).map((i) => [i, all[i]]))
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ entities }) })
   })
+  // Wikimedia Commons：照片資訊與圖片檔（測試用 1x1 PNG）
+  await p.route(/https:\/\/commons\.wikimedia\.org\/w\/api\.php.*/, (route) => {
+    const t = new URL(route.request().url()).searchParams.get('titles') ?? ''
+    const ok = t === 'File:Test tower fixture.jpg'
+    const body = ok
+      ? { query: { pages: [{ title: t, imageinfo: [{ mime: 'image/jpeg', thumburl: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Test_tower_fixture.jpg/960px-Test_tower_fixture.jpg', thumbwidth: 960, thumbheight: 640, descriptionurl: 'https://commons.wikimedia.org/wiki/File:Test_tower_fixture.jpg', extmetadata: { Artist: { value: '<a href="//x">測試攝影師</a>' }, LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' } } }] }] } }
+      : { query: { pages: [{ title: t, missing: true }] } }
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
+  })
+  await p.route(/https:\/\/upload\.wikimedia\.org\/.*/, (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }),
+  )
 }

@@ -156,7 +156,7 @@ function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
     <li>
       <button className="card flex w-full items-center gap-3 p-3 text-left" onClick={onOpen}>
         {a.thumbnail ? (
-          <img src={a.thumbnail} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded-xl object-cover" referrerPolicy="no-referrer" />
+          <img src={a.thumbnail} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded-xl object-cover" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
         ) : (
           <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-forest/10 text-forest">
             <Navigation size={22} />
