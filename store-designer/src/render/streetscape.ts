@@ -73,10 +73,10 @@ export function buildStreetscape(z: Zone, f: FacadeSettings, opts: { night: bool
     const fz = z.z0 - 0.06;
     if (f.storefront === "shutter") {
       // 鐵捲門：橫向肋條
-      const shM = mat("metal-matte", { color: f.frameColor === "#2f3432" ? "#b9bcbb" : f.frameColor, rough: 0.45, metal: 0.6 });
+      const shM = mat("metal-matte", { color: f.frameColor === "#2f3432" ? "#858b8d" : f.frameColor, rough: 0.45, metal: 0.6 });
       base.add(box(ow, oh, 0.03, shM, cx, 0, fz));
       const n = Math.floor(oh / 0.09);
-      const ribM = mat("metal-matte", { color: "#8f9392", rough: 0.5, metal: 0.6 });
+      const ribM = mat("metal-matte", { color: "#666c6e", rough: 0.5, metal: 0.6 });
       for (let i = 1; i < n; i++) base.add(box(ow, 0.012, 0.012, ribM, cx, i * 0.09, fz + 0.02, false));
       base.add(box(ow + 0.1, 0.32, 0.3, frameM, cx, oh, z.z0 - 0.1));
       base.add(box(0.3, 0.05, 0.04, mat("paint", { color: "#444" }), cx, 0.25, fz + 0.03, false));

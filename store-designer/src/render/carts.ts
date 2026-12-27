@@ -351,6 +351,12 @@ export function buildCart(o: SObj, ctx: BuildCtx): THREE.Group {
     // 白鐵面板分格
     for (let i = 1; i < 3; i++) Bb(g, 0.015, h - base - 0.06, 0.008, STEEL_D(), -w / 2 + (w * i) / 3, base + 0.03, d / 2 + 0.004);
     Bb(g, w + 0.06, 0.03, d + 0.06, STEEL_D(), 0, h - 0.03, 0);
+    // 品牌色腰帶與下緣：白鐵車體才不會跟背景的灰白色混在一起
+    if (p.band !== false) {
+      const bandM = surface("paint", p.bandColor || ctx.brand.primary);
+      Bb(g, w + 0.012, 0.07, d + 0.012, bandM, 0, h - 0.11, 0);
+      Bb(g, w + 0.012, 0.06, d + 0.012, bandM, 0, base, 0);
+    }
     // 玻璃展示櫃（後半部）
     if (p.glass !== false) {
       const gw = w - 0.1;

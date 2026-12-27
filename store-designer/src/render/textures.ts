@@ -1,3 +1,4 @@
+import { bold, readableOn } from "../core/color";
 /**
  * 圖片貼圖：使用者上傳的 Logo、菜單、照片（從 IndexedDB 讀取），
  * 以及用 Canvas 畫出來的招牌、菜單、占位 Logo。繁體中文用系統字型繪製。
@@ -315,8 +316,9 @@ export function drawSign(p: SignProps, b: Brand, wM: number, hM: number, logo: H
   c.width = W;
   c.height = H;
   const g = c.getContext("2d")!;
-  const bg = p.bg ?? b.primary;
-  const fg = p.fg ?? b.accent;
+  const bg = p.bg ?? bold(b.primary);
+  // 文字和底色太接近（例如淡黃底配白字）時，自動換成看得清楚的顏色
+  const fg = readableOn(bg, p.fg ?? b.accent);
   const font = FONT_STACK[b.font];
   if (!transparent) {
     if (p.style === "wood") {

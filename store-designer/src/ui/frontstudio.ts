@@ -1,3 +1,4 @@
+import { boldBrand, readableOn } from "../core/color";
 /**
  * 正面設計：只看店面正面（立面圖），點一下招牌、遮雨棚、門窗、門牌、燈、盆栽、立牌，
  * 就能從素材卡片直接替換，再調整文字、顏色、尺寸。改好按「完成・看 3D」看立體預覽。
@@ -254,7 +255,7 @@ function art(o: SObj, L: Look): string {
         return rect(-W / 2, -H, W, H, `fill="${fc}" rx="1"`) + (u ? `<image href="${u}" x="${n1(-W / 2 + 1.5)}" y="${n1(-H + 1.5)}" width="${n1(W - 3)}" height="${n1(H - 3)}" preserveAspectRatio="xMidYMid slice"/>` : `<text x="0" y="${n1(-H / 2)}" font-size="${n1(Math.min(H * 0.3, 24))}" fill="#fff" text-anchor="middle" dominant-baseline="central">選一張圖片</text>`);
       }
       const bg = p.bg ?? prim;
-      const fg = p.fg ?? b.accent;
+      const fg = readableOn(bg, p.fg ?? b.accent);
       const text = p.text || b.nameZh || "店名";
       const sub = p.sub ?? (b.nameEn || b.slogan || "");
       const size = (p.size ?? 100) / 100;
@@ -398,7 +399,7 @@ function art(o: SObj, L: Look): string {
       return rect(-W / 2, -H, W, 5, `fill="${o.color || "#c5a47e"}" rx="1"`) + rect(-W / 2 + 6, -H + 5, 4, H - 5, `fill="#6b5236"`) + rect(W / 2 - 10, -H + 5, 4, H - 5, `fill="#6b5236"`);
     case "flag": {
       const t = esc(p.text || b.nameZh || "");
-      return rect(-1, -H, 2, H, `fill="#a9aeb2"`) + `<path d="M1 ${n1(-H + 5)} h${n1(W * 0.8)} v${n1(H * 0.72)} q ${n1(-W * 0.4)} 8 ${n1(-W * 0.8)} 0 z" fill="${o.color || prim}"/><text x="${n1(W * 0.4)}" y="${n1(-H * 0.6)}" font-size="${n1(Math.min(W * 0.5, 12))}" fill="#fff" font-weight="800" text-anchor="middle" writing-mode="tb">${t}</text>`;
+      return rect(-1, -H, 2, H, `fill="#a9aeb2"`) + `<path d="M1 ${n1(-H + 5)} h${n1(W * 0.8)} v${n1(H * 0.72)} q ${n1(-W * 0.4)} 8 ${n1(-W * 0.8)} 0 z" fill="${o.color || prim}"/><text x="${n1(W * 0.4)}" y="${n1(-H * 0.6)}" font-size="${n1(Math.min(W * 0.5, 12))}" fill="${readableOn(o.color || prim)}" font-weight="800" text-anchor="middle" writing-mode="tb">${t}</text>`;
     }
     case "cart": {
       const st = cartStyle(p.style);
@@ -422,8 +423,8 @@ function art(o: SObj, L: Look): string {
       if (["awning", "flat", "signbox", "roof"].includes(kind)) for (const sx of [-1, 1]) out += rect(sx * (W / 2 - 4) - 2, -T + 10, 4, T - H, `fill="#2b2b2b"`);
       // 車體
       if (kind === "box") out += rect(-W / 2, -T, W, T - lift, `fill="${body}" rx="6"`) + rect(-W / 2 + 12, -T + 40, W - 24, T - H - 50, `fill="url(#fs-glass)"`) + rect(-W / 2 - 4, -T + 36, W + 8, 6, `fill="${trim}"`);
-      else out += rect(-W / 2, -H, W, H - lift, `fill="${body}" rx="${st.key === "coffee" ? 14 : 4}"`) + (steel ? rect(-W / 2 + 8, -H - 40, W - 16, 40, `fill="url(#fs-glass)" stroke="#a9aeb2" stroke-width="2"`) : "") + rect(-W / 2 - 5, -H - 4, W + 10, 6, `fill="${steel ? "#c9ccce" : "#c5a47e"}" rx="1"`) + rect(-W / 2, -lift - (H - lift) * 0.22, W, 5, `fill="${trim}"`);
-      if (p.bodySign !== false && kind !== "box") out += `<text x="0" y="${n1(-lift - (H - lift) * 0.58)}" font-size="${n1(Math.min(H * 0.24, (W * 0.8) / Math.max(1, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="${trim}" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
+      else out += rect(-W / 2, -H, W, H - lift, `fill="${body}" rx="${st.key === "coffee" ? 14 : 4}"`) + (steel ? rect(-W / 2 + 8, -H - 40, W - 16, 40, `fill="url(#fs-glass)" stroke="#a9aeb2" stroke-width="2"`) : "") + rect(-W / 2 - 5, -H - 4, W + 10, 6, `fill="${steel ? "#c9ccce" : "#c5a47e"}" rx="1"`) + rect(-W / 2, -lift - (H - lift) * 0.22, W, 5, `fill="${trim}"`) + (steel && p.band !== false ? rect(-W / 2, -H + 6, W, 7, `fill="${p.bandColor || b.primary}"`) + rect(-W / 2, -lift - 6, W, 6, `fill="${p.bandColor || b.primary}"`) : "");
+      if (p.bodySign !== false && kind !== "box") out += `<text x="0" y="${n1(-lift - (H - lift) * 0.58)}" font-size="${n1(Math.min(H * 0.24, (W * 0.8) / Math.max(1, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="${readableOn(body, trim)}" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
       // 輪子
       if (nW) for (const x of nW === 2 || nW === 3 ? [-W * 0.3, W * 0.3] : [-W / 2 + 18, W / 2 - 18]) out += `<circle cx="${n1(x)}" cy="${n1(-wr)}" r="${wr}" fill="#2b2b2b"/><circle cx="${n1(x)}" cy="${n1(-wr)}" r="${n1(wr * 0.4)}" fill="#9a9c98"/>`;
       // 遮棚
@@ -440,12 +441,12 @@ function art(o: SObj, L: Look): string {
         }
         if (p.lantern !== false) out += `<ellipse cx="${n1(W / 2 + 6)}" cy="${n1(-T + 58)}" rx="10" ry="14" fill="#c8382d"/>`;
       } else if (kind === "flat") out += rect(-W / 2 - 8, -T, W + 16, 10, `fill="${cc}" rx="2"`);
-      else if (kind === "signbox") out += rect(-W / 2, -T, W, 34, `fill="${cc}" rx="2"`) + `<text x="0" y="${n1(-T + 17)}" font-size="${n1(Math.min(22, W / Math.max(2, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="#fff" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
+      else if (kind === "signbox") out += rect(-W / 2, -T, W, 34, `fill="${cc}" rx="2"`) + `<text x="0" y="${n1(-T + 17)}" font-size="${n1(Math.min(22, W / Math.max(2, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="${readableOn(cc)}" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
       else if (kind === "umbrella") {
         const R = Math.max(80, W * 1.05) / 2;
         const px = W * 0.3;
         out += rect(px - 1.5, -T + 15, 3, T - H - 15, `fill="#a9aeb2"`) + `<path d="M${n1(px - R)} ${n1(-T + 30)} Q ${n1(px)} ${n1(-T - 12)} ${n1(px + R)} ${n1(-T + 30)} z" fill="${cc}"/>`;
-      } else if (kind === "box") out += rect(-W / 2 + 6, -T + 6, W - 12, 26, `fill="${cc}" rx="2"`) + `<text x="0" y="${n1(-T + 19)}" font-size="${n1(Math.min(18, W / Math.max(2, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="#fff" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
+      } else if (kind === "box") out += rect(-W / 2 + 6, -T + 6, W - 12, 26, `fill="${cc}" rx="2"`) + `<text x="0" y="${n1(-T + 19)}" font-size="${n1(Math.min(18, W / Math.max(2, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="${readableOn(cc)}" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
       if (p.stringLights) for (let i = 0; i < 7; i++) out += `<circle cx="${n1(-W / 2 + (W * (i + 0.5)) / 7)}" cy="${n1(-T + 44 + Math.sin((i / 6) * Math.PI) * 8)}" r="3" fill="#ffe7a3"/>`;
       return out;
       };
@@ -475,7 +476,7 @@ function art(o: SObj, L: Look): string {
       return rect(-W / 2, -H, W, H, `fill="${o.color || "#6b6f6c"}" rx="4"`) + rect(-W / 2 - 2, -H - 3, W + 4, 6, `fill="#4a4d4b" rx="2"`);
     case "banner": {
       const t = esc(p.text || b.nameZh || "");
-      return rect(-W / 2, -H, W, H, `fill="${o.color || prim}"`) + `<text x="0" y="${n1(-H / 2)}" font-size="${n1(Math.min(H * 0.6, (W * 0.85) / Math.max(1, [...(p.text || b.nameZh || "")].length)))}" fill="#fff" font-weight="800" text-anchor="middle" dominant-baseline="central">${t}</text>`;
+      return rect(-W / 2, -H, W, H, `fill="${o.color || prim}"`) + `<text x="0" y="${n1(-H / 2)}" font-size="${n1(Math.min(H * 0.6, (W * 0.85) / Math.max(1, [...(p.text || b.nameZh || "")].length)))}" fill="${readableOn(o.color || prim)}" font-weight="800" text-anchor="middle" dominant-baseline="central">${t}</text>`;
     }
     case "stringlights": {
       let l = `<path d="M${n1(-W / 2)} ${n1(-H)} Q 0 ${n1(-H + 30)} ${n1(W / 2)} ${n1(-H)}" fill="none" stroke="#333" stroke-width="1"/>`;
@@ -652,7 +653,7 @@ class FrontStudio {
   }
 
   private look(): Look {
-    return { brand: this.app.p.brand, frame: facadeOf(this.app.s, this.app.p.mode).frameColor, logo: this.logo, img: (id) => this.imgUrl(id) };
+    return { brand: boldBrand(this.app.p.brand), frame: facadeOf(this.app.s, this.app.p.mode).frameColor, logo: this.logo, img: (id) => this.imgUrl(id) };
   }
 
   /** 整個正面的範圍（公分） */

@@ -1,3 +1,4 @@
+import { bold } from "./color";
 /**
  * 騎樓攤車：攤車款式、騎樓範圍、行人通道計算、周邊擺設範本。
  * 攤車款式參考常見的台灣與日式攤車類型（經典推車、日式屋台、三輪餐車、咖啡吧台車、
@@ -116,7 +117,7 @@ export function applyCartStyle(o: SObj, key: string, brand: Brand) {
   o.color = st.color ?? brand.primary;
   o.color2 = st.color2 ?? "#efe5d1";
   const { glass: _g, bench: _b, ...rest } = o.props ?? {};
-  o.props = { ...rest, style: st.key, canopy: st.canopy, wheels: st.wheels, topH: st.topH, canopyColor: st.canopyColor ?? brand.secondary, light: true, ...(st.props ?? {}) };
+  o.props = { ...rest, style: st.key, canopy: st.canopy, wheels: st.wheels, topH: st.topH, canopyColor: st.canopyColor ?? bold(brand.secondary), light: true, ...(st.props ?? {}) };
 }
 
 /** 攤車尺寸改變後：檯面上的設備跟著新檯面高度，並留在新的檯面範圍內 */

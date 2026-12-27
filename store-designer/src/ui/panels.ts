@@ -1,3 +1,4 @@
+import { bold, isPale, readableOn } from "../core/color";
 /** 左側工具面板（空間、設備、家具、裝潢、外觀、品牌、材質、燈光、我的素材、方案、檢查、專案、匯出） */
 import { applyPicture, cropImage, FRAMED, type CropShape } from "./crop";
 import type { App } from "./app";
@@ -196,7 +197,7 @@ function brandPanel(app: App) {
   const decals = app.s.decals;
   return `${head("品牌設計中心", "Logo、招牌、菜單、品牌色")}<div class="dbody">
   ${sec("品牌基本資料", `${txt("b.nameZh", "品牌中文名稱", b.nameZh)}${txt("b.nameEn", "品牌英文名稱", b.nameEn)}${txt("b.slogan", "品牌標語", b.slogan)}${txt("b.mascotName", "吉祥物名稱", b.mascotName ?? "")}
-    <div class="grid3">${color("b.primary", "主要顏色", b.primary)}${color("b.secondary", "輔助顏色", b.secondary)}${color("b.accent", "淺色", b.accent)}</div>
+    <div class="grid3">${color("b.primary", "主要顏色", b.primary)}${color("b.secondary", "輔助顏色", b.secondary)}${color("b.accent", "淺色", b.accent)}</div>${isPale(b.primary) || isPale(b.secondary) ? `<p class="note small warn-note">主要／輔助顏色太淡，放在攤車和招牌上會跟背景混在一起。3D 和正面設計會自動加深成 <i class="swatch" style="background:${bold(b.primary)}"></i><i class="swatch" style="background:${bold(b.secondary)}"></i>；想要原本的淡色，可以在物件上另外指定顏色。</p>` : ""}
     ${sel("b.font", "品牌字體", b.font, [["sans", "黑體（清楚易讀）"], ["round", "圓體（親切）"], ["serif", "明體（典雅）"]])}`)}
   ${sec("品牌素材（PNG、JPG、WEBP，PNG 保留透明背景）", `${img(b.logoId, "品牌 Logo", "logo")}${img(b.mascotId, "吉祥物", "mascot")}${img(b.menuId, "菜單圖片", "menu")}${img(b.posterId, "宣傳海報", "poster")}
     <button class="btn" data-act="menu-editor">${icon("list", 16)} 簡易菜單產生器</button>
@@ -1404,12 +1405,12 @@ function doBrandApply(app: App) {
   app.mutate(() => {
     for (const o of s.objects) {
       if (chosen.has("sign") && ["sign", "bladesign", "banner"].includes(o.type)) {
-        o.props = { ...(o.props ?? {}), text: "", bg: b.primary, fg: b.accent, logo: b.logoId ? (o.type === "bladesign" ? "top" : "left") : "none" };
-        if (o.type !== "sign") o.color = b.primary;
+        o.props = { ...(o.props ?? {}), text: "", bg: bold(b.primary), fg: readableOn(bold(b.primary), b.accent), logo: b.logoId ? (o.type === "bladesign" ? "top" : "left") : "none" };
+        if (o.type !== "sign") o.color = bold(b.primary);
         n++;
       }
       if (chosen.has("counter") && ["counter", "pass"].includes(o.type)) {
-        o.color = b.primary;
+        o.color = bold(b.primary);
         o.material = "paint";
         if (b.logoId && !s.decals.some((d) => d.targetId === o.id && d.imageId === b.logoId)) s.decals.push({ id: uid("d"), targetId: o.id, face: "front", u: 0.5, v: 0.55, w: round(Math.min(o.w * 0.4, o.h * 0.5 * aspect), 3), aspect, rot: 0, opacity: 1, imageId: b.logoId, name: `${o.name} Logo`, keep: false });
         n++;
@@ -1419,13 +1420,13 @@ function doBrandApply(app: App) {
         n++;
       }
       if (chosen.has("cart") && ["cart", "foodtruck", "booth-table", "backdrop"].includes(o.type)) {
-        o.color = b.primary;
-        if (o.type === "cart") o.props = { ...(o.props ?? {}), canopyColor: b.secondary };
+        o.color = bold(b.primary);
+        if (o.type === "cart") o.props = { ...(o.props ?? {}), canopyColor: bold(b.secondary) };
         n++;
       }
       if (chosen.has("awning") && ["awning", "tent"].includes(o.type)) {
-        if (o.type === "awning") { o.color = b.primary; o.color2 = b.accent; }
-        else o.color2 = b.primary;
+        if (o.type === "awning") { o.color = bold(b.primary); o.color2 = b.accent; }
+        else o.color2 = bold(b.primary);
         n++;
       }
     }

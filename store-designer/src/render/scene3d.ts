@@ -1,3 +1,4 @@
+import { boldBrand } from "../core/color";
 /**
  * 3D 場景：讀取與 2D 相同的場景資料，用 Three.js 即時渲染。
  * - 風格 A：精緻微縮模型（正交攝影機、斜上方、隱藏擋住視線的牆）
@@ -118,7 +119,7 @@ export class Scene3D {
     this.renderer = r;
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     el.appendChild(r.domElement);
@@ -265,7 +266,7 @@ export class Scene3D {
     const s = this.scheme!;
     return {
       style: s.style,
-      brand: p.brand,
+      brand: boldBrand(p.brand),
       night: this.night,
       quality: this.quality,
       tex: (id) => imageTexture(id, () => this.rebuild(true)),
@@ -658,10 +659,11 @@ export class Scene3D {
     } else {
       hemi.color.copy(tint).lerp(new THREE.Color("#ffffff"), 0.4);
       hemi.groundColor.set("#b9ae9c");
-      hemi.intensity = 1.1 * k;
+      // 環境光少一點、主光多一點：顏色比較飽和、立體感比較明顯，不會整片灰白
+      hemi.intensity = 0.8 * k;
       sun.color.copy(tint).lerp(new THREE.Color("#ffffff"), 0.5);
-      sun.intensity = 2.0 * k;
-      amb.intensity = 0.25 * k;
+      sun.intensity = 2.5 * k;
+      amb.intensity = 0.14 * k;
       this.scene.background = new THREE.Color(this.style === "mini" ? "#eef0ec" : "#dfe6ea");
     }
     sun.position.set(c.x - size * 0.6, size * 1.4 + 4, c.z + size * 0.9);

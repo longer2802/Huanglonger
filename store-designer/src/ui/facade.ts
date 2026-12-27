@@ -1,3 +1,4 @@
+import { bold } from "../core/color";
 /**
  * ③ 外觀設計面板：
  * - 室內店面：外牆材質顏色、店面門面範本、招牌樣式、遮雨棚、騎樓（柱子、地磚、天花、樓上樓層）
@@ -273,7 +274,7 @@ export function toggleAwning(app: App) {
     if (a) removeObj(s, a.id);
     else {
       const b = bbox(polyOf(s));
-      const o = makeObj("awning", (b.minX + b.maxX) / 2, b.maxZ + 0.4, { w: Math.min(4, (b.maxX - b.minX) * 0.9), y: Math.min(2.2, s.space.h - 0.75), color: app.p.brand.primary, color2: "#fbf6ea" });
+      const o = makeObj("awning", (b.minX + b.maxX) / 2, b.maxZ + 0.4, { w: Math.min(4, (b.maxX - b.minX) * 0.9), y: Math.min(2.2, s.space.h - 0.75), color: bold(app.p.brand.primary), color2: "#fbf6ea" });
       s.objects.push(o);
       settle(s, o);
     }
