@@ -1,7 +1,7 @@
 # 測試報告｜創業營運模擬器 2.0
 
 - 執行時間：2026-12-27T09:52:27.137Z（UTC）
-- 瀏覽器驗收：**22／22 通過**（Playwright + Chromium，WebGL 使用軟體繪圖 SwiftShader）
+- 瀏覽器驗收：**23／23 通過**（Playwright + Chromium，WebGL 使用軟體繪圖 SwiftShader）
 - 單元測試：
 - 建置：
 
