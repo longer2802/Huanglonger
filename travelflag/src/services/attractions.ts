@@ -1,6 +1,7 @@
 import { coarse, distance } from '../lib/geo'
 import type { Attraction, AttractionKind } from '../lib/types'
 import { getJSON, qs } from './http'
+import { toTaiwanShort as toTaiwan } from './opencc'
 
 /**
  * AttractionService：附近真實景點（Wikipedia Geosearch＋Wikidata）。
@@ -110,7 +111,10 @@ export async function entities(ids: string[], signal?: AbortSignal, props = 'cla
 }
 
 /** 只使用 Wikimedia Commons 的自由授權圖片（維基百科本地上傳的圖片可能是非自由的合理使用圖片，不轉用） */
-export const commonsThumb = (u?: string) => (u && u.startsWith('https://upload.wikimedia.org/wikipedia/commons/') ? u : undefined)
+export const commonsThumb = (u?: string) =>
+  u && u.startsWith('https://upload.wikimedia.org/wikipedia/commons/')
+    ? u.replace(/\/(\d+)px-([^/]+)$/, (m, n: string, f: string) => (Number(n) === 330 ? m : `/330px-${f}`)) // Wikimedia 只穩定提供標準寬度縮圖
+    : undefined
 
 const claimIds = (e: Entity | undefined, p: string): string[] =>
   (e?.claims?.[p] ?? []).map((c) => (c.mainsnak.datavalue?.value as { id?: string } | undefined)?.id).filter((x): x is string => !!x)
@@ -221,6 +225,8 @@ export async function nearby(lat: number, lon: number, radius: number, prefer: W
     })
   }
   items.sort((a, b) => b.score - a.score)
+  // 中文標題常是簡體（維基條目名稱不做繁簡轉換），轉成台灣正體
+  if (prefer === 'zh') for (const it of items) it.title = await toTaiwan(it.title)
   return { items, queried: { lat, lon, radius, at: Date.now() }, errors }
 }
 
@@ -259,42 +265,129 @@ export async function resolvePlace(a: Pick<Attraction, 'countryQid' | 'adminQid'
   return place
 }
 
-// ── 景點名稱搜尋（手動備援） ──
-export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSignal): Promise<Attraction[]> {
+// ── 景點名稱搜尋 ──
+/** 查詢開頭常見的國家／地區名稱 → Wikidata 國家 QID（用來優先排序，例如「日本清水寺」） */
+const COUNTRY_PREFIX: [RegExp, string][] = [
+  [/^(日本|Japan)\s*/i, 'Q17'], [/^(台灣|臺灣|Taiwan)\s*/i, 'Q865'], [/^(韓國|南韓|Korea)\s*/i, 'Q884'], [/^(中國|大陸|China)\s*/i, 'Q148'],
+  [/^(香港|Hong Kong)\s*/i, 'Q8646'], [/^(美國|USA?)\s*/i, 'Q30'], [/^(英國|UK)\s*/i, 'Q145'], [/^(法國|France)\s*/i, 'Q142'], [/^(德國|Germany)\s*/i, 'Q183'],
+  [/^(義大利|意大利|Italy)\s*/i, 'Q38'], [/^(西班牙|Spain)\s*/i, 'Q29'], [/^(泰國|Thailand)\s*/i, 'Q869'], [/^(越南|Vietnam)\s*/i, 'Q881'],
+  [/^(新加坡|Singapore)\s*/i, 'Q334'], [/^(馬來西亞|Malaysia)\s*/i, 'Q833'], [/^(澳洲|澳大利亞|Australia)\s*/i, 'Q408'], [/^(加拿大|Canada)\s*/i, 'Q16'],
+]
+export function parseQuery(q: string): { text: string; countryQid?: string } {
+  const t = q.trim().replace(/\s+/g, ' ')
+  for (const [re, qid] of COUNTRY_PREFIX) {
+    const rest = t.replace(re, '').trim()
+    if (rest !== t && rest.length >= 2) return { text: rest, countryQid: qid }
+  }
+  return { text: t }
+}
+const isLatin = (s: string) => /^[\p{Script=Latin}\d\s'’.,&()-]+$/u.test(s)
+
+async function wikidataSearch(text: string, language: string, signal?: AbortSignal): Promise<string[]> {
+  const url = `https://www.wikidata.org/w/api.php?${qs({ action: 'wbsearchentities', format: 'json', origin: '*', search: text, language, uselang: language, type: 'item', limit: 15 })}`
+  const r = await getJSON<{ search?: { id: string }[] }>(url, { signal, cacheMs: DAY })
+  return (r.search ?? []).map((x) => x.id)
+}
+async function wikiSearch(w: Wiki, text: string, signal?: AbortSignal): Promise<(GeoPage & { index?: number })[]> {
   const url = `${wikiURL(w)}?${qs({
-    action: 'query', format: 'json', formatversion: 2, origin: '*', generator: 'search', gsrsearch: q, gsrlimit: 10,
+    action: 'query', format: 'json', formatversion: 2, origin: '*', generator: 'search', gsrsearch: text, gsrlimit: 10,
     prop: 'coordinates|pageprops|description|pageimages', ppprop: 'wikibase_item', piprop: 'thumbnail', pithumbsize: 330, colimit: 10,
     ...(w === 'zh' ? { variant: 'zh-tw' } : {}),
   })}`
   const r = await getJSON<{ query?: { pages?: (GeoPage & { index?: number })[] } }>(url, { signal, cacheMs: DAY })
-  const pages = (r.query?.pages ?? []).filter((p) => p.coordinates?.length).sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-  const ents = await entities(pages.flatMap((p) => (p.pageprops?.wikibase_item ? [p.pageprops.wikibase_item] : [])), signal).catch(() => ({}) as Record<string, Entity>)
-  return pages.map((p) => {
+  return r.query?.pages ?? []
+}
+/** Wikidata P625 座標（只取地球上的） */
+export function coordOf(e: Entity | undefined): { lat: number; lon: number } | undefined {
+  const v = e?.claims?.P625?.[0]?.mainsnak.datavalue?.value as { latitude?: number; longitude?: number; globe?: string } | undefined
+  if (!v || typeof v.latitude !== 'number' || typeof v.longitude !== 'number') return undefined
+  if (v.globe && !v.globe.endsWith('/Q2')) return undefined
+  return { lat: v.latitude, lon: v.longitude }
+}
+/** Commons 檔名 → 標準尺寸縮圖（Special:FilePath 會轉址到 upload.wikimedia.org） */
+export const filePathThumb = (file: string, width = 330) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/ /g, '_'))}?width=${width}`
+
+/**
+ * 用名稱搜尋景點：Wikidata 名稱搜尋（多語言）＋維基百科全文搜尋，依 QID 合併，
+ * 排序：名稱完全相符 → 指定國家 → 知名度（語言版本數）→ 搜尋順序。
+ */
+export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSignal): Promise<Attraction[]> {
+  const { text, countryQid } = parseQuery(q)
+  if (!text) return []
+  const langs = isLatin(text) ? ['en'] : /[\uac00-\ud7af]/.test(text) ? ['ko'] : /[\u3040-\u30ff]/.test(text) ? ['ja'] : ['zh', 'ja']
+  const order = new Map<string, number>()
+  const pagesByQid = new Map<string, GeoPage>()
+  const loose: { w: Wiki; p: GeoPage & { index?: number } }[] = []
+  const wikiFor: Wiki = langs[0] === 'en' ? 'en' : langs[0] === 'ko' ? 'ko' : langs[0] === 'ja' ? 'ja' : 'zh'
+  const [wd, wp] = await Promise.all([
+    Promise.all(langs.map((l) => wikidataSearch(text, l, signal).catch((e: Error) => (e.name === 'AbortError' ? Promise.reject(e) : [] as string[])))),
+    wikiSearch(wikiFor, text, signal).catch((e: Error) => (e.name === 'AbortError' ? Promise.reject(e) : [] as (GeoPage & { index?: number })[])),
+  ])
+  wd.forEach((ids) => ids.forEach((id, i) => order.set(id, Math.min(order.get(id) ?? 99, i))))
+  for (const p of wp) {
     const qid = p.pageprops?.wikibase_item
-    const e = qid ? ents[qid] : undefined
+    if (qid) {
+      pagesByQid.set(qid, p)
+      order.set(qid, Math.min(order.get(qid) ?? 99, 3 + (p.index ?? 10)))
+    } else if (p.coordinates?.length) loose.push({ w: wikiFor, p })
+  }
+  if (!order.size && !loose.length) return []
+  const ents = await entities([...order.keys()].slice(0, 40), signal).catch(() => ({}) as Record<string, Entity>)
+  const norm = (s?: string) => (s ?? '').toLowerCase().replace(/[\s・·（）()]/g, '')
+  const want = norm(text)
+  const out: (Attraction & { _rank: number })[] = []
+  for (const [qid, ord] of order) {
+    const e = ents[qid]
+    const page = pagesByQid.get(qid)
+    const c = coordOf(e) ?? (page?.coordinates?.[0] ? { lat: page.coordinates[0].lat, lon: page.coordinates[0].lon } : undefined)
+    if (!c) continue
     const titles: Attraction['titles'] = {}
     for (const x of WIKIS) {
-      const t = e?.sitelinks?.[`${x}wiki`]?.title ?? (x === w ? p.title : undefined)
+      const t = e?.sitelinks?.[`${x}wiki`]?.title
       if (t) titles[x] = t
     }
-    const { kinds } = classify(claimIds(e, 'P31'), claimIds(e, 'P1435'), `${p.title} ${p.description ?? ''}`)
-    const c = p.coordinates![0]
-    return {
-      id: qid ?? `wiki:${w}:${p.pageid}`,
+    const labels = Object.values(e?.labels ?? {}).map((l) => l.value)
+    const desc = e?.descriptions?.['zh-tw']?.value ?? e?.descriptions?.['zh-hant']?.value ?? e?.descriptions?.zh?.value ?? page?.description ?? e?.descriptions?.en?.value ?? e?.descriptions?.ja?.value
+    const { kinds, excluded } = classify(claimIds(e, 'P31'), claimIds(e, 'P1435'), `${labels.join(' ')} ${desc ?? ''}`)
+    const sitelinkCount = e?.sitelinks ? Object.keys(e.sitelinks).length : 1
+    // 人物、公司、行政區等不是景點；但很有名又有座標的仍保留（例如城市地標）
+    if (excluded && sitelinkCount < 30) continue
+    const exact = [...labels, ...Object.values(titles)].some((t) => norm(t).replace(/\(.*\)$/, '') === want || norm(t) === want)
+    const inCountry = !!countryQid && claimIds(e, 'P17').includes(countryQid)
+    const zhLabel = e?.labels?.['zh-tw']?.value ?? e?.labels?.['zh-hant']?.value ?? e?.labels?.zh?.value
+    const title = (w === 'zh' ? zhLabel ?? titles.zh : titles[w] ?? label(e, w)) ?? label(e, 'zh') ?? labels[0] ?? page?.title ?? qid
+    const srcWiki: Wiki = (titles[w] ? w : (WIKIS.find((x) => titles[x]) ?? w)) as Wiki
+    const image = claimStr(e, 'P18')
+    out.push({
+      id: qid,
       qid,
-      title: p.title,
+      title,
       titles,
       lat: c.lat,
       lon: c.lon,
       kinds: kinds.length ? kinds : ['landmark'],
-      sitelinkCount: e?.sitelinks ? Object.keys(e.sitelinks).length : 1,
-      description: p.description,
+      sitelinkCount,
+      description: desc,
       countryQid: claimIds(e, 'P17')[0],
       adminQid: claimIds(e, 'P131')[0],
-      thumbnail: commonsThumb(p.thumbnail?.source),
-      image: claimStr(e, 'P18'),
+      thumbnail: commonsThumb(page?.thumbnail?.source) ?? (image ? filePathThumb(image) : undefined),
+      image,
       score: 0,
-      source: { lang: w, pageid: p.pageid, url: pageURL(w, p.title) },
-    }
-  })
+      source: { lang: srcWiki, pageid: page?.pageid ?? 0, url: titles[srcWiki] ? pageURL(srcWiki, titles[srcWiki]!) : `https://www.wikidata.org/wiki/${qid}` },
+      _rank: (exact ? 1000 : 0) + (inCountry ? 500 : countryQid ? -200 : 0) + Math.min(200, sitelinkCount * 2) + (kinds.length ? 40 : 0) - ord * 6,
+    })
+  }
+  for (const { w: lw, p } of loose) {
+    const c = p.coordinates![0]
+    const { kinds } = classify([], [], `${p.title} ${p.description ?? ''}`)
+    out.push({ id: `wiki:${lw}:${p.pageid}`, title: p.title, titles: { [lw]: p.title }, lat: c.lat, lon: c.lon, kinds: kinds.length ? kinds : ['landmark'], sitelinkCount: 1, description: p.description, thumbnail: commonsThumb(p.thumbnail?.source), score: 0, source: { lang: lw, pageid: p.pageid, url: pageURL(lw, p.title) }, _rank: -100 - (p.index ?? 0) })
+  }
+  out.sort((a, b) => b._rank - a._rank)
+  return Promise.all(
+    out.slice(0, 12).map(async (x) => {
+      const a: Attraction & { _rank?: number } = { ...x }
+      delete a._rank
+      return { ...a, title: await toTaiwan(a.title), description: a.description ? await toTaiwan(a.description) : undefined }
+    }),
+  )
 }

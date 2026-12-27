@@ -19,6 +19,7 @@ const MePage = lazy(() => import('./pages/MePage'))
 const AttractionPage = lazy(() => import('./pages/AttractionPage'))
 const DesignerPage = lazy(() => import('./pages/DesignerPage'))
 const VisitPage = lazy(() => import('./pages/VisitPage'))
+const PlaceNewPage = lazy(() => import('./pages/PlaceNewPage'))
 
 const TABS = [
   { to: '/', label: '全球地圖', icon: Globe2 },
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="/designer" element={<DesignerPage />} />
             <Route path="/designer/:id" element={<DesignerPage />} />
             <Route path="/visit/:id" element={<VisitPage />} />
+            <Route path="/place/new" element={<PlaceNewPage />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         )}

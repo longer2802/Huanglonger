@@ -69,3 +69,33 @@ describe('本機備份匯出與還原', () => {
     expect(await db().photos.count()).toBe(0)
   })
 })
+
+import { addPlace, deletePlace, listPlaces, placeToAttraction } from '../../src/lib/repo'
+describe('自建地標', () => {
+  beforeEach(async () => {
+    await deleteSpace('guest')
+    useSpace('guest')
+  })
+  it('建立、轉成景點、備份還原、刪除', async () => {
+    const p = await addPlace({ name: '  阿嬤家的老榕樹 ', lat: 23.1, lon: 120.2, kind: 'nature', countryCode: 'TW', countryName: '臺灣', photo: img.dataUrl })
+    expect(p.name).toBe('阿嬤家的老榕樹')
+    const a = placeToAttraction(p)
+    expect(a.id).toBe('custom:' + p.id)
+    expect(a.custom?.countryCode).toBe('TW')
+    expect(a.thumbnail).toBe(img.dataUrl)
+    const text = JSON.stringify(await makeBackup())
+    await deleteSpace('guest')
+    useSpace('guest')
+    const plan = await planImport(parseBackup(text))
+    expect(plan.add.places).toHaveLength(1)
+    await applyImport(plan)
+    expect((await listPlaces())[0].name).toBe('阿嬤家的老榕樹')
+    await deletePlace(p.id)
+    expect(await listPlaces()).toHaveLength(0)
+  })
+  it('備份裡座標不合法或照片不是圖片的地標會被清掉', () => {
+    const b = parseBackup(JSON.stringify({ app: 'TravelFlag', visits: [], places: [{ id: 'a', name: 'x', lat: 999, lon: 0 }, { id: 'b', name: 'y', lat: 1, lon: 1, photo: 'javascript:alert(1)' }] }))
+    expect(b.places).toHaveLength(1)
+    expect(b.places![0].photo).toBeUndefined()
+  })
+})

@@ -35,6 +35,29 @@ export interface Attraction {
   /** 大型景點（公園、城堡）允許的有效範圍 */
   radius?: number
   source: { lang: string; pageid: number; url: string }
+  /** 使用者自建地標 */
+  custom?: { placeId: string; countryCode?: string; countryName?: string; city?: string }
+}
+
+/** 使用者自建地標（本機；不上傳雲端，包含在 JSON 備份） */
+export interface CustomPlace {
+  id: string
+  name: string
+  lat: number
+  lon: number
+  kind: AttractionKind
+  countryCode?: string
+  countryName?: string
+  city?: string
+  note?: string
+  /** 使用者上傳的照片（壓縮後 data URL） */
+  photo?: string
+  photoWidth?: number
+  photoHeight?: number
+  createdAt: number
+  updatedAt: number
+  schemaVersion: number
+  deleted?: boolean
 }
 
 export type Mood = 'happy' | 'amazed' | 'relaxed' | 'moved' | 'tired' | 'excited'

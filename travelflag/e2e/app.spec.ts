@@ -126,6 +126,37 @@ test.describe('TravelFlag', () => {
     await expect(page.getByRole('dialog', { name: '確認還原' })).toContainText('旅行紀錄 0 筆')
   })
 
+  test('建立自己的地標（含照片）→ 插旗 → 照片進入旅行紀錄；搜尋找得到自建地標', async ({ page }) => {
+    await mockWiki(page)
+    await page.goto('/nearby')
+    await page.getByRole('button', { name: '建立自己的地標' }).click()
+    await expect(page.getByRole('heading', { name: '建立自己的地標' })).toBeVisible()
+    await page.getByPlaceholder('例如：阿嬤家的老榕樹').fill('秘密海灘（測試）')
+    await page.getByRole('combobox', { name: '類型' }).selectOption('coast')
+    await page.getByLabel('緯度').fill('22.0')
+    await page.getByLabel('經度').fill('120.7')
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await page.getByLabel('選擇地標照片').setInputFiles({ name: 'b.png', mimeType: 'image/png', buffer: png })
+    await expect(page.getByAltText('地標照片預覽')).toBeVisible()
+    await page.getByRole('button', { name: '建立並插旗' }).click()
+    await expect(page.getByText('秘密海灘（測試）')).toBeVisible()
+    await page.getByRole('button', { name: '確認插旗' }).click()
+    await page.getByRole('button', { name: '查看紀錄' }).click()
+    await expect(page.getByText('照片（1）')).toBeVisible()
+    // 附近景點頁的「我的地標」與搜尋
+    await nav(page, '附近景點')
+    await expect(page.getByRole('button', { name: /秘密海灘（測試）/ }).first()).toBeVisible()
+    await page.locator('#q').fill('秘密海灘')
+    await page.getByRole('button', { name: '搜尋', exact: true }).click()
+    await expect(page.getByRole('button', { name: /秘密海灘（測試）/ })).toHaveCount(2)
+    // 自建地標頁：沒有語音導覽、可刪除
+    await page.getByRole('button', { name: /秘密海灘（測試）/ }).first().click()
+    await expect(page.getByText('沒有維基百科條目，所以沒有語音導覽')).toBeVisible()
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: '刪除這個地標' }).click()
+    await expect(page.getByText('找不到想去的地方？')).toBeVisible()
+  })
+
   test('定位權限被拒絕時顯示說明', async ({ page, context }) => {
     await context.clearPermissions()
     await page.goto('/nearby')

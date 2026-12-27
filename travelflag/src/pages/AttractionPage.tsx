@@ -6,7 +6,7 @@ import AttractionPhoto from '../components/AttractionPhoto'
 import { KIND_LABEL } from '../services/attractions'
 import { buildGuide, fetchArticle, LENGTHS, wikiOf, type Article, type Guide, type GuideLength } from '../services/guide'
 import { loadVoices, player, speechSupported, voicesFor, type PlayerState } from '../services/speech'
-import { addHistory, isFavorite, toggleFavorite } from '../lib/repo'
+import { addHistory, deletePlace, isFavorite, toggleFavorite } from '../lib/repo'
 import { distance, formatDistance } from '../lib/geo'
 import { GUIDE_LANGS, type Attraction, type Lang } from '../lib/types'
 
@@ -102,9 +102,18 @@ export default function AttractionPage() {
       <button className="btn btn-ghost -ml-2 h-10 min-h-0 px-3" onClick={() => nav(-1)}>
         <ArrowLeft size={18} /> 返回
       </button>
-      <AttractionPhoto a={a} />
+      {a.custom ? (
+        a.thumbnail ? (
+          <img src={a.thumbnail} alt={a.title} className="mt-3 max-h-80 w-full rounded-2xl object-cover" />
+        ) : (
+          <div className="mt-3 flex h-28 items-center justify-center rounded-2xl bg-ocean/[.06] text-sm text-muted">這個自建地標還沒有照片</div>
+        )
+      ) : (
+        <AttractionPhoto a={a} />
+      )}
       <h1 className="mt-3 text-2xl font-black text-ocean">{a.title}</h1>
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-muted">
+        {a.custom && <span className="chip bg-sunset/15 text-ocean">自建地標</span>}
         {a.kinds.map((k) => (
           <span key={k} className="chip">
             {KIND_LABEL[k]}
@@ -128,6 +137,22 @@ export default function AttractionPage() {
         </button>
       </div>
 
+      {a.custom ? (
+        <section className="card mt-5 p-4 text-sm text-muted">
+          <p>這是你自己建立的地標，沒有維基百科條目，所以沒有語音導覽。</p>
+          {a.custom.countryName && <p className="mt-1">地點：{[a.custom.countryName, a.custom.city].filter(Boolean).join('・')}</p>}
+          <button
+            className="btn btn-ghost mt-3 h-10 min-h-0 text-red-700"
+            onClick={async () => {
+              if (!window.confirm(`刪除地標「${a.title}」？已經插旗的紀錄會保留。`)) return
+              await deletePlace(a.custom!.placeId)
+              nav('/nearby', { replace: true })
+            }}
+          >
+            刪除這個地標
+          </button>
+        </section>
+      ) : (
       <section className="card mt-5 p-4" aria-label="語音導覽">
         <div className="flex items-center gap-2 font-bold text-ocean">
           <Volume2 size={18} /> 語音導覽
@@ -291,6 +316,7 @@ export default function AttractionPage() {
           </>
         )}
       </section>
+      )}
     </main>
   )
 }

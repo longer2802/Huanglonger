@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { motion } from 'motion/react'
-import { Check, ChevronRight, Flag as FlagIcon, Loader2, MapPin, Palette, PenLine, Search } from 'lucide-react'
+import { Check, ChevronRight, Flag as FlagIcon, Loader2, MapPin, MapPinPlus, Palette, PenLine, Search } from 'lucide-react'
 import { useApp } from '../store/app'
 import { useData, refreshData } from '../hooks/useData'
 import FlagImage from '../components/FlagImage'
-import { addVisit, defaultFlag, visitedToday } from '../lib/repo'
+import { addPhoto, addVisit, defaultFlag, getPlace, listPlaces, placeToAttraction, visitedToday } from '../lib/repo'
 import { deviceTZ, distance, formatDistance, localDate, validLatLon } from '../lib/geo'
 import { KIND_LABEL, resolvePlace, searchByName } from '../services/attractions'
 import { effectiveRadius } from '../services/arrival'
@@ -41,6 +41,10 @@ export default function PlantPage() {
   const [searching, setSearching] = useState(false)
   const [searchErr, setSearchErr] = useState<string | null>(null)
   const [manualDate, setManualDate] = useState(() => localDate(Date.now(), deviceTZ()))
+  const [mine, setMine] = useState<Attraction[]>([])
+  useEffect(() => {
+    void listPlaces().then((ps) => setMine(ps.map(placeToAttraction)))
+  }, [])
 
   useEffect(() => {
     void defaultFlag().then((f) => {
@@ -65,7 +69,15 @@ export default function PlantPage() {
     setSearching(true)
     setSearchErr(null)
     try {
-      setResults(await searchByName(q.trim(), wikiOf(s.settings.guideLang)))
+      const k = q.trim().toLowerCase()
+      const own = mine.filter((a) => a.title.toLowerCase().includes(k))
+      let found: Attraction[] = []
+      try {
+        found = await searchByName(q.trim(), wikiOf(s.settings.guideLang))
+      } catch (err) {
+        if (!own.length) throw err
+      }
+      setResults([...own, ...found])
     } catch (err) {
       setSearchErr((err as Error).message)
     } finally {
@@ -84,7 +96,9 @@ export default function PlantPage() {
       if (await visitedToday(target.id, date)) {
         if (!confirm2('這一天已經在這個景點插過旗，還要再插一次嗎？')) return
       }
-      const place = await resolvePlace(target)
+      const place = target.custom
+        ? { countryCode: target.custom.countryCode, countryName: target.custom.countryName, city: target.custom.city, adminRegion: target.custom.city, adminChain: target.custom.city ? [target.custom.city] : [] }
+        : await resolvePlace(target)
       const region = place.countryCode === 'TW' ? matchTW(place.adminChain) : place.countryCode === 'JP' ? matchJP(place.adminChain) : undefined
       const visitedAt = visitType === 'gps' ? now : new Date(`${manualDate}T12:00:00`).getTime()
       const v = await addVisit({
@@ -110,6 +124,9 @@ export default function PlantPage() {
         kinds: target.kinds,
         accuracy: visitType === 'gps' ? Math.round(s.position!.accuracy) : undefined,
       })
+      // 自建地標的照片一併放進這次旅行的照片
+      const own = target.custom ? await getPlace(target.custom.placeId) : undefined
+      if (own?.photo) await addPhoto(v.id, { dataUrl: own.photo, width: own.photoWidth ?? 0, height: own.photoHeight ?? 0, bytes: Math.round((own.photo.length * 3) / 4) })
       refreshData()
       setDone(v.id)
     } catch (e) {
@@ -121,7 +138,8 @@ export default function PlantPage() {
 
   if (done) return <Planted flag={flags.find((f) => f.id === flagId)} assets={assets} name={target!.title} onMap={() => nav('/')} onView={() => nav(`/visit/${done}`)} sim={space() === 'sim'} />
 
-  const candidates = s.nearby.filter((a) => a.distance !== undefined).sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 8)
+  const ownNear = s.position ? mine.map((a) => ({ ...a, distance: distance(s.position!.lat, s.position!.lon, a.lat, a.lon) })).filter((a) => a.distance <= 3000) : []
+  const candidates = [...ownNear, ...s.nearby.filter((a) => a.distance !== undefined)].sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 8)
 
   return (
     <main className="page" style={s.simSpot ? { paddingTop: 'calc(var(--safe-t) + 40px)' } : undefined}>
@@ -182,13 +200,19 @@ export default function PlantPage() {
               </button>
             </form>
             {searchErr && <p className="mt-2 text-sm text-red-700" role="alert">{searchErr}</p>}
+            <button className="mt-3 flex items-center gap-1 text-sm font-semibold text-forest" onClick={() => nav('/place/new')}>
+              <MapPinPlus size={16} /> 找不到？建立自己的地標
+            </button>
             {results && (
               <ul className="mt-2 divide-y divide-black/5">
                 {results.length === 0 && <li className="py-2 text-sm text-muted">沒有找到有座標的條目。</li>}
                 {results.map((a) => (
                   <li key={a.id}>
                     <button className="w-full py-2 text-left" onClick={() => (openAttraction(a), setTarget(a))}>
-                      <span className="block font-semibold text-ocean">{a.title}</span>
+                      <span className="block font-semibold text-ocean">
+                        {a.title}
+                        {a.custom && <span className="ml-1 text-xs text-sunset">（自建）</span>}
+                      </span>
                       {a.description && <span className="block truncate text-xs text-muted">{a.description}</span>}
                     </button>
                   </li>

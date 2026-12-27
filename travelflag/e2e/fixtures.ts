@@ -24,7 +24,12 @@ export async function mockWiki(p: Page, opts: { geoEmpty?: boolean; fail?: numbe
     await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
   })
   await p.route(/https:\/\/www\.wikidata\.org\/w\/api\.php.*/, async (route) => {
-    const ids = (new URL(route.request().url()).searchParams.get('ids') ?? '').split('|')
+    const sp = new URL(route.request().url()).searchParams
+    if (sp.get('action') === 'wbsearchentities') {
+      const hit = /搜尋景點/.test(sp.get('search') ?? '') ? [{ id: 'Q9990003' }] : []
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ search: hit }) })
+    }
+    const ids = (sp.get('ids') ?? '').split('|')
     const P = (id: string) => [{ mainsnak: { datavalue: { value: { id } } } }]
     const S = (v: string) => [{ mainsnak: { datavalue: { value: v } } }]
     const all: Record<string, unknown> = {

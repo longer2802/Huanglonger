@@ -184,11 +184,11 @@ export default function MePage() {
           <li>只在你按下「確認插旗」時才儲存景點紀錄；不記錄移動軌跡。</li>
           <li>查詢附近景點時，送給維基百科的座標會四捨五入到約 100 公尺。</li>
           <li>{firebaseConfigured ? '登入後資料存在你的 Firebase 帳號空間，只有你本人可以讀寫。' : '目前是本機模式：沒有雲端帳號，資料不會上傳到任何伺服器。'}</li>
-          <li>照片與大型圖片只存在這台裝置，不會上傳。</li>
+          <li>照片、自建地標與大型圖片只存在這台裝置，不會上傳。</li>
           <li>GPS 只代表裝置回報的位置，不作為身分或到訪證明。</li>
         </ul>
         <p className="mt-3 rounded-xl bg-sunset/10 p-2.5 text-xs leading-relaxed text-ocean">
-          資料存在這台裝置的瀏覽器裡。清除瀏覽器資料、刪除主畫面 App 或更換手機時可能遺失，請定期匯出備份（含照片與旗幟）。
+          資料存在這台裝置的瀏覽器裡。清除瀏覽器資料、刪除主畫面 App 或更換手機時可能遺失，請定期匯出備份（含照片、旗幟與自建地標）。
           <br />
           上次備份：{lastBackup ? new Date(lastBackup).toLocaleString('zh-TW') : '尚未備份'}
         </p>
@@ -208,7 +208,7 @@ export default function MePage() {
           <div className="mt-3 rounded-xl border border-forest/30 bg-forest/5 p-3 text-sm" role="dialog" aria-label="確認還原">
             <p className="font-bold text-ocean">確認還原備份</p>
             <ul className="mt-1 list-disc pl-5 text-xs text-ocean">
-              <li>新增或更新旅行紀錄 {plan.add.visits.length} 筆、旗幟 {plan.add.flags.length} 面、照片 {plan.add.photos.length} 張</li>
+              <li>新增或更新旅行紀錄 {plan.add.visits.length} 筆、旗幟 {plan.add.flags.length} 面、照片 {plan.add.photos.length} 張、自建地標 {plan.add.places.length} 個</li>
               <li>重複（同一天同一景點）略過 {plan.duplicates} 筆</li>
               <li>已存在且相同或較新，保留現有 {plan.unchanged} 筆</li>
             </ul>

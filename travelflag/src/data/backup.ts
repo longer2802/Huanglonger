@@ -1,7 +1,7 @@
 import { db } from '../lib/db'
 import { exportAll } from '../lib/repo'
 import { sanitizeDesign, type Flag, type FlagAsset } from '../flags/model'
-import type { Favorite, GuideHistory, Visit, VisitPhoto } from '../lib/types'
+import type { CustomPlace, Favorite, GuideHistory, Visit, VisitPhoto } from '../lib/types'
 import { validLatLon } from '../lib/geo'
 
 /**
@@ -9,7 +9,7 @@ import { validLatLon } from '../lib/geo'
  * 匯入採「合併」：同一筆（相同 id）保留較新的版本；不同 id 但同一天同一景點視為重複，不再新增。
  */
 export const BACKUP_FORMAT = 'travelflag-backup'
-export const BACKUP_VERSION = 2
+export const BACKUP_VERSION = 3
 
 export interface Backup {
   app: 'TravelFlag'
@@ -23,6 +23,7 @@ export interface Backup {
   favorites: Favorite[]
   guideHistory: GuideHistory[]
   photos?: VisitPhoto[]
+  places?: CustomPlace[]
 }
 
 export async function makeBackup(): Promise<Backup> {
@@ -53,6 +54,9 @@ export function parseBackup(text: string): Backup {
     .map((f) => ({ ...f, design: sanitizeDesign(f.design) }))
   const flagAssets = arr(raw.flagAssets).filter((a): a is FlagAsset => !!a && isStr(a.id) && isImg(a.dataUrl))
   const photos = arr(raw.photos).filter((p): p is VisitPhoto => !!p && isStr(p.id) && isStr(p.visitId) && isImg(p.dataUrl))
+  const places = arr(raw.places)
+    .filter((p): p is CustomPlace => !!p && isStr(p.id) && typeof p.name === 'string' && validLatLon(p.lat, p.lon))
+    .map((p) => ({ ...p, name: p.name.slice(0, 80), photo: isImg(p.photo) ? p.photo : undefined }))
   const favorites = arr(raw.favorites).filter((f): f is Favorite => !!f && isStr(f.id) && isStr(f.attractionId))
   const guideHistory = arr(raw.guideHistory).filter((h): h is GuideHistory => !!h && isStr(h.id))
   return {
@@ -67,11 +71,12 @@ export function parseBackup(text: string): Backup {
     favorites,
     guideHistory,
     photos,
+    places,
   }
 }
 
 export interface ImportPlan {
-  add: { visits: Visit[]; flags: Flag[]; flagAssets: FlagAsset[]; photos: VisitPhoto[]; favorites: Favorite[]; guideHistory: GuideHistory[] }
+  add: { visits: Visit[]; flags: Flag[]; flagAssets: FlagAsset[]; photos: VisitPhoto[]; favorites: Favorite[]; guideHistory: GuideHistory[]; places: CustomPlace[] }
   updated: number
   duplicates: number
   unchanged: number
@@ -121,25 +126,27 @@ export async function planImport(b: Backup): Promise<ImportPlan> {
     (ids) => d.photos.bulkGet(ids),
   )
   const fav = await splitRows(b.favorites, (ids) => d.favorites.bulkGet(ids))
+  const pl = await splitRows(b.places ?? [], (ids) => d.places.bulkGet(ids))
   const h = await splitRows(b.guideHistory as (GuideHistory & Row)[], (ids) => d.guideHistory.bulkGet(ids))
   return {
-    add: { visits, flags: f.add, flagAssets: a.add, photos: p.add, favorites: fav.add, guideHistory: h.add },
-    updated: v.updated + f.updated + a.updated + p.updated + fav.updated,
+    add: { visits, flags: f.add, flagAssets: a.add, photos: p.add, favorites: fav.add, guideHistory: h.add, places: pl.add },
+    updated: v.updated + f.updated + a.updated + p.updated + fav.updated + pl.updated,
     duplicates,
-    unchanged: v.unchanged + f.unchanged + a.unchanged + p.unchanged + fav.unchanged + h.unchanged,
+    unchanged: v.unchanged + f.unchanged + a.unchanged + p.unchanged + fav.unchanged + h.unchanged + pl.unchanged,
   }
 }
 
 /** 寫入匯入計畫（單一交易；失敗時全部不寫入） */
 export async function applyImport(plan: ImportPlan) {
   const d = db()
-  await d.transaction('rw', [d.visits, d.flags, d.flagAssets, d.photos, d.favorites, d.guideHistory], async () => {
+  await d.transaction('rw', [d.visits, d.flags, d.flagAssets, d.photos, d.favorites, d.guideHistory, d.places], async () => {
     await d.flags.bulkPut(plan.add.flags)
     await d.flagAssets.bulkPut(plan.add.flagAssets)
     await d.visits.bulkPut(plan.add.visits)
     await d.photos.bulkPut(plan.add.photos)
     await d.favorites.bulkPut(plan.add.favorites)
     await d.guideHistory.bulkPut(plan.add.guideHistory)
+    await d.places.bulkPut(plan.add.places)
   })
   // 確保只有一面預設旗
   const defs = (await d.flags.toArray()).filter((x) => x.isDefault && !x.deleted).sort((a, b) => b.updatedAt - a.updatedAt)

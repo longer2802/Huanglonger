@@ -1,6 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Flag, FlagAsset } from '../flags/model'
-import type { Favorite, GuideHistory, Visit, VisitPhoto } from './types'
+import type { CustomPlace, Favorite, GuideHistory, Visit, VisitPhoto } from './types'
 
 export type Coll = 'flags' | 'flagAssets' | 'visits' | 'favorites' | 'guideHistory'
 
@@ -32,6 +32,7 @@ export class TravelDB extends Dexie {
   favorites!: EntityTable<Favorite, 'id'>
   guideHistory!: EntityTable<GuideHistory, 'id'>
   photos!: EntityTable<VisitPhoto, 'id'>
+  places!: EntityTable<CustomPlace, 'id'>
   outbox!: EntityTable<OutboxItem, 'key'>
   cache!: EntityTable<CacheEntry, 'key'>
   kv!: EntityTable<KV, 'key'>
@@ -50,6 +51,8 @@ export class TravelDB extends Dexie {
     })
     // v2：旅行照片（本機）
     this.version(2).stores({ photos: 'id, visitId, updatedAt' })
+    // v3：自建地標（本機）
+    this.version(3).stores({ places: 'id, updatedAt' })
   }
 }
 

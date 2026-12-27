@@ -1,6 +1,6 @@
 import { newFlag, type Flag, type FlagAsset } from '../flags/model'
 import { db, space, type Coll } from './db'
-import { SCHEMA_VERSION, type Favorite, type GuideHistory, type Visit, type VisitPhoto } from './types'
+import { SCHEMA_VERSION, type Attraction, type CustomPlace, type Favorite, type GuideHistory, type Visit, type VisitPhoto } from './types'
 import { rid } from '../flags/model'
 
 /**
@@ -167,5 +167,44 @@ export async function exportAll() {
     favorites: await d.favorites.toArray(),
     guideHistory: await d.guideHistory.toArray(),
     photos: await d.photos.toArray(),
+    places: await d.places.toArray(),
+  }
+}
+
+// ── 自建地標（本機） ──
+export const PLACE_PREFIX = 'custom:'
+export async function listPlaces(): Promise<CustomPlace[]> {
+  return (await db().places.toArray()).filter((p) => !p.deleted).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+export async function getPlace(id: string) {
+  const p = await db().places.get(id)
+  return p && !p.deleted ? p : undefined
+}
+export async function addPlace(p: Omit<CustomPlace, 'id' | 'createdAt' | 'updatedAt' | 'schemaVersion'>): Promise<CustomPlace> {
+  const now = Date.now()
+  const place: CustomPlace = { ...p, name: p.name.trim().slice(0, 80), note: p.note?.trim().slice(0, 1000) || undefined, id: 'pl_' + rid(), createdAt: now, updatedAt: now, schemaVersion: SCHEMA_VERSION }
+  await db().places.put(place)
+  return place
+}
+/** 刪除地標（軟刪除）；已插旗的紀錄保留 */
+export async function deletePlace(id: string) {
+  const p = await db().places.get(id)
+  if (p) await db().places.put({ ...p, deleted: true, photo: undefined, updatedAt: Date.now() })
+}
+export function placeToAttraction(p: CustomPlace): Attraction {
+  return {
+    id: PLACE_PREFIX + p.id,
+    title: p.name,
+    titles: {},
+    lat: p.lat,
+    lon: p.lon,
+    kinds: [p.kind],
+    score: 0,
+    sitelinkCount: 0,
+    description: p.note,
+    thumbnail: p.photo,
+    radius: 150,
+    source: { lang: 'custom', pageid: 0, url: '' },
+    custom: { placeId: p.id, countryCode: p.countryCode, countryName: p.countryName, city: p.city },
   }
 }

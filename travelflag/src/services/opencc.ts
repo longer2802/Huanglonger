@@ -26,3 +26,13 @@ export async function toTaiwan(s: string): Promise<string> {
     return s
   }
 }
+
+/** 短文字（景點名稱、描述）：只要出現簡體特有字就轉換 */
+export async function toTaiwanShort(s: string): Promise<string> {
+  if (!s.match(SIMPLIFIED)) return s
+  try {
+    return (await load())(s)
+  } catch {
+    return s
+  }
+}

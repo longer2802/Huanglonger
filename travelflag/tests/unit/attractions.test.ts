@@ -84,3 +84,41 @@ describe('景點照片', () => {
     expect(plain('<a href="//x">王小明</a>&nbsp;(talk)')).toBe('王小明 (talk)')
   })
 })
+
+import { parseQuery, searchByName } from '../../src/services/attractions'
+describe('名稱搜尋（測試假資料）', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('去掉開頭的國家名稱', () => {
+    expect(parseQuery('日本清水寺')).toEqual({ text: '清水寺', countryQid: 'Q17' })
+    expect(parseQuery('台北101')).toEqual({ text: '台北101' })
+    expect(parseQuery('日本')).toEqual({ text: '日本' })
+  })
+  it('「日本清水寺」：名稱相符、在日本、知名度高的排第一；簡體標題轉正體', async () => {
+    const C = (lat: number, lon: number) => [{ mainsnak: { datavalue: { value: { latitude: lat, longitude: lon, globe: 'http://www.wikidata.org/entity/Q2' } } } }]
+    const P = (id: string) => [{ mainsnak: { datavalue: { value: { id } } } }]
+    const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`w${i}wiki`, { title: 'x' }]))
+    const ents: Record<string, unknown> = {
+      Q9001: { id: 'Q9001', labels: { 'zh-tw': { value: '清水寺' } }, sitelinks: { ...many, zhwiki: { title: '清水寺' } }, claims: { P31: P('Q44539'), P17: P('Q17'), P625: C(34.99, 135.78), P18: [{ mainsnak: { datavalue: { value: 'Kiyomizu.jpg' } } }] } },
+      Q9002: { id: 'Q9002', labels: { zh: { value: '清水寺' } }, sitelinks: { zhwiki: { title: '清水寺 (台灣)' } }, claims: { P31: P('Q44539'), P17: P('Q865'), P625: C(25.0, 121.5) } },
+      Q9003: { id: 'Q9003', labels: { zh: { value: '产宁坂' } }, sitelinks: { zhwiki: { title: '产宁坂' } }, claims: { P17: P('Q17'), P625: C(34.99, 135.78) } },
+    }
+    vi.stubGlobal('fetch', async (u: string) => {
+      const url = new URL(u)
+      let body: unknown = { query: { pages: [] } }
+      if (url.searchParams.get('action') === 'wbsearchentities') body = { search: url.searchParams.get('language') === 'zh' ? [{ id: 'Q9002' }, { id: 'Q9001' }] : [{ id: 'Q9001' }] }
+      else if (url.searchParams.get('action') === 'wbgetentities') body = { entities: Object.fromEntries(url.searchParams.get('ids')!.split('|').filter((i) => ents[i]).map((i) => [i, ents[i]])) }
+      else if (url.searchParams.get('generator') === 'search') body = { query: { pages: [{ pageid: 3, title: '产宁坂', index: 1, coordinates: [{ lat: 34.99, lon: 135.78 }], pageprops: { wikibase_item: 'Q9003' } }] } }
+      return new Response(JSON.stringify(body), { status: 200 })
+    })
+    const r = await searchByName('日本清水寺', 'zh')
+    expect(r[0].id).toBe('Q9001')
+    expect(r[0].title).toBe('清水寺')
+    expect(r[0].lat).toBeCloseTo(34.99)
+    expect(r[0].thumbnail).toContain('Special:FilePath/Kiyomizu.jpg?width=330')
+    expect(r.map((a) => a.title)).toContain('產寧坂')
+  })
+  it('Wikimedia 縮圖改成標準寬度', async () => {
+    const { commonsThumb } = await import('../../src/services/attractions')
+    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/400px-X.jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/330px-X.jpg')
+  })
+})

@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, Crosshair, Loader2, Navigation, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, Crosshair, Loader2, MapPinPlus, Navigation, RefreshCw, Search } from 'lucide-react'
 import { useApp } from '../store/app'
 import { locateOnce, refreshNearby, startGuide, stopGuide } from '../services/location'
-import { formatDistance } from '../lib/geo'
+import { distance, formatDistance } from '../lib/geo'
+import { listPlaces, placeToAttraction } from '../lib/repo'
 import { KIND_LABEL, searchByName } from '../services/attractions'
 import { wikiOf } from '../services/guide'
 import { RADII } from '../services/arrival'
@@ -20,6 +21,11 @@ export default function NearbyPage() {
   const [searching, setSearching] = useState(false)
   const [searchErr, setSearchErr] = useState<string | null>(null)
   const wiki = wikiOf(s.settings.guideLang)
+  const [mine, setMine] = useState<Attraction[]>([])
+  useEffect(() => {
+    void listPlaces().then((ps) => setMine(ps.map(placeToAttraction)))
+  }, [])
+  const withDist = (a: Attraction): Attraction => (s.position ? { ...a, distance: distance(s.position.lat, s.position.lon, a.lat, a.lon) } : a)
 
   const open = (a: Attraction) => {
     openAttraction(a)
@@ -31,7 +37,15 @@ export default function NearbyPage() {
     setSearching(true)
     setSearchErr(null)
     try {
-      setResults(await searchByName(q.trim(), wiki))
+      const k = q.trim().toLowerCase()
+      const own = mine.filter((a) => a.title.toLowerCase().includes(k))
+      let found: Attraction[] = []
+      try {
+        found = await searchByName(q.trim(), wiki)
+      } catch (err) {
+        if (!own.length) throw err
+      }
+      setResults([...own, ...found])
     } catch (err) {
       setSearchErr((err as Error).message)
     } finally {
@@ -126,6 +140,24 @@ export default function NearbyPage() {
         )}
       </section>
 
+      <section className="mt-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-ocean">我的地標</h2>
+          <button className="btn btn-ghost h-9 min-h-0 px-3 text-sm" onClick={() => nav('/place/new')}>
+            <MapPinPlus size={16} /> 建立自己的地標
+          </button>
+        </div>
+        {mine.length === 0 ? (
+          <p className="mt-1 text-xs text-muted">找不到想去的地方？可以自己建立地標、放上照片，再插上旗子。</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {mine.map((a) => (
+              <AttractionRow key={a.id} a={withDist(a)} onOpen={() => open(a)} />
+            ))}
+          </ul>
+        )}
+      </section>
+
       <form onSubmit={search} className="mt-6" role="search">
         <label htmlFor="q" className="text-sm font-bold text-ocean">
           用名稱搜尋景點
@@ -140,7 +172,14 @@ export default function NearbyPage() {
       {searchErr && <p className="mt-2 text-sm text-red-700" role="alert">{searchErr}</p>}
       {results && (
         <ul className="mt-3 space-y-2">
-          {results.length === 0 && <li className="text-sm text-muted">沒有找到有座標的條目。</li>}
+          {results.length === 0 && (
+            <li className="text-sm text-muted">
+              沒有找到有座標的條目。
+              <button className="ml-1 font-semibold text-forest underline" onClick={() => nav('/place/new')}>
+                自己建立這個地標
+              </button>
+            </li>
+          )}
           {results.map((a) => (
             <AttractionRow key={a.id} a={a} onOpen={() => open(a)} />
           ))}
@@ -155,16 +194,11 @@ function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
   return (
     <li>
       <button className="card flex w-full items-center gap-3 p-3 text-left" onClick={onOpen}>
-        {a.thumbnail ? (
-          <img src={a.thumbnail} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded-xl object-cover" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
-        ) : (
-          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-forest/10 text-forest">
-            <Navigation size={22} />
-          </span>
-        )}
+        <Thumb src={a.thumbnail} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-bold text-ocean">{a.title}</span>
           <span className="mt-0.5 flex flex-wrap gap-1">
+            {a.custom && <span className="chip bg-sunset/15 text-ocean">自建</span>}
             {a.kinds.slice(0, 2).map((k) => (
               <span key={k} className="chip">
                 {KIND_LABEL[k]}
@@ -177,4 +211,17 @@ function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
       </button>
     </li>
   )
+}
+
+/** 縮圖；沒有或載入失敗時顯示圖示（不留空白框） */
+function Thumb({ src }: { src?: string }) {
+  const [bad, setBad] = useState(false)
+  useEffect(() => setBad(false), [src])
+  if (!src || bad)
+    return (
+      <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-forest/10 text-forest">
+        <Navigation size={22} />
+      </span>
+    )
+  return <img src={src} alt="" loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded-xl bg-forest/10 object-cover" onError={() => setBad(true)} />
 }
