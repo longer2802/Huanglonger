@@ -881,8 +881,25 @@ const builders: Record<string, Builder> = {
     g.add(top);
     return g;
   },
+  photoframe(o, ctx) {
+    return builders.painting(o, ctx);
+  },
   painting(o, ctx) {
     const g = new THREE.Group();
+    if (o.props?.shape === "round") {
+      // 圓形相框
+      const r = Math.min(o.w, o.h) / 2;
+      const dd = Math.max(0.02, o.d);
+      Cz(g, r, dd, wood(ctx, o.color || "#3a2f27", true), 0, o.h / 2, 0, 40);
+      const t = o.texture ? ctx.tex(o.texture) : null;
+      const m = t ? new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, transparent: true, alphaTest: 0.02 }) : mat("paint", { color: "#f7f3ea" });
+      const c = new THREE.Mesh(new THREE.CircleGeometry(r * 0.86, 40), m);
+      c.position.set(0, o.h / 2, dd / 2 + 0.003);
+      c.userData.ownGeo = true;
+      if (t) c.userData.ownMat = true;
+      g.add(c);
+      return g;
+    }
     Bb(g, o.w, o.h, Math.max(0.02, o.d), wood(ctx, o.color || "#3a2f27", true), 0, 0, 0, 0.005);
     B(g, o.w - 0.06, o.h - 0.06, 0.005, mat("paint", { color: "#f7f3ea" }), 0, o.h / 2, Math.max(0.02, o.d) / 2 + 0.001);
     if (!frontTexture(g, o, ctx, o.w - 0.08, o.h - 0.08, o.h / 2, Math.max(0.02, o.d) / 2 + 0.004)) {
@@ -908,6 +925,24 @@ const builders: Record<string, Builder> = {
     const style = p.style ?? "flat";
     const { w, h } = o;
     const d = Math.max(o.d, 0.04);
+    if (style === "picture") {
+      // 圖片招牌：上傳的招牌、菜單、設計圖，裁成圓形／方形／長方形
+      const round = p.shape === "round";
+      const frameM = mat("paint", { color: o.color2 || "#2a2a28", rough: 0.4 });
+      if (round) Cz(g, Math.min(w, h) / 2 + 0.02, d, frameM, 0, h / 2, 0, 48);
+      else Bb(g, w, h, d, frameM, 0, 0, 0, 0.01);
+      const t = o.texture ? ctx.tex(o.texture) : null;
+      if (t) {
+        const lit = p.lit && ctx.night;
+        const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.45, transparent: true, alphaTest: 0.02, emissive: lit ? new THREE.Color("#ffffff") : new THREE.Color("#000000"), emissiveMap: t, emissiveIntensity: lit ? 0.6 : 0 });
+        const geo = round ? new THREE.CircleGeometry(Math.min(w, h) / 2 - 0.005, 48) : new THREE.PlaneGeometry(w - 0.03, h - 0.03);
+        const pl = new THREE.Mesh(geo, m);
+        pl.position.set(0, h / 2, d / 2 + 0.003);
+        pl.userData.ownGeo = pl.userData.ownMat = true;
+        g.add(pl);
+      }
+      return g;
+    }
     if (style === "letters" || style === "neon") {
       // 立體文字：多層字形堆出厚度
       Bb(g, w, h, 0.02, mat("paint", { color: p.panel ?? "#2b2b2b", rough: 0.6 }), 0, 0, -d / 2 + 0.01);
@@ -1378,6 +1413,6 @@ export function buildObject(o: SObj, ctx: BuildCtx): THREE.Group {
   const fn = builders[o.type] ?? builders.custom;
   const g = fn(o, ctx);
   // 沒有專屬貼圖位置的物件，把圖片貼在正面
-  if (o.texture && !["painting", "lightbox", "menuboard", "backdrop", "banner", "booth-table", "custom"].includes(o.type)) frontTexture(g, o, ctx, o.w * 0.9, o.h * 0.8, o.h / 2, o.d / 2 + 0.004);
+  if (o.texture && !["painting", "photoframe", "sign", "lightbox", "menuboard", "backdrop", "banner", "booth-table", "custom"].includes(o.type)) frontTexture(g, o, ctx, o.w * 0.9, o.h * 0.8, o.h / 2, o.d / 2 + 0.004);
   return g;
 }

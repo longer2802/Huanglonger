@@ -1,4 +1,5 @@
 /** 右側屬性面板：只有選取物件或貼圖時才出現 */
+import { FRAMED } from "./crop";
 import { cartStyle } from "../core/arcade";
 import type { App } from "./app";
 import { byId, mountOf, isPlatform, childrenOf } from "../core/model";
@@ -55,8 +56,9 @@ export function renderProps(app: App): string {
   ${o.type === "shutter" ? `<div class="grp"><h4>鐵捲門</h4>${chk("op.open", "拉起（營業中）", p.open !== false)}</div>` : ""}
   ${["flag"].includes(o.type) ? `<div class="grp"><h4>旗面文字</h4>${txt("op.text", "文字（空白＝品牌名稱）", p.text ?? "", app.p.brand.nameZh)}</div>` : ""}
   ${zone ? "" : `<div class="grp"><h4>外觀</h4><div class="grid2">${color("o.color", "主要顏色", o.color ?? sp.color ?? "#cccccc")}${color("o.color2", "輔助顏色", o.color2 ?? sp.color2 ?? "#999999")}</div>
+    <div class="brand-sw"><span>套用品牌色</span>${[["primary", "主色"], ["secondary", "輔色"], ["accent", "點綴色"]].map(([k, n]) => `<button class="sw" data-act="obj-brandcolor" data-k="${(app.p.brand as any)[k]}" style="background:${(app.p.brand as any)[k]}" title="${n}" aria-label="品牌${n}"></button>`).join("")}<button class="btn sm" data-act="obj-color-reset" title="清除自訂顏色，回到設備原本的顏色">原色</button></div>
     ${sel("o.material", "材質", o.material ?? "", [["", "預設"], ...MATERIALS.map((x) => [x.key, x.name] as [string, string])])}
-    <div class="row">${o.texture ? `<img class="tex-prev" data-img="${o.texture}" alt="">` : ""}<button class="btn sm" data-act="obj-texture">${icon("image", 14)} ${o.texture ? "更換正面圖片" : "正面貼照片"}</button>${o.texture ? `<button class="ib" data-act="obj-texture-clear" title="移除圖片">${icon("trash", 14)}</button>` : ""}</div>
+    <div class="row">${o.texture ? `<img class="tex-prev" data-img="${o.texture}" alt="">` : ""}<button class="btn sm" data-act="obj-texture">${icon("image", 14)} ${o.texture ? "換圖片" : FRAMED.has(o.type) ? "放照片（可裁切）" : "正面貼照片（可裁切）"}</button>${o.texture && o.props?.srcImg ? `<button class="btn sm" data-act="obj-texture" data-k="re">${icon("edit", 14)} 重新裁切</button>` : ""}${o.texture ? `<button class="ib" data-act="obj-texture-clear" title="移除圖片">${icon("trash", 14)}</button>` : ""}</div>
     ${o.type === "custom" ? `<p class="note">照片只是外觀參考貼圖，不會自動轉成精準 3D 模型。</p>` : ""}</div>`}
   ${zone ? "" : `<div class="grp"><h4>預算</h4>${num(app, "o.price", "設備價格（自行輸入）", o.price ?? NaN, { raw: true, suffix: "元" })}</div>`}
   ${isPlatform(o) ? `<p class="note">${icon("layers", 14)} 這是工作檯／平台，可以把煎台、烤箱、湯桶等桌上型設備放上去。</p>` : ""}

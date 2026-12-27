@@ -9,7 +9,7 @@ import { MATERIALS } from "../core/styles";
 import { bbox, edges } from "../core/geom";
 import { byId, facadeOf, makeObj, mountOf, polyOf, removeObj, settle } from "../core/model";
 import { spec } from "../core/catalog";
-import { CART_STYLES, CANOPY_NAMES, ARCADE_LAYOUTS, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, fitChildren, cartStyle, cartTotalH, isCart, walkway } from "../core/arcade";
+import { CART_STYLES, CART_CATS, cartBase, CANOPY_NAMES, ARCADE_LAYOUTS, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, fitChildren, cartStyle, cartTotalH, isCart, walkway } from "../core/arcade";
 import { icon } from "./icons";
 import { goStep } from "./steps";
 import { openStudio, studioAvailable } from "./frontstudio";
@@ -54,21 +54,21 @@ function cartSection(app: App) {
   const canopy = canopyOf(c);
   const total = cartTotalH(c);
   return `
-  <div class="cart-styles">${CART_STYLES.map((x) => `<button class="cart-card ${st.key === x.key ? "on" : ""}" data-act="fa-cart-style" data-k="${x.key}" title="${esc(x.desc)}"><svg viewBox="0 0 56 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${CART_ICON[x.key]}</svg><b>${x.name}</b></button>`).join("")}</div>
+  ${CART_CATS.map(([ck, cn]) => `<h5 class="cart-cat">${cn}</h5><div class="cart-styles">${CART_STYLES.filter((x) => x.cat === ck).map((x) => `<button class="cart-card ${st.key === x.key ? "on" : ""}" data-act="fa-cart-style" data-k="${x.key}" title="${esc(x.desc)}"><svg viewBox="0 0 56 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">${CART_ICON[x.base ?? x.key]}</svg><b>${x.name}</b></button>`).join("")}</div>`).join("")}
   <p class="note">${esc(st.desc)}</p>
   <h4>尺寸</h4>
   <div class="grid3">${cm("ct.w", "寬", c.w, 40)}${cm("ct.d", "深", c.d, 30)}${cm("ct.h", "檯面高", c.h, 50)}</div>
   <div class="grid2">${cm("ct.topH", "遮棚頂高", p.topH ?? st.topH, 100)}<label class="fld"><span>整體高度</span><div class="inp ro"><b>${Math.round(total * 100)}</b><em>公分</em></div></label></div>
   <h4>車體與檯面</h4>
   <div class="grid2">${color("ct.color", "車體顏色", c.color || app.p.brand.primary)}${sel("ct.material", "車體材質", c.material || st.material, [["paint", "烤漆"], ["wood-light", "淺木紋"], ["wood-dark", "深木紋"], ["steel", "不鏽鋼（白鐵）"], ["metal-matte", "霧面金屬"]])}
-  ${color("ct.color2", "飾條／下緣顏色", c.color2 || "#efe5d1")}${sel("ct.topMat", "檯面材質", p.topMat ?? (st.key === "steel" ? "steel" : "wood"), [["wood", "木頭"], ["steel", "不鏽鋼"], ["stone", "石材"]])}</div>
+  ${color("ct.color2", "飾條／下緣顏色", c.color2 || "#efe5d1")}${sel("ct.topMat", "檯面材質", p.topMat ?? (cartBase(st.key) === "steel" ? "steel" : "wood"), [["wood", "木頭"], ["steel", "不鏽鋼"], ["stone", "石材"]])}</div>
   ${sel("ct.wheels", "輪子", String(p.wheels ?? st.wheels), [["0", "不要輪子"], ["2", "2 輪"], ["3", "3 輪"], ["4", "4 輪"]])}
   <h4>遮棚與招牌</h4>
   <div class="grid2">${sel("ct.canopy", "遮棚樣式", canopy, CANOPY_NAMES.map(([k, n]) => [k, n]))}${color("ct.canopyColor", "遮棚顏色", p.canopyColor || st.canopyColor || app.p.brand.secondary)}</div>
   ${txt("ct.signText", "招牌文字", p.signText ?? app.p.brand.nameZh ?? "", "店名")}
   ${chk("ct.bodySign", "車體正面也放招牌", p.bodySign !== false)}
-  ${st.key === "yatai" || canopy === "roof" ? `${chk("ct.noren", "暖簾", p.noren !== false)}${txt("ct.norenText", "暖簾文字", p.norenText ?? "", "例如：おでん、拉麵")}${color("ct.norenColor", "暖簾顏色", p.norenColor || "#24364a")}${chk("ct.lantern", "紅燈籠", p.lantern !== false)}${chk("ct.bench", "前方木長凳", p.bench !== false)}` : ""}
-  ${st.key === "steel" ? chk("ct.glass", "玻璃展示櫃", p.glass !== false) : ""}
+  ${cartBase(st.key) === "yatai" || canopy === "roof" ? `${chk("ct.noren", "暖簾", p.noren !== false)}${txt("ct.norenText", "暖簾文字", p.norenText ?? "", "例如：おでん、拉麵")}${color("ct.norenColor", "暖簾顏色", p.norenColor || "#24364a")}${chk("ct.lantern", "紅燈籠", p.lantern !== false)}${chk("ct.bench", "前方木長凳", p.bench !== false)}` : ""}
+  ${cartBase(st.key) === "steel" ? chk("ct.glass", "玻璃展示櫃", p.glass !== false) : ""}
   ${chk("ct.light", "檯面燈條", p.light !== false)}${chk("ct.stringLights", "燈泡串", !!p.stringLights)}
   <div class="row"><button class="btn" data-act="pick-logo-cart">${icon("brand", 16)} 貼 Logo／菜單到攤車</button><button class="btn" data-act="select-obj" data-k="${c.id}">${icon("target", 16)} 選取攤車</button></div>
   <p class="note">檯面上的設備（煎台、咖啡機…）可以從「設備」拖到攤車檯面，會跟著攤車移動。</p>`;

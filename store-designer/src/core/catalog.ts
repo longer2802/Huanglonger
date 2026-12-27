@@ -99,6 +99,7 @@ export const CATALOG: CatItem[] = [
   { type: "ac", name: "冷氣", cat: "裝潢物件", w: 0.9, d: 0.25, h: 0.3, mount: "wall", y: 2.4, kw: "空調" },
   { type: "clock", name: "時鐘", cat: "裝潢物件", w: 0.35, d: 0.05, h: 0.35, mount: "wall", y: 2.0, kw: "" },
   { type: "plant", name: "植栽", cat: "裝潢物件", w: 0.5, d: 0.5, h: 1.2, mount: "floor", kw: "盆栽 綠植" },
+  { type: "photoframe", name: "相框", cat: "裝潢物件", w: 0.4, d: 0.03, h: 0.5, mount: "wall", y: 1.45, surface: true, kw: "照片 相片 畫框 圓形 方形" },
   { type: "painting", name: "壁畫", cat: "裝潢物件", w: 0.8, d: 0.03, h: 0.6, mount: "wall", y: 1.4, surface: true, kw: "海報 畫框" },
   { type: "curtain", name: "窗簾", cat: "裝潢物件", w: 1.4, d: 0.08, h: 1.8, mount: "wall", y: 0.4, kw: "" },
   { type: "sign", name: "店面招牌", cat: "裝潢物件", w: 3.0, d: 0.15, h: 0.8, mount: "facade", y: 2.45, kw: "看板 Logo" },

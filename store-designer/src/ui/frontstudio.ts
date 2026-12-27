@@ -5,10 +5,11 @@
  * 畫面是依照方案資料即時畫出的向量立面圖（不是預先做好的圖片）；
  * 3D 模擬圖用同一份資料、同一套程式化模型產生。
  */
+import { applyPicture, cropImage, type CropShape } from "./crop";
 import type { App } from "./app";
 import { bbox, edges } from "../core/geom";
 import { byId, facadeOf, makeObj, mountOf, moveObj, overlaps, polyOf, removeObj, settle } from "../core/model";
-import { ARCADE_LAYOUTS, CANOPY_NAMES, CART_STYLES, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, cartStyle, cartTotalH, fitChildren, isCart } from "../core/arcade";
+import { ARCADE_LAYOUTS, CANOPY_NAMES, CART_STYLES, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, cartBase, cartStyle, cartTotalH, CART_CATS, type CartCat, fitChildren, isCart } from "../core/arcade";
 import { spec, isZone } from "../core/catalog";
 import { MATERIALS } from "../core/styles";
 import { loadImageEl } from "../render/textures";
@@ -218,6 +219,8 @@ interface Look {
   brand: App["p"]["brand"];
   frame: string;
   logo: string | null;
+  /** 物件圖片的網址（還沒讀到回傳 undefined） */
+  img?: (id: string) => string | undefined;
 }
 
 const n1 = (v: number) => Math.round(v * 10) / 10;
@@ -240,6 +243,15 @@ function art(o: SObj, L: Look): string {
   const v = variantOf(o);
   switch (o.type) {
     case "sign": {
+      if (p.style === "picture") {
+        const u = o.texture ? L.img?.(o.texture) : undefined;
+        const fc = o.color2 || "#2a2a28";
+        if (p.shape === "round") {
+          const r = Math.min(W, H) / 2;
+          return `<circle cx="0" cy="${n1(-H / 2)}" r="${n1(r + 2)}" fill="${fc}"/>` + (u ? `<clipPath id="fsc-${o.id}"><circle cx="0" cy="${n1(-H / 2)}" r="${n1(r - 0.5)}"/></clipPath><image href="${u}" x="${n1(-r)}" y="${n1(-H / 2 - r)}" width="${n1(r * 2)}" height="${n1(r * 2)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#fsc-${o.id})"/>` : "");
+        }
+        return rect(-W / 2, -H, W, H, `fill="${fc}" rx="1"`) + (u ? `<image href="${u}" x="${n1(-W / 2 + 1.5)}" y="${n1(-H + 1.5)}" width="${n1(W - 3)}" height="${n1(H - 3)}" preserveAspectRatio="xMidYMid slice"/>` : `<text x="0" y="${n1(-H / 2)}" font-size="${n1(Math.min(H * 0.3, 24))}" fill="#fff" text-anchor="middle" dominant-baseline="central">選一張圖片</text>`);
+      }
       const bg = p.bg ?? prim;
       const fg = p.fg ?? b.accent;
       const text = p.text || b.nameZh || "店名";
@@ -395,10 +407,15 @@ function art(o: SObj, L: Look): string {
       const cc = p.canopyColor || st.canopyColor || b.secondary;
       const T = cartTotalH(o) * 100;
       const nW = p.wheels ?? st.wheels;
-      const wr = st.key === "bike" || st.key === "tricycle" ? 22 : 12;
+      const bs = cartBase(st.key);
+      const wr = bs === "bike" || bs === "tricycle" ? 22 : 12;
       const lift = nW ? Math.min(wr + 4, H * 0.3) : 0;
       const text = esc(p.signText ?? b.nameZh ?? "");
-      const steel = st.key === "steel";
+      const steel = bs === "steel" || o.material === "steel";
+      const tri = bs === "tricycle" || bs === "bike";
+      // 三輪車、腳踏車：前方餐箱（右邊）＋後方腳踏車（左邊）
+      const fullW = W;
+      const draw = (W: number) => {
       let out = "";
       // 遮棚支柱
       if (["awning", "flat", "signbox", "roof"].includes(kind)) for (const sx of [-1, 1]) out += rect(sx * (W / 2 - 4) - 2, -T + 10, 4, T - H, `fill="#2b2b2b"`);
@@ -430,6 +447,18 @@ function art(o: SObj, L: Look): string {
       } else if (kind === "box") out += rect(-W / 2 + 6, -T + 6, W - 12, 26, `fill="${cc}" rx="2"`) + `<text x="0" y="${n1(-T + 19)}" font-size="${n1(Math.min(18, W / Math.max(2, [...(p.signText ?? b.nameZh ?? "")].length)))}" fill="#fff" font-weight="800" text-anchor="middle" dominant-baseline="central">${text}</text>`;
       if (p.stringLights) for (let i = 0; i < 7; i++) out += `<circle cx="${n1(-W / 2 + (W * (i + 0.5)) / 7)}" cy="${n1(-T + 44 + Math.sin((i / 6) * Math.PI) * 8)}" r="3" fill="#ffe7a3"/>`;
       return out;
+      };
+      if (!tri) return draw(W);
+      const bw = fullW * (bs === "bike" ? 0.48 : 0.58);
+      const bx = fullW / 2 - bw / 2;
+      const rx = -fullW / 2 + 32;
+      const fc = p.frameColor || "#2f3432";
+      const seat = [rx + 28, -85];
+      const crank = [rx + 42, -30];
+      const head = [bx - bw / 2 - 2, -85];
+      const ln = (a: number[], c: number[], w = 3.5) => `<line x1="${n1(a[0])}" y1="${n1(a[1])}" x2="${n1(c[0])}" y2="${n1(c[1])}" stroke="${fc}" stroke-width="${w}" stroke-linecap="round"/>`;
+      const bike = `<circle cx="${n1(rx)}" cy="-30" r="30" fill="none" stroke="#2b2b2b" stroke-width="5"/><circle cx="${n1(rx)}" cy="-30" r="4" fill="#9a9c98"/>` + ln([rx, -30], crank) + ln([rx, -30], seat) + ln(crank, seat) + ln(crank, [bx - bw / 2, -H * 0.55]) + ln(seat, head) + ln(head, [bx - bw / 2, -H * 0.45]) + rect(seat[0] - 12, seat[1] - 4, 24, 5, `fill="#1f1f1f" rx="2"`) + ln([head[0], head[1] - 6], [head[0] - 10, head[1] - 8], 3);
+      return bike + `<g transform="translate(${n1(bx)} 0)">${draw(bw)}</g>`;
     }
     case "minifridge":
       return rect(-W / 2, -H, W, H, `fill="${o.color || "#e9ecec"}" stroke="#b9bcbd" rx="3"`) + rect(-W / 2 + 5, -H + 5, W - 10, H - 20, `fill="url(#fs-glass)"`) + [0.3, 0.55, 0.8].map((k) => rect(-W / 2 + 8, -H + 5 + (H - 20) * k - 2, W - 16, 2, `fill="#9aa"`) + [0, 1, 2].map((j) => rect(-W / 2 + 10 + j * ((W - 20) / 3), -H + 5 + (H - 20) * k - 14, 6, 12, `fill="${["#c8382d", "#f2c14e", "#3b82c4"][j]}" rx="1"`)).join("")).join("") + rect(-W / 2 + 6, -12, W - 12, 6, `fill="#2b2b2b" opacity=".6"`);
@@ -569,7 +598,16 @@ class FrontStudio {
     (document.getElementById("app") ?? document.body).appendChild(el);
     this.el = el;
     el.addEventListener("click", (e) => this.onClick(e));
-    el.addEventListener("input", (e) => this.onInput(e, true));
+    el.addEventListener("input", (e) => {
+      // 輸入法選字中先不套用，選完字再套用
+      if ((e as InputEvent).isComposing || this.composing) return;
+      this.onInput(e, true);
+    });
+    el.addEventListener("compositionstart", () => (this.composing = true));
+    el.addEventListener("compositionend", (e) => {
+      this.composing = false;
+      this.onInput(e, true);
+    });
     el.addEventListener("change", (e) => this.onInput(e, false));
     el.addEventListener("focusin", (e) => {
       if ((e.target as HTMLElement).matches("input[type=text],input[type=number],textarea")) this.editing = true;
@@ -611,7 +649,7 @@ class FrontStudio {
   }
 
   private look(): Look {
-    return { brand: this.app.p.brand, frame: facadeOf(this.app.s, this.app.p.mode).frameColor, logo: this.logo };
+    return { brand: this.app.p.brand, frame: facadeOf(this.app.s, this.app.p.mode).frameColor, logo: this.logo, img: (id) => this.imgUrl(id) };
   }
 
   /** 整個正面的範圍（公分） */
@@ -693,7 +731,10 @@ class FrontStudio {
     if (!this.open) return;
     if (!studioAvailable(this.app)) return this.hide();
     if (this.sel && this.sel !== "@wall" && !byId(this.app.s, this.sel)) this.sel = null;
-    if (!this.editing) this.renderSheet();
+    // 正在面板裡打字時不要重畫面板（輸入框會被換掉、游標跳走）
+    const a = document.activeElement;
+    const typing = !!a && !!this.el?.querySelector(".fs-sheet")?.contains(a) && a.matches("input[type=text],input[type=number],input[type=search],textarea");
+    if (!this.editing && !typing) this.renderSheet();
     this.renderSvg();
   }
 
@@ -790,6 +831,22 @@ class FrontStudio {
 
   // ───────── 側邊／底部面板
 
+  private composing = false;
+  private urls = new Map<string, string | null>();
+  /** 物件圖片的網址；第一次用到時讀取，讀到後重畫 */
+  private imgUrl(id: string) {
+    if (this.urls.has(id)) return this.urls.get(id) ?? undefined;
+    this.urls.set(id, null);
+    loadImageEl(id).then((im) => {
+      if (!im) return;
+      this.urls.set(id, im.src);
+      this.refresh();
+    });
+    return undefined;
+  }
+  /** 正面設計裡目前看哪一類攤車 */
+  private cartCat: CartCat | null = null;
+
   private renderSheet() {
     const sh = this.el?.querySelector<HTMLElement>(".fs-sheet");
     if (!sh) return;
@@ -850,7 +907,9 @@ class FrontStudio {
     const b = this.app.p.brand;
     const st = cartStyle(p.style);
     const kind = canopyOf(o);
-    const cards = CART_STYLES.map((c) => {
+    const cat = this.cartCat ?? st.cat;
+    const tabs = `<div class="chips fs-tabs">${CART_CATS.map(([k, n]) => `<button class="chip ${cat === k ? "on" : ""}" data-fs="cartcat" data-k="${k}">${n}</button>`).join("")}</div>`;
+    const cards = CART_STYLES.filter((c) => c.cat === cat).map((c) => {
       const t: SObj = structuredClone(o);
       applyCartStyle(t, c.key, b);
       t.props = { ...t.props, signText: p.signText, stringLights: p.stringLights };
@@ -864,7 +923,7 @@ class FrontStudio {
     const col = (key: string, label: string, val: string) => `<label class="fld color"><span>${label}</span><input type="color" data-fsin="${key}" value="${val}"></label>`;
     const cm = (m: number) => String(Math.round(m * 100));
     return `<div class="fs-sh-head"><b>${esc(o.name)}</b><button class="x" data-fs="desel" aria-label="關閉">${icon("x", 18)}</button></div>
-      <h4>攤車款式</h4><div class="fs-cards">${cards}</div>
+      <h4>攤車款式</h4>${tabs}<div class="fs-cards">${cards}</div>
       <p class="note small">${esc(st.desc)}</p>
       <h4>遮棚</h4><div class="fs-cards">${canopies}</div>
       <h4>細節</h4>
@@ -903,6 +962,15 @@ class FrontStudio {
       detail = fld("p.text", "店名／主要文字", p.text ?? "", "text", b.nameZh) + fld("p.sub", "副標（英文名、標語）", p.sub ?? "", "text", b.nameEn || b.slogan) + `<div class="grid2">${col("p.bg", "底色", p.bg ?? b.primary)}${col("p.fg", "文字顏色", p.fg ?? b.accent)}</div>` + `<div class="seg small"><span>Logo</span>${[["left", "左側"], ["top", "上方"], ["none", "不放"]].map(([k, n]) => `<button data-fs="logo" data-k="${k}" class="${(p.logo ?? "left") === k ? "on" : ""}">${n}</button>`).join("")}</div>${b.logoId ? "" : `<p class="note small">還沒有上傳 Logo（在「品牌」上傳後會自動放上招牌）。</p>`}<label class="chk"><input type="checkbox" data-fsin="p.lit" ${p.lit ? "checked" : ""}><span>夜間打燈</span></label>`;
     else if (o.type === "doorplate") detail = fld("p.text", "門牌文字", p.text ?? "", "text", "例如：1 號、營業時間 11:00–20:00");
     else if (o.type === "flag" || o.type === "bladesign" || (o.type === "menuboard" && cur === "standee") || (o.type === "doormat" && cur === "logo")) detail = fld("p.text", "文字（空白＝店名）", p.text ?? "", "text", b.nameZh);
+    let picSec = "";
+    if (o.type === "sign") {
+      const pic = p.style === "picture";
+      const shapes: [string, string][] = [["rect", "長方形"], ["square", "方形"], ["round", "圓形"], ["wide", "橫幅"]];
+      picSec = `<h4>用圖片當招牌</h4><p class="note small">上傳的招牌、菜單或設計圖可以直接做成招牌，選好形狀後拖曳、放大裁切。</p>
+        <div class="chips">${shapes.map(([k, n]) => `<button class="chip ${pic && (p.shape ?? "rect") === k ? "on" : ""}" data-fs="signpic" data-k="${k}">${n}</button>`).join("")}</div>
+        ${pic ? `<div class="fs-acts"><button class="btn" data-fs="signpic-new">${icon("image", 16)} 換一張圖片</button><button class="btn" data-fs="signpic-off">${icon("edit", 16)} 改回文字招牌</button></div>` : ""}`;
+      if (pic) detail = `<label class="chk"><input type="checkbox" data-fsin="p.lit" ${p.lit ? "checked" : ""}><span>夜間打燈</span></label>${col("o.color2", "外框顏色", o.color2 || "#2a2a28")}`;
+    }
     if (o.type === "awning") detail += `<div class="grid2">${col("o.color", "主色", o.color || b.primary)}${cur === "stripe" ? col("o.color2", "條紋色", o.color2 || "#ffffff") : ""}</div>`;
     else if (o.type !== "sign" && !["glassdoor", "bigwindow", "window"].includes(o.type)) detail += `<div class="grid2">${col("o.color", o.type === "plant" ? "盆器顏色" : "顏色", o.color || spec(o.type).color || DEF_COLOR[o.type]?.(cur) || "#cccccc")}${["plant", "outlamp", "menuboard"].includes(o.type) && (cur === "flower" || cur === "lantern" || cur === "standee") ? col("o.color2", cur === "flower" ? "花色" : cur === "lantern" ? "燈籠顏色" : "看板底色", o.color2 || (cur === "flower" ? "#e8728a" : cur === "lantern" ? "#c8382d" : "#f7f3ea")) : ""}</div>`;
     if (o.type === "shutter") detail += `<label class="chk"><input type="checkbox" data-fsin="p.open" ${p.open !== false ? "checked" : ""}><span>拉起（營業中）</span></label>`;
@@ -910,6 +978,7 @@ class FrontStudio {
     const sizes = `<div class="grid3">${fld("s.w", "寬（公分）", cm(o.w), "number")}${fld("s.h", "高（公分）", cm(o.h), "number")}${isWallItem(o) && !onGround(o) ? fld("s.y", "離地（公分）", cm(o.y), "number") : fld("s.d", "深（公分）", cm(o.d), "number")}</div>`;
     return `<div class="fs-sh-head"><b>${esc(o.name)}</b><button class="x" data-fs="desel" aria-label="關閉">${icon("x", 18)}</button></div>
       ${cards}
+      ${picSec}
       ${detail ? `<h4>細節</h4>${detail}` : ""}
       <h4>尺寸與位置</h4>${sizes}
       <p class="note small">${isWallItem(o) ? "左右拖曳移動、上下拖曳改高度；拉右上角圓點改大小。" : "左右拖曳移動；拉右上角圓點等比例改大小。前後位置請到「平面配置」調整。"}</p>
@@ -918,11 +987,12 @@ class FrontStudio {
 
   // ───────── 動作
 
-  private onClick(e: MouseEvent) {
+  private async onClick(e: MouseEvent) {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-fs]");
     if (!t) return;
     const app = this.app;
     const k = t.dataset.k ?? "";
+    const a = t.dataset.fs;
     const o = this.sel && this.sel !== "@wall" ? byId(app.s, this.sel) : undefined;
     switch (t.dataset.fs) {
       case "done":
@@ -952,6 +1022,27 @@ class FrontStudio {
         return;
       case "storefront":
         return app.mutate(() => (facadeOf(app.s, app.p.mode).storefront = k as "shutter"));
+      case "signpic":
+      case "signpic-new": {
+        if (!o) return;
+        const r = await cropImage({ title: "招牌圖片", imageId: a === "signpic" ? o.props?.srcImg : undefined, shape: (a === "signpic" ? k : o.props?.shape) as CropShape, shapes: ["rect", "square", "round", "wide", "tall"], kind: "poster" });
+        if (!r) return;
+        app.commit();
+        app.placeWatch([o.id]);
+        app.mutate(() => {
+          o.props = { ...(o.props ?? {}), style: "picture" };
+          applyPicture(o, r, { top: app.s.space.h + 0.3 });
+          settle(app.s, o);
+        });
+        app.placeReport([o.id]);
+        return this.renderSheet();
+      }
+      case "signpic-off":
+        if (o) app.mutate(() => (o.props = { ...(o.props ?? {}), style: "flat" }));
+        return this.renderSheet();
+      case "cartcat":
+        this.cartCat = k as CartCat;
+        return this.renderSheet();
       case "canopy":
         if (o) app.mutate(() => (o.props = { ...(o.props ?? {}), canopy: k }));
         return;
@@ -1055,6 +1146,7 @@ class FrontStudio {
   }
 
   select(id: string | null) {
+    if (id !== this.sel) this.cartCat = null;
     this.sel = id;
     this.el?.classList.toggle("has-sel", !!id);
     this.renderSheet();

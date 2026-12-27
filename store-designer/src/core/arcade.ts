@@ -26,17 +26,52 @@ export interface CartStyle {
   canopyColor?: string;
   /** 遮棚／屋頂頂端離地高度 */
   topH: number;
+  /** 3D 造型沿用哪一種車體（沒填＝自己的 key） */
+  base?: string;
+  /** 分類：推車、白鐵、木作、三輪車、腳踏車、售貨亭 */
+  cat: CartCat;
+  /** 套用款式時一起設定的細節（例如不要玻璃櫃） */
+  props?: Record<string, unknown>;
 }
 
+export type CartCat = "push" | "steel" | "wood" | "tricycle" | "bike" | "kiosk";
+export const CART_CATS: [CartCat, string][] = [
+  ["push", "推車"],
+  ["steel", "白鐵"],
+  ["wood", "木作"],
+  ["tricycle", "三輪車"],
+  ["bike", "腳踏車"],
+  ["kiosk", "售貨亭"],
+];
+
 export const CART_STYLES: CartStyle[] = [
-  { key: "classic", name: "經典推車", desc: "烤漆車體、條紋遮雨棚、推把與四輪，早餐、雞蛋糕最常見。", w: 1.8, d: 0.9, h: 0.95, canopy: "awning", wheels: 4, material: "paint", topH: 2.2 },
-  { key: "yatai", name: "日式屋台", desc: "木作車體、斜屋頂、暖簾與燈籠，適合拉麵、關東煮、串燒。", w: 1.8, d: 1.0, h: 0.95, canopy: "roof", wheels: 2, material: "wood-light", color: "#a87b52", color2: "#3d2f25", canopyColor: "#2e3a46", topH: 2.25 },
-  { key: "tricycle", name: "三輪餐車", desc: "前方餐箱、後方腳踏車，可以騎到不同地點擺攤，可加陽傘。", w: 1.9, d: 0.9, h: 1.0, canopy: "umbrella", wheels: 3, material: "paint", topH: 2.3 },
-  { key: "coffee", name: "咖啡吧台車", desc: "圓角車身、木頭檯面與平頂棚，適合咖啡、手搖飲。", w: 1.6, d: 0.8, h: 1.0, canopy: "flat", wheels: 4, material: "paint", color2: "#3b3530", topH: 2.15 },
-  { key: "kiosk", name: "封閉式售貨亭", desc: "四面封閉、前方掀蓋窗口出餐，雨天也能營業。", w: 2.0, d: 1.3, h: 1.05, canopy: "box", wheels: 4, material: "paint", topH: 2.3 },
-  { key: "steel", name: "白鐵夜市攤車", desc: "不鏽鋼車體、玻璃展示櫃、頂部燈箱招牌，夜市小吃常見。", w: 1.5, d: 0.9, h: 0.9, canopy: "signbox", wheels: 4, material: "steel", color: "#d3d7da", topH: 2.0 },
-  { key: "crate", name: "木箱市集攤", desc: "木箱堆疊成吧台，搭配大陽傘，適合市集、快閃。", w: 1.5, d: 0.7, h: 0.95, canopy: "umbrella", wheels: 0, material: "wood-light", color: "#c49a6c", topH: 2.4 },
-  { key: "bike", name: "冰品腳踏車", desc: "腳踏車前方冰櫃加小陽傘，適合冰品、豆花、飲料。", w: 1.7, d: 0.7, h: 0.85, canopy: "umbrella", wheels: 3, material: "paint", color: "#f4efe4", topH: 2.05 },
+  // 推車
+  { key: "classic", cat: "push", name: "經典推車", desc: "烤漆車體、條紋遮雨棚、推把與四輪，早餐、雞蛋糕最常見。", w: 1.8, d: 0.9, h: 0.95, canopy: "awning", wheels: 4, material: "paint", topH: 2.2 },
+  { key: "retro", cat: "push", base: "classic", name: "復古紅白推車", desc: "紅白配色、兩輪、平頂棚，古早味點心、粉圓、豆花。", w: 1.5, d: 0.8, h: 0.92, canopy: "flat", wheels: 2, material: "paint", color: "#b8332b", color2: "#f4efe4", canopyColor: "#f4efe4", topH: 2.1 },
+  { key: "coffee", cat: "push", name: "咖啡吧台車", desc: "圓角車身、木頭檯面與平頂棚，適合咖啡、手搖飲。", w: 1.6, d: 0.8, h: 1.0, canopy: "flat", wheels: 4, material: "paint", color2: "#3b3530", topH: 2.15 },
+  { key: "mini", cat: "push", base: "classic", name: "迷你推車", desc: "1.2 公尺小車加陽傘，一個人顧攤、快閃、試賣。", w: 1.2, d: 0.7, h: 0.92, canopy: "umbrella", wheels: 4, material: "paint", topH: 2.2 },
+  // 白鐵
+  { key: "steel", cat: "steel", name: "白鐵夜市攤車", desc: "不鏽鋼車體、玻璃展示櫃、頂部燈箱招牌，夜市小吃常見。", w: 1.5, d: 0.9, h: 0.9, canopy: "signbox", wheels: 4, material: "steel", color: "#d3d7da", topH: 2.0 },
+  { key: "steel-big", cat: "steel", base: "steel", name: "白鐵大型麵攤車", desc: "1.8 公尺大檯面、玻璃櫃、燈箱招牌，麵攤、滷味、鹹酥雞。", w: 1.8, d: 1.0, h: 0.9, canopy: "signbox", wheels: 4, material: "steel", color: "#d3d7da", topH: 2.1 },
+  { key: "steel-open", cat: "steel", base: "steel", name: "白鐵平台車", desc: "不鏽鋼車體、不放玻璃櫃、平頂棚，煎台、鐵板、關東煮。", w: 1.6, d: 0.9, h: 0.88, canopy: "flat", wheels: 4, material: "steel", color: "#d3d7da", topH: 2.05, props: { glass: false } },
+  { key: "steel-mini", cat: "steel", base: "steel", name: "白鐵小推車", desc: "1.2 公尺不鏽鋼小車加陽傘，雞蛋糕、烤香腸、車輪餅。", w: 1.2, d: 0.7, h: 0.9, canopy: "umbrella", wheels: 4, material: "steel", color: "#d3d7da", topH: 2.2, props: { glass: false } },
+  // 木作
+  { key: "yatai", cat: "wood", name: "日式屋台", desc: "木作車體、斜屋頂、暖簾與燈籠，適合拉麵、關東煮、串燒。", w: 1.8, d: 1.0, h: 0.95, canopy: "roof", wheels: 2, material: "wood-light", color: "#a87b52", color2: "#3d2f25", canopyColor: "#2e3a46", topH: 2.25 },
+  { key: "yatai-mini", cat: "wood", base: "yatai", name: "小型屋台", desc: "1.4 公尺木作屋台，不放長凳，騎樓、市集都放得下。", w: 1.4, d: 0.85, h: 0.95, canopy: "roof", wheels: 2, material: "wood-light", color: "#c39a6b", color2: "#4a3628", canopyColor: "#5a3f2a", topH: 2.2, props: { bench: false } },
+  { key: "woodcart", cat: "wood", base: "classic", name: "木作推車", desc: "原木車體、帆布平頂棚，文青市集、手作甜點、咖啡。", w: 1.6, d: 0.8, h: 0.95, canopy: "flat", wheels: 4, material: "wood-light", color: "#b48a5e", color2: "#e8dcc6", canopyColor: "#e8dcc6", topH: 2.15 },
+  { key: "crate", cat: "wood", name: "木箱市集攤", desc: "木箱堆疊成吧台，搭配大陽傘，適合市集、快閃。", w: 1.5, d: 0.7, h: 0.95, canopy: "umbrella", wheels: 0, material: "wood-light", color: "#c49a6c", topH: 2.4 },
+  // 三輪車
+  { key: "tricycle", cat: "tricycle", name: "三輪餐車", desc: "前方餐箱、後方腳踏車，可以騎到不同地點擺攤，可加陽傘。", w: 1.9, d: 0.9, h: 1.0, canopy: "umbrella", wheels: 3, material: "paint", topH: 2.3 },
+  { key: "tri-coffee", cat: "tricycle", base: "tricycle", name: "三輪咖啡車", desc: "深色餐箱、平頂棚，行動咖啡、手沖、茶飲。", w: 1.9, d: 0.85, h: 1.0, canopy: "flat", wheels: 3, material: "paint", color: "#2f3a36", canopyColor: "#c5a47e", topH: 2.2 },
+  { key: "tri-wood", cat: "tricycle", base: "tricycle", name: "木箱三輪車", desc: "木作餐箱、條紋遮雨棚，烤地瓜、爆米花、手工餅乾。", w: 1.9, d: 0.85, h: 1.0, canopy: "awning", wheels: 3, material: "wood-light", color: "#b48a5e", topH: 2.25 },
+  { key: "tri-steel", cat: "tricycle", base: "tricycle", name: "白鐵三輪車", desc: "不鏽鋼餐箱加陽傘，烤香腸、糖葫蘆、古早味冰品。", w: 1.9, d: 0.85, h: 0.95, canopy: "umbrella", wheels: 3, material: "steel", color: "#d3d7da", topH: 2.3 },
+  // 腳踏車
+  { key: "bike", cat: "bike", name: "冰品腳踏車", desc: "腳踏車前方冰櫃加小陽傘，適合冰品、豆花、飲料。", w: 1.7, d: 0.7, h: 0.85, canopy: "umbrella", wheels: 3, material: "paint", color: "#f4efe4", topH: 2.05 },
+  { key: "bike-coffee", cat: "bike", base: "bike", name: "腳踏車咖啡", desc: "前方小吧台箱、不加遮棚，騎著到處賣咖啡、檸檬飲。", w: 1.7, d: 0.65, h: 0.95, canopy: "none", wheels: 3, material: "paint", color: "#6f8f7f", topH: 2.0 },
+  { key: "bike-wood", cat: "bike", base: "bike", name: "木箱腳踏車", desc: "前方木箱加陽傘，花店、麵包、手作小物。", w: 1.7, d: 0.7, h: 0.9, canopy: "umbrella", wheels: 3, material: "wood-light", color: "#c49a6c", topH: 2.05 },
+  // 售貨亭
+  { key: "kiosk", cat: "kiosk", name: "封閉式售貨亭", desc: "四面封閉、前方掀蓋窗口出餐，雨天也能營業。", w: 2.0, d: 1.3, h: 1.05, canopy: "box", wheels: 4, material: "paint", topH: 2.3 },
+  { key: "kiosk-wood", cat: "kiosk", base: "kiosk", name: "木作售貨亭", desc: "木頭外殼、前方掀蓋窗口，咖啡、甜點、市集常設攤。", w: 1.8, d: 1.2, h: 1.05, canopy: "box", wheels: 4, material: "wood-light", color: "#b48a5e", canopyColor: "#3d2f25", topH: 2.3 },
 ];
 
 export const CANOPY_NAMES: [Canopy, string][] = [
@@ -50,6 +85,11 @@ export const CANOPY_NAMES: [Canopy, string][] = [
 ];
 
 export const cartStyle = (key?: string) => CART_STYLES.find((c) => c.key === key) ?? CART_STYLES[0];
+/** 3D 造型用的車體（新款式沿用既有車體，換材質、尺寸、遮棚） */
+export const cartBase = (key?: string) => {
+  const st = cartStyle(key);
+  return st.base ?? st.key;
+};
 /** 遮棚樣式（舊資料的 canopy 是 true/false） */
 export function canopyOf(o: SObj): Canopy {
   const c = o.props?.canopy;
@@ -75,7 +115,8 @@ export function applyCartStyle(o: SObj, key: string, brand: Brand) {
   o.material = st.material;
   o.color = st.color ?? brand.primary;
   o.color2 = st.color2 ?? "#efe5d1";
-  o.props = { ...(o.props ?? {}), style: st.key, canopy: st.canopy, wheels: st.wheels, topH: st.topH, canopyColor: st.canopyColor ?? brand.secondary, light: true };
+  const { glass: _g, bench: _b, ...rest } = o.props ?? {};
+  o.props = { ...rest, style: st.key, canopy: st.canopy, wheels: st.wheels, topH: st.topH, canopyColor: st.canopyColor ?? brand.secondary, light: true, ...(st.props ?? {}) };
 }
 
 /** 攤車尺寸改變後：檯面上的設備跟著新檯面高度，並留在新的檯面範圍內 */

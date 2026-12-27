@@ -5,7 +5,7 @@
  */
 import * as THREE from "three";
 import { mat, surface } from "./materials";
-import { cartStyle, canopyOf, type Canopy } from "../core/arcade";
+import { cartBase, cartStyle, canopyOf, type Canopy } from "../core/arcade";
 import type { SObj } from "../core/types";
 import type { BuildCtx } from "./builders";
 
@@ -231,7 +231,7 @@ export function buildCart(o: SObj, ctx: BuildCtx): THREE.Group {
   const frontSign = (y: number, ww = w * 0.72, hh = 0.26, z = d / 2 + 0.012) => {
     if (sign && p.bodySign !== false) signPanel(g, ctx, o, sign, ww, hh, 0, y, z);
   };
-  const style = st.key;
+  const style = cartBase(p.style);
 
   if (style === "yatai") {
     const wr = 0.3;

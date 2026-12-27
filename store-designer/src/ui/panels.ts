@@ -1,4 +1,5 @@
 /** 左側工具面板（空間、設備、家具、裝潢、外觀、品牌、材質、燈光、我的素材、方案、檢查、專案、匯出） */
+import { applyPicture, cropImage, FRAMED, type CropShape } from "./crop";
 import type { App } from "./app";
 import { CATALOG, searchCatalog, spec, isZone } from "../core/catalog";
 import { MATERIALS, STYLES, matName } from "../core/styles";
@@ -413,11 +414,19 @@ export function bindPanel(app: App, root: HTMLElement) {
     root.addEventListener("input", (e) => {
       const t = e.target as HTMLInputElement;
       if (!t.dataset.in || t.type === "checkbox" || t.tagName === "SELECT") return;
+      // 注音、拼音等輸入法選字中：先不要套用（重畫面板會打斷選字），選完字（compositionend）再套用
+      if ((e as InputEvent).isComposing || composing.has(t)) return;
       if (t.type === "range") {
         const out = t.parentElement?.querySelector("output");
         if (out) out.textContent = t.value + (out.textContent?.replace(/^[-\d.]+/, "") ?? "");
       }
       applyInput(app, t, true);
+    });
+    root.addEventListener("compositionstart", (e) => composing.add(e.target as HTMLElement));
+    root.addEventListener("compositionend", (e) => {
+      const t = e.target as HTMLInputElement;
+      composing.delete(t);
+      if (t.dataset?.in && t.type !== "checkbox") applyInput(app, t, true);
     });
     root.addEventListener("dragstart", (e) => {
       const t = (e.target as HTMLElement).closest<HTMLElement>("[data-drag]");
@@ -430,6 +439,9 @@ export function bindPanel(app: App, root: HTMLElement) {
   }
   hydrate(app, root);
 }
+
+/** 正在用輸入法選字的輸入框 */
+const composing = new WeakSet<HTMLElement>();
 
 /** 縮圖與上傳圖片的預覽 */
 export function hydrate(app: App, root: HTMLElement) {
@@ -583,8 +595,23 @@ function applyInput(app: App, t: HTMLInputElement, live: boolean) {
         app.s3.updateCutaway();
       }
       return;
-    case "lib":
+    case "lib": {
+      // 離開搜尋框（點清單裡的設備）時也會觸發，字沒變就不要重畫，否則點擊會落空
+      if (libQuery === String(raw)) return;
       libQuery = String(raw);
+      // 只換掉下面的設備清單，搜尋框本身不重畫（才不會打斷輸入法、游標也不會跳）
+      const d = $("#drawer");
+      const cur = d.querySelector(".lib");
+      if (cur && app.panel) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = renderPanel(app, app.panel);
+        const nl = tmp.querySelector<HTMLElement>(".lib");
+        if (nl) {
+          cur.replaceWith(nl);
+          hydrate(app, nl);
+          return;
+        }
+      }
       app.renderDrawer();
       setTimeout(() => {
         const i = $<HTMLInputElement>("#drawer [data-in='lib.q']");
@@ -592,6 +619,7 @@ function applyInput(app: App, t: HTMLInputElement, live: boolean) {
         i?.setSelectionRange(i.value.length, i.value.length);
       });
       return;
+    }
     case "cf":
       if (["w", "d", "h"].includes(f)) (draft as any)[f] = fromU(app, n);
       else (draft as any)[f] = raw;
@@ -851,14 +879,40 @@ const ACTIONS: Record<string, Act> = {
     const o = app.sel ? byId(app.s, app.sel) : undefined;
     if (o) app.mutate(() => (o.props = { ...(o.props ?? {}), logo: el.dataset.k }));
   },
-  "obj-texture": async (app) => {
+  "obj-texture": async (app, el) => {
     const o = app.sel ? byId(app.s, app.sel) : undefined;
     if (!o) return;
-    const f = await pickFile("image/png,image/jpeg,image/webp");
-    if (!f) return;
-    const r = await importImage(f, f.name, "photo");
+    const framed = FRAMED.has(o.type) || o.type === "sign";
+    const r = await cropImage({ title: o.type === "sign" ? "招牌圖片" : framed ? "相框照片" : "正面圖片", imageId: el.dataset.k === "re" ? o.props?.srcImg : undefined, shape: (el.dataset.shape as CropShape) || o.props?.shape || (framed ? "rect" : "orig") });
+    if (!r) return;
     imgCache = null;
-    app.mutate(() => (o.texture = r.id));
+    app.mutate(() => {
+      if (o.type === "sign") o.props = { ...(o.props ?? {}), style: "picture" };
+      applyPicture(o, r, { top: app.s.space.h + (mountOf(o) === "facade" ? 0.3 : 0) });
+    });
+  },
+  "obj-brandcolor": (app, el) => {
+    const ids = app.selIds();
+    if (!ids.length) return;
+    app.mutate(() => {
+      for (const id of ids) {
+        const o = byId(app.s, id);
+        if (o) o[el.dataset.f === "2" ? "color2" : "color"] = el.dataset.k;
+      }
+    });
+  },
+  "obj-color-reset": (app) => {
+    const ids = app.selIds();
+    app.mutate(() => {
+      for (const id of ids) {
+        const o = byId(app.s, id);
+        if (o) {
+          o.color = undefined;
+          o.color2 = undefined;
+        }
+      }
+    });
+    app.toast("已改回設備原本的顏色。", "ok");
   },
   "obj-texture-clear": (app) => {
     const o = app.sel ? byId(app.s, app.sel) : undefined;
@@ -1014,7 +1068,14 @@ const ACTIONS: Record<string, Act> = {
   "img-as-texture": (app, el) => {
     const o = app.sel ? byId(app.s, app.sel) : undefined;
     if (!o) return app.toast("請先選取一個設備或看板。", "warn");
-    app.mutate(() => (o.texture = el.dataset.k));
+    cropImage({ title: "正面圖片", imageId: el.dataset.k, shape: o.props?.shape || (FRAMED.has(o.type) || o.type === "sign" ? "rect" : "orig") }).then((r) => {
+      if (!r) return;
+      imgCache = null;
+      app.mutate(() => {
+        if (o.type === "sign") o.props = { ...(o.props ?? {}), style: "picture" };
+        applyPicture(o, r, { top: app.s.space.h + (mountOf(o) === "facade" ? 0.3 : 0) });
+      });
+    });
   },
   "cf-photo": async (app) => {
     const f = await pickFile("image/png,image/jpeg,image/webp");

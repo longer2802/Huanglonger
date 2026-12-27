@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { m2ToPing, pingToM2, sizeFromPing, corners, polyArea, PING } from "../src/core/geom";
 import { makeProject, makeSpace, makeObj, settle, moveObj, rotateObj, activeScheme, polyOf, byId, overlaps, platformUnder, defaultBrand } from "../src/core/model";
-import { ARCADE_LAYOUTS, CART_STYLES, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, cartTotalH, fitChildren, walkway } from "../src/core/arcade";
+import { ARCADE_LAYOUTS, CART_STYLES, CART_CATS, cartBase, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, cartTotalH, fitChildren, walkway } from "../src/core/arcade";
 import { runChecks, placementNotes } from "../src/core/checks";
 import { demoShop, demoCart, demoBooth } from "../src/core/demos";
 import { validateBackup, asNewProject } from "../src/core/projectfile";
@@ -223,15 +223,15 @@ describe("騎樓攤車", () => {
     expect(titles).toContain("與騎樓柱子重疊");
     expect(titles).toContain("超出騎樓");
   });
-  it("8 種攤車款式：尺寸與整體高度；攤架尺寸參考只在開啟時提醒", () => {
-    expect(CART_STYLES.length).toBe(8);
+  it("21 種攤車款式：尺寸與整體高度；攤架尺寸參考只在開啟時提醒", () => {
+    expect(CART_STYLES.length).toBe(21);
     const s = arcade();
     const c = makeObj("cart", 3, 1.2);
     s.objects.push(c);
     for (const st of CART_STYLES) {
       applyCartStyle(c, st.key, brand);
       expect([c.w, c.d, c.h]).toEqual([st.w, st.d, st.h]);
-      expect(cartTotalH(c)).toBeCloseTo(st.topH, 5);
+      expect(cartTotalH(c)).toBeCloseTo(st.canopy === "none" ? st.h : st.topH, 5);
     }
     applyCartStyle(c, "classic", brand);
     expect(runChecks(s, "arcade").some((i) => i.title === "超過攤架參考尺寸")).toBe(false);
@@ -309,5 +309,18 @@ describe("正面設計的新素材", () => {
     expect(lp.props?.wall).toBe(dp.props?.wall);
     expect(dp.z).toBeGreaterThan(8);
     expect(mat.y).toBe(0);
+  });
+});
+
+describe("攤車款式分類", () => {
+  it("每一款都有分類、3D 車體存在、key 不重複", () => {
+    const bases = new Set(CART_STYLES.filter((c) => !c.base).map((c) => c.key));
+    const cats = new Set(CART_CATS.map(([k]) => k));
+    expect(new Set(CART_STYLES.map((c) => c.key)).size).toBe(CART_STYLES.length);
+    for (const c of CART_STYLES) {
+      expect(cats.has(c.cat)).toBe(true);
+      expect(bases.has(cartBase(c.key))).toBe(true);
+    }
+    for (const [k] of CART_CATS) expect(CART_STYLES.filter((c) => c.cat === k).length).toBeGreaterThanOrEqual(2);
   });
 });

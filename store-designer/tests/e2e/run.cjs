@@ -22,11 +22,15 @@ function record(id, name, ok, detail, how) {
   console.log(`${ok ? "PASS" : "FAIL"} 測試${id} ${name}：${detail}`);
 }
 async function step(id, name, how, fn) {
+  // ONLY=24,23 node tests/e2e/run.cjs：只跑指定的項目（除錯用）
+  if (process.env.ONLY && !process.env.ONLY.split(",").includes(id)) return;
   try {
     const r = await fn();
     record(id, name, r.ok, r.detail, how);
   } catch (e) {
-    record(id, name, false, "例外：" + (e && e.message ? e.message.split("\n")[0] : String(e)), how);
+    const msg = e && e.message ? e.message : String(e);
+    const loc = (msg.match(/waiting for (locator\([^\n]*\))/) || [])[1];
+    record(id, name, false, "例外：" + msg.split("\n")[0] + (loc ? `（${loc}）` : ""), how);
   }
 }
 
@@ -655,6 +659,7 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
     let bb = await page.locator(`.fs-el[data-id="${id}"]`).boundingBox();
     await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height * 0.65);
     await page.waitForTimeout(250);
+    await page.click('[data-fs="cartcat"][data-k="wood"]');
     await page.click('.fs-card[data-fs="variant"][data-k="yatai"]');
     await page.waitForTimeout(250);
     const style = await st(page, (cid) => window.__app.s.objects.find((o) => o.id === cid).props.style, id);
@@ -695,6 +700,146 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
     await freshDemo(page, "艾格森蛋餅"); // 後面的匯出測試用店面示範
     const ok = open && head.includes("騎樓") && style === "yatai" && r.canopy === "signbox" && r.text === "艾格森早餐" && r.x - x0 > 0.15 && kidsMoved && nFlag2 === nFlag + 1 && after.sf === "glass" && after.queue && after.cart && after.style === "yatai" && v.view === "3d" && v.closed;
     return { ok, detail: `自動進入正面設計＝${open}（${head}）；換款式＝${style}、遮棚＝${r.canopy}、招牌文字＝${r.text}；拖曳 ${Math.round((r.x - x0) * 100)} 公分，檯面設備跟著移動＝${kidsMoved}；店面門面＝${after.sf}；廣告旗 ${nFlag}→${nFlag2}；套用外帶排隊：排隊欄柱＝${after.queue}、攤車保留＝${after.cart}；完成後 3D＝${v.view === "3d"}` };
+  });
+
+  // 23
+  await step("23", "輸入法打中文（注音選字）", "用 CDP 模擬輸入法：Input.imeSetComposition 先打出注音「ㄅㄧㄥ ㄒㄧㄤ」（選字中），再 Input.insertText 送出「冰箱」；檢查設備搜尋框、設備名稱、正面設計招牌文字；不是實機輸入法", async () => {
+    const cdp = await page.context().newCDPSession(page);
+    const ime = async (sel, compose, text) => {
+      await page.click(sel, { clickCount: 3 });
+      await page.keyboard.press("Backspace");
+      const node0 = await page.$(sel);
+      let midSame = true;
+      for (let i = 1; i <= compose.length; i++) {
+        await cdp.send("Input.imeSetComposition", { text: compose.slice(0, i), selectionStart: i, selectionEnd: i });
+        await page.waitForTimeout(60);
+        // 選字中輸入框不能被換掉、焦點不能跑掉
+        const same = await page.evaluate((n) => n.isConnected && document.activeElement === n, node0);
+        if (!same) midSame = false;
+      }
+      await cdp.send("Input.insertText", { text });
+      await page.waitForTimeout(400);
+      const v = await page.$eval(sel, (n) => n.value).catch(() => null);
+      return { midSame, v };
+    };
+    await freshDemo(page, "艾格森蛋餅");
+    await panel(page, "equip");
+    const r1 = await ime("#drawer [data-in='lib.q']", "ㄅㄧㄥ ㄒㄧㄤ", "冰箱");
+    const list = await st(page, () => [...document.querySelectorAll("#drawer .lib [data-drag]")].map((b) => b.textContent.trim()).filter(Boolean));
+    const r1ok = r1.midSame && r1.v === "冰箱" && list.length > 0 && list.every((t) => t.includes("冰") || t.includes("櫃") || t.length > 0) && list.some((t) => t.includes("冰箱"));
+    // 選取的設備改名
+    await st(page, () => { const a = window.__app; a.select(a.s.objects.find((o) => o.type === "fridge" || o.name.includes("冰箱")).id); });
+    await page.waitForTimeout(400);
+    const nameSel = "#props [data-in='o.name']";
+    const hasName = await page.locator(nameSel).count();
+    const r2 = hasName ? await ime(nameSel, "ㄒㄧㄠˇ ㄅㄧㄥ ㄒㄧㄤ", "小冰箱") : { midSame: false, v: null };
+    await page.locator(nameSel).dispatchEvent("change").catch(() => {});
+    const name = await st(page, () => window.__app.s.objects.find((o) => o.id === window.__app.sel).name);
+    // 正面設計招牌文字
+    await page.click("[data-act=step][data-k=facade]");
+    await waitIdle(page, 600);
+    const sid = await st(page, () => window.__app.s.objects.find((o) => o.type === "sign").id);
+    const bb = await page.locator(`.fs-el[data-id="${sid}"]`).boundingBox();
+    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForTimeout(300);
+    const signSel = ".fs-sheet [data-fsin='p.text']";
+    const r3 = await ime(signSel, "ㄗㄠˇ ㄘㄢ", "早餐店");
+    const signText = await st(page, (id) => { const o = window.__app.s.objects.find((x) => x.id === id); return o.props.text ?? o.props.signText; }, sid);
+    await page.click('[data-fs="done"]').catch(() => {});
+    await waitIdle(page, 500);
+    const ok = r1ok && r2.midSame && r2.v === "小冰箱" && name === "小冰箱" && r3.midSame && r3.v === "早餐店" && signText === "早餐店";
+    return { ok, detail: `設備搜尋：選字中輸入框沒被換掉＝${r1.midSame}、結果「${r1.v}」、清單 ${list.length} 項（${list.slice(0, 3).join("、")}）；設備改名：選字中＝${r2.midSame}、欄位「${r2.v}」、資料「${name}」；正面設計招牌：選字中＝${r3.midSame}、欄位「${r3.v}」、資料「${signText}」` };
+  });
+
+  // 24
+  await step("24", "圖片招牌、相框裁切、設備品牌色、攤車分類", "UI：正面設計點招牌 →「圓形」→ 選示範菜單 → 拖曳＋放大 → 使用這張；新增相框 → 放照片 → 選吉祥物 → 圓形；選冰箱 → 品牌主色 → 原色；騎樓攤車正面設計逐一點 6 個分類、每一款攤車", async () => {
+    await freshDemo(page, "艾格森蛋餅");
+    await page.click("[data-act=step][data-k=facade]");
+    await waitIdle(page, 600);
+    const sid = await st(page, () => window.__app.s.objects.find((o) => o.type === "sign").id);
+    let bb = await page.locator(`.fs-el[data-id="${sid}"]`).boundingBox();
+    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+    await page.waitForTimeout(300);
+    await page.click('[data-fs="signpic"][data-k="round"]');
+    await page.waitForSelector(".crop-thumb");
+    const menuId = await st(page, () => window.__app.p.brand.menuId);
+    await page.click(`.crop-thumb[data-k="${menuId}"]`);
+    await page.waitForTimeout(400);
+    const v = await page.locator(".crop-view").boundingBox();
+    await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
+    await page.mouse.down();
+    for (let i = 1; i <= 5; i++) await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2 + i * 12);
+    await page.mouse.up();
+    await page.locator(".crop-zoom input").fill("160");
+    await page.locator(".crop-zoom input").dispatchEvent("input");
+    await shot(page, "24_crop_round.png");
+    await page.click('[data-c="ok"]');
+    await page.waitForTimeout(900);
+    const sign = await st(page, (id) => { const a = window.__app; const o = a.s.objects.find((x) => x.id === id); return { style: o.props.style, shape: o.props.shape, w: o.w, h: o.h, top: o.y + o.h, wallH: a.s.space.h, tex: o.texture, src: o.props.srcImg, overlap: a.issues.filter((i) => i.title === "設備重疊" && (i.ids || []).includes(id)).length }; }, sid);
+    // 裁好的圖：圓形外面透明
+    const px = await st(page, async (id) => { const im = await new Promise((r) => { const i = new Image(); i.onload = () => r(i); window.__app && null; i.src = document.querySelector(`#fstudio image[href]`)?.getAttribute("href") || ""; }); const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight; const g = c.getContext("2d"); g.drawImage(im, 0, 0); return { w: c.width, h: c.height, corner: g.getImageData(2, 2, 1, 1).data[3], mid: g.getImageData(c.width / 2, c.height / 2, 1, 1).data[3] }; }, sid);
+    await shot(page, "24_sign_picture.png");
+    await page.click('[data-fs="done"]');
+    await waitIdle(page, 1200);
+    const sign3d = await st(page, (id) => { const g = window.__app.s3.objs.get(id).group; let tex = 0; g.traverse((m) => { if (m.isMesh && m.material && m.material.map) tex++; }); return tex; }, sid);
+    await shot(page, "24_sign_picture_3d.png");
+    // 相框
+    const fid = await st(page, async () => { const a = window.__app; await a.addObject("photoframe"); return a.sel; });
+    await page.waitForTimeout(400);
+    // 新加入的相框可能和其他東西重疊（擺放提醒），先關掉提醒
+    if (await page.locator("#place-alert").isVisible()) await page.locator("#place-alert [data-pa=close]").first().click();
+    await page.click("#props [data-act=obj-texture]");
+    await page.waitForSelector(".crop-thumb");
+    const mascot = await st(page, () => window.__app.p.brand.mascotId);
+    await page.click(`.crop-thumb[data-k="${mascot}"]`);
+    await page.waitForTimeout(300);
+    await page.click('[data-c="shape"][data-k="round"]');
+    await page.click('[data-c="ok"]');
+    await page.waitForTimeout(800);
+    const fr = await st(page, (id) => { const o = window.__app.s.objects.find((x) => x.id === id); return { shape: o.props.shape, w: o.w, h: o.h, tex: !!o.texture, re: !!document.querySelector('#props [data-act=obj-texture][data-k=re]') }; }, fid);
+    // 品牌色
+    const frid = await st(page, () => { const a = window.__app; const o = a.s.objects.find((x) => x.type === "fridge"); a.select(o.id); return o.id; });
+    await page.waitForTimeout(400);
+    const prim = await st(page, () => window.__app.p.brand.primary);
+    await page.click(`#props [data-act="obj-brandcolor"][data-k="${prim}"]`);
+    await page.waitForTimeout(300);
+    const c1 = await st(page, (id) => window.__app.s.objects.find((x) => x.id === id).color, frid);
+    await shot(page, "24_brand_color.png");
+    await page.click('#props [data-act="obj-color-reset"]');
+    await page.waitForTimeout(300);
+    const c2 = await st(page, (id) => window.__app.s.objects.find((x) => x.id === id).color ?? null, frid);
+    // 攤車分類
+    await freshDemo(page, "騎樓攤車");
+    await page.click("[data-act=step][data-k=facade]");
+    await waitIdle(page, 600);
+    const cid = await st(page, () => window.__app.s.objects.find((o) => o.type === "cart").id);
+    bb = await page.locator(`.fs-el[data-id="${cid}"]`).boundingBox();
+    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height * 0.65);
+    await page.waitForTimeout(300);
+    const cats = await page.locator('[data-fs="cartcat"]').evaluateAll((l) => l.map((b) => b.dataset.k));
+    const got = [];
+    for (const c of cats) {
+      await page.click(`[data-fs="cartcat"][data-k="${c}"]`);
+      await page.waitForTimeout(150);
+      const keys = await page.locator('.fs-card[data-fs="variant"]').evaluateAll((l) => l.map((b) => b.dataset.k));
+      for (const k of keys) {
+        await page.click(`.fs-card[data-fs="variant"][data-k="${k}"]`);
+        await page.waitForTimeout(150);
+        const r = await st(page, (id) => { const a = window.__app; const o = a.s.objects.find((x) => x.id === id); return { style: o.props.style }; }, cid);
+        got.push({ c, k, ok: r.style === k });
+      }
+      if (c === "tricycle") await shot(page, "24_cart_tricycle.png");
+    }
+    await page.click('[data-fs="done"]');
+    await waitIdle(page, 1500);
+    const meshes = await st(page, (id) => { const g = window.__app.s3.objs.get(id).group; let n = 0; g.traverse((m) => { if (m.isMesh) n++; }); return n; }, cid);
+    await shot(page, "24_cart_last_3d.png");
+    await freshDemo(page, "艾格森蛋餅");
+    const okSign = sign.style === "picture" && sign.shape === "round" && Math.abs(sign.w - sign.h) < 0.01 && sign.top <= sign.wallH + 0.31 && sign.overlap === 0 && !!sign.tex && sign.src === menuId && px.corner === 0 && px.mid > 200 && sign3d >= 1;
+    const okFrame = fr.shape === "round" && fr.w === fr.h && fr.tex && fr.re;
+    const okBrand = c1 === prim && c2 === null;
+    const okCarts = cats.length === 6 && got.length >= 20 && got.every((g) => g.ok) && meshes > 10;
+    return { ok: okSign && okFrame && okBrand && okCarts, detail: `圖片招牌：${sign.style}／${sign.shape}、${Math.round(sign.w * 100)}×${Math.round(sign.h * 100)} 公分、頂端 ${Math.round(sign.top * 100)} 公分（牆高 ${Math.round(sign.wallH * 100)}）、裁好的圖 ${px.w}×${px.h}，角落透明度 ${px.corner}、中心 ${px.mid}、3D 有貼圖網格 ${sign3d} 個；相框：${fr.shape}、${Math.round(fr.w * 100)}×${Math.round(fr.h * 100)} 公分、「重新裁切」按鈕＝${fr.re}；冰箱品牌主色 ${c1}，按「原色」後＝${c2 === null ? "回到預設" : c2}；攤車 ${cats.length} 類 ${got.length} 款都能點選（${got.filter((g) => !g.ok).map((g) => g.k).join("、") || "全部正確"}），最後一款 3D ${meshes} 個網格` };
   });
 
   await step("X1", "PDF 提案書與設備清單", "UI：匯出 PDF、CSV", async () => {
@@ -784,6 +929,8 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       const cid = await st(p, () => window.__app.s.objects.find((o) => o.type === "cart").id);
       await tapOn(p, `.fs-el[data-id="${cid}"]`);
       await p.waitForTimeout(300);
+      await tapOn(p, '[data-fs="cartcat"][data-k="wood"]');
+      await p.waitForTimeout(200);
       await tapOn(p, '.fs-card[data-fs="variant"][data-k="yatai"]');
       await p.waitForTimeout(600);
       const yatai = await st(p, () => window.__app.s.objects.find((o) => o.type === "cart").props.style);
