@@ -134,6 +134,45 @@ test.describe('TravelFlag', () => {
     await noHorizontalOverflow(page)
   })
 
+  test('旗子上直接用手指操作：點選範例圖案 → 拖曳移動 → 圓點縮放 → × 刪除 → 復原', async ({ page }) => {
+    await page.goto('/designer')
+    const ed = page.getByTestId('flag-editor')
+    const icon = ed.getByRole('button', { name: '圖層 1' })
+    const b0 = (await icon.boundingBox())!
+    // 拖曳移動（範例的指南針）
+    await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b0.x + b0.width / 2 + 20, b0.y + b0.height / 2 + 10, { steps: 5 })
+    await page.mouse.up()
+    await expect(icon).toHaveAttribute('aria-pressed', 'true')
+    const b1 = (await icon.boundingBox())!
+    expect(b1.x - b0.x).toBeGreaterThan(14)
+    expect(b1.y - b0.y).toBeGreaterThan(5)
+    // 右下角圓點：往外拉 → 放大
+    const h = (await ed.getByLabel('拖曳縮放與旋轉').boundingBox())!
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(h.x + h.width / 2 + 15, h.y + h.height / 2 + 15, { steps: 5 })
+    await page.mouse.up()
+    expect((await icon.boundingBox())!.width).toBeGreaterThan(b1.width * 1.15)
+    // 復原兩次回到原位
+    await page.getByRole('button', { name: '復原' }).click()
+    await page.getByRole('button', { name: '復原' }).click()
+    const b2 = (await icon.boundingBox())!
+    expect(Math.abs(b2.x - b0.x)).toBeLessThan(1.5)
+    // 選取 → × 刪除
+    await page.mouse.click(b2.x + b2.width / 2, b2.y + b2.height / 2)
+    await ed.getByRole('button', { name: '刪除這個圖層' }).click()
+    await expect(page.getByRole('option')).toHaveCount(1)
+    // 點空白處取消選取
+    const eb = (await ed.boundingBox())!
+    await page.getByRole('button', { name: '圖層 1' }).click()
+    await expect(page.getByLabel('調整圖層')).toBeVisible()
+    await page.mouse.click(eb.x + eb.width - 6, eb.y + eb.height - 6)
+    await expect(page.getByLabel('調整圖層')).toBeHidden()
+    await noHorizontalOverflow(page)
+  })
+
   test('手動補登插旗：搜尋景點 → 確認 → 護照統計更新', async ({ page }) => {
     await mockWiki(page)
     await page.goto('/plant')

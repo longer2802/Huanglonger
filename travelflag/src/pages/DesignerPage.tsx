@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Brush, BrushCleaning as ClearAll, Download, Eraser, ImagePlus, Redo2, Save, Star, Trash2, Type, Undo2, X } from 'lucide-react'
+import FlagEditor from '../components/FlagEditor'
 import FlagImage from '../components/FlagImage'
 import BgRemoveSheet from '../components/BgRemoveSheet'
 import DrawSheet from '../components/DrawSheet'
@@ -54,6 +55,20 @@ export default function DesignerPage() {
     const nl = { ...l, id: rid(6) }
     apply({ ...d, layers: [...d.layers, nl] })
     setSel(nl.id)
+  }
+  /** 手勢中即時更新（不記復原），放開手指時 commit 記一次復原 */
+  const live = (lid: string, p: Partial<FlagLayer>) => setFlag((f) => (f ? { ...f, design: { ...f.design, layers: f.design.layers.map((l) => (l.id === lid ? { ...l, ...p } : l)) } } : f))
+  const commit = (before: FlagDesign) => {
+    setHist((h) => ({ past: [...h.past.slice(-49), before], future: [] }))
+    setDirty(true)
+  }
+  const reorder = (lid: string, dir: 1 | -1) => {
+    const i = d.layers.findIndex((l) => l.id === lid)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= d.layers.length) return
+    const ls = [...d.layers]
+    ;[ls[i], ls[j]] = [ls[j], ls[i]]
+    apply({ ...d, layers: ls })
   }
   const removeLayer = (lid: string) => {
     apply({ ...d, layers: d.layers.filter((l) => l.id !== lid) })
@@ -159,9 +174,10 @@ export default function DesignerPage() {
         </button>
       </header>
 
-      <div className="checker relative mx-3 mt-3 grid place-items-center rounded-3xl bg-[length:20px_20px] p-4" style={{ backgroundImage: 'linear-gradient(45deg,#0000000a 25%,transparent 25%,transparent 75%,#0000000a 75%),linear-gradient(45deg,#0000000a 25%,transparent 25%,transparent 75%,#0000000a 75%)', backgroundPosition: '0 0,10px 10px' }}>
-        <FlagImage design={d} assets={assets} className="h-56 w-full max-w-md object-contain" alt="旗幟預覽" />
+      <div className="relative mx-3 mt-3 rounded-3xl p-2" style={{ backgroundImage: 'linear-gradient(45deg,#0000000a 25%,transparent 25%,transparent 75%,#0000000a 75%),linear-gradient(45deg,#0000000a 25%,transparent 25%,transparent 75%,#0000000a 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,10px 10px' }}>
+        <FlagEditor design={d} assets={assets} sel={sel} onSelect={setSel} onLive={live} onCommit={commit} onDelete={removeLayer} />
       </div>
+      <p className="mx-3 mt-1 text-center text-[11px] text-muted">{layer ? '一指移動・兩指縮放旋轉（或拖右下圓點）・點空白處取消' : '點旗子上的任何圖案、文字、圖片或手繪，就能用手指調整'}</p>
 
       {d.layers.length > 0 && (
         <div className="mx-3 mt-3 flex items-center gap-1.5">
@@ -199,10 +215,12 @@ export default function DesignerPage() {
           {layer.kind === 'text' && (
             <input value={layer.text ?? ''} maxLength={24} onChange={(e) => patchLayer(layer.id, { text: e.target.value })} aria-label="文字內容" className="mt-2 h-11 w-full rounded-xl border border-black/10 px-3" />
           )}
-          <Range label="左右" v={layer.x} min={0} max={1} step={0.01} on={(x) => patchLayer(layer.id, { x })} />
-          <Range label="上下" v={layer.y} min={0} max={1} step={0.01} on={(y) => patchLayer(layer.id, { y })} />
-          <Range label="大小" v={layer.size} min={0.08} max={1.6} step={0.01} on={(size) => patchLayer(layer.id, { size })} />
-          <Range label="旋轉" v={layer.rotate ?? 0} min={-180} max={180} step={1} on={(rotate) => patchLayer(layer.id, { rotate })} />
+          <div className="mt-2 grid grid-cols-4 gap-1.5">
+            <button className="btn btn-ghost !h-10 !px-1 text-xs" onClick={() => patchLayer(layer.id, { x: 0.5, y: 0.5 })}>置中</button>
+            <button className="btn btn-ghost !h-10 !px-1 text-xs" onClick={() => patchLayer(layer.id, { rotate: 0 })}>轉正</button>
+            <button className="btn btn-ghost !h-10 !px-1 text-xs disabled:opacity-40" disabled={d.layers[d.layers.length - 1]?.id === layer.id} onClick={() => reorder(layer.id, 1)}>往上一層</button>
+            <button className="btn btn-ghost !h-10 !px-1 text-xs disabled:opacity-40" disabled={d.layers[0]?.id === layer.id} onClick={() => reorder(layer.id, -1)}>往下一層</button>
+          </div>
           {layer.kind !== 'image' && <Colors value={layer.color ?? '#FFFFFF'} on={(color) => patchLayer(layer.id, { color })} />}
           {layer.kind === 'text' && (
             <div className="seg mt-2">

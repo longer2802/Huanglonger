@@ -6,8 +6,8 @@ import { POLES, type FlagDesign, type FlagShape } from './model'
  * 畫布 360×300：旗桿在左側，旗面 300×200（正方形 200×200）。
  */
 export const VIEW = { w: 360, h: 300 }
-const FX = 34
-const FY = 18
+export const FX = 34
+export const FY = 18
 
 export function flagSize(shape: FlagShape) {
   if (shape === 'square') return { w: 200, h: 200 }
@@ -69,7 +69,7 @@ function background(d: FlagDesign, w: number, h: number): { defs: string; body: 
   }
 }
 
-const FONTS = { sans: "'Inter','Noto Sans TC',system-ui,sans-serif", serif: "'Noto Serif TC',Georgia,serif", round: "'Arial Rounded MT Bold','Noto Sans TC',sans-serif" }
+export const FONTS = { sans: "'Inter','Noto Sans TC',system-ui,sans-serif", serif: "'Noto Serif TC',Georgia,serif", round: "'Arial Rounded MT Bold','Noto Sans TC',sans-serif" }
 
 /** 產生 SVG 字串；assets 為圖片 id → data URL */
 export function flagSVG(d: FlagDesign, assets: Record<string, string> = {}, opts: { pole?: boolean; shadow?: boolean; crop?: boolean } = {}): string {
