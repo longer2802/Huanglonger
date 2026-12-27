@@ -41,7 +41,7 @@ export default function NearbyPage() {
 
   return (
     <main className="page" style={s.simSpot ? { paddingTop: 'calc(var(--safe-t) + 40px)' } : undefined}>
-      <h1 className="text-2xl font-black text-ocean">附近探索</h1>
+      <h1 className="text-2xl font-black text-ocean">附近景點</h1>
       <p className="mt-1 text-sm text-muted">景點資料來自維基百科與 Wikidata，距離依你的位置即時計算。</p>
 
       <section className="card mt-4 p-4">

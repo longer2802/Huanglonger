@@ -3,7 +3,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { BookOpen, Compass, Flag, Globe2, UserRound } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useApp, loadSettings } from './store/app'
-import { initAuth } from './lib/sync'
+import { syncService } from './data'
 import { installVisibilityHandler, refreshNearby } from './services/location'
 import { useSpace } from './lib/db'
 import { SIM_ENABLED } from './services/sim'
@@ -21,11 +21,11 @@ const DesignerPage = lazy(() => import('./pages/DesignerPage'))
 const VisitPage = lazy(() => import('./pages/VisitPage'))
 
 const TABS = [
-  { to: '/', label: '世界地圖', icon: Globe2 },
-  { to: '/nearby', label: '附近探索', icon: Compass },
+  { to: '/', label: '全球地圖', icon: Globe2 },
+  { to: '/nearby', label: '附近景點', icon: Compass },
   { to: '/plant', label: '插旗', icon: Flag, main: true },
-  { to: '/passport', label: '旅行護照', icon: BookOpen },
-  { to: '/me', label: '我的', icon: UserRound },
+  { to: '/passport', label: '旅遊成就', icon: BookOpen },
+  { to: '/me', label: '個人設定', icon: UserRound },
 ]
 
 export default function App() {
@@ -41,7 +41,7 @@ export default function App() {
       await loadSettings()
       setBoot(true)
       installVisibilityHandler()
-      await initAuth(() => void loadSettings().then(refreshData))
+      syncService.start(() => void loadSettings().then(refreshData))
     })()
   }, [])
 

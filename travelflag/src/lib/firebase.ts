@@ -7,7 +7,9 @@ import type { Firestore } from 'firebase/firestore'
  * Firebase Web API Key 是公開識別碼，不是密碼；安全性由 Auth 與 Firestore 規則保證。
  */
 const env = import.meta.env
-export const firebaseConfigured = !!(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID && env.VITE_FIREBASE_APP_ID)
+/** 雲端功能開關：必須 VITE_ENABLE_FIREBASE=1 且設定完整；否則一律本機模式（不載入 Firebase SDK） */
+export const firebaseEnabledFlag = env.VITE_ENABLE_FIREBASE === '1'
+export const firebaseConfigured = firebaseEnabledFlag && !!(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID && env.VITE_FIREBASE_APP_ID)
 
 let ready: Promise<{ app: FirebaseApp; auth: Auth; fs: Firestore }> | null = null
 

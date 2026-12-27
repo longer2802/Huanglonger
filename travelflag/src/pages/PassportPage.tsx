@@ -9,8 +9,9 @@ import { ACHIEVEMENTS, CONTINENTS, computeStats } from '../stats/passport'
 import { JP_PREFS, TW_COUNTIES, jpZh } from '../stats/regions'
 import { renderCard, shareOrDownload } from '../share/card'
 import { useApp } from '../store/app'
+import { FootprintMap, PhotosTab, TimelineTab } from '../components/PassportExtras'
 
-type Tab = 'overview' | 'tw' | 'jp' | 'list'
+type Tab = 'overview' | 'year' | 'photos' | 'tw' | 'jp' | 'list'
 
 export default function PassportPage() {
   const { visits, flags, flagMap, assets } = useData()
@@ -39,7 +40,7 @@ export default function PassportPage() {
 
   return (
     <main className="page">
-      <h1 className="text-2xl font-black text-ocean">旅行護照</h1>
+      <h1 className="text-2xl font-black text-ocean">旅遊成就</h1>
       <section className="mt-4 overflow-hidden rounded-3xl bg-gradient-to-br from-ocean to-forest p-5 text-white shadow-lg">
         <div className="flex items-center gap-3">
           {flag && <FlagImage design={flag.design} assets={assets} className="h-16 w-20 object-contain" />}
@@ -48,12 +49,12 @@ export default function PassportPage() {
             <p className="text-lg font-extrabold">我的旅行足跡</p>
           </div>
         </div>
-        <dl className="mt-4 grid grid-cols-4 gap-2 text-center">
+        <dl className="mt-4 grid grid-cols-4 gap-2 text-center" aria-label="足跡統計">
           {[
             ['插旗', s.total],
             ['國家', s.countries.length],
             ['城市', s.cities.length],
-            ['洲', s.continents.filter((c) => c !== 'AN').length],
+            ['旅行', s.trips],
           ].map(([k, v]) => (
             <div key={k} className="rounded-2xl bg-white/10 py-2">
               <dd className="text-2xl font-black">{v}</dd>
@@ -79,6 +80,8 @@ export default function PassportPage() {
         {(
           [
             ['overview', '成就'],
+            ['year', '年度'],
+            ['photos', '照片'],
             ['tw', '台灣'],
             ['jp', '日本'],
             ['list', '紀錄'],
@@ -90,8 +93,11 @@ export default function PassportPage() {
         ))}
       </div>
 
+      {tab === 'year' && <TimelineTab visits={visits} stats={s} />}
+      {tab === 'photos' && <PhotosTab visits={visits} />}
       {tab === 'overview' && (
         <>
+          {visits.length > 0 && <FootprintMap visits={visits} onOpenGlobe={() => nav('/')} />}
           <section className="card mt-3 p-4">
             <h2 className="font-bold text-ocean">五大洲</h2>
             <div className="mt-2 flex flex-wrap gap-1.5">

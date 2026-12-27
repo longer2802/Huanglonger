@@ -47,3 +47,33 @@ export async function processImage(file: File): Promise<FlagAsset> {
     schemaVersion: SCHEMA_VERSION,
   }
 }
+
+/** 旅行照片：最長邊 1600px、JPEG，逐步壓到約 450KB 以下（存在本機 IndexedDB） */
+export const PHOTO_LIMIT = 450 * 1024
+export async function processPhoto(file: File): Promise<{ dataUrl: string; width: number; height: number; bytes: number }> {
+  if (!OK_TYPES.includes(file.type) && !/image\/(heic|heif)/.test(file.type)) throw new Error('只支援 JPG、PNG、WebP 照片')
+  if (file.size > 30 * 1024 * 1024) throw new Error('照片太大（上限 30MB）')
+  let bmp: ImageBitmap
+  try {
+    bmp = await createImageBitmap(file)
+  } catch {
+    throw new Error('這張照片的格式無法讀取，請改用 JPG')
+  }
+  let size = 1600
+  let quality = 0.82
+  let out = { dataUrl: '', width: 0, height: 0, bytes: 0 }
+  for (let i = 0; i < 7; i++) {
+    const scale = Math.min(1, size / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas')
+    c.width = Math.max(1, Math.round(bmp.width * scale))
+    c.height = Math.max(1, Math.round(bmp.height * scale))
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
+    const dataUrl = c.toDataURL('image/jpeg', quality)
+    out = { dataUrl, width: c.width, height: c.height, bytes: dataUrlBytes(dataUrl) }
+    if (out.bytes <= PHOTO_LIMIT) break
+    quality = Math.max(0.5, quality - 0.1)
+    size = Math.round(size * 0.85)
+  }
+  bmp.close()
+  return out
+}

@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Cloud, CloudOff, Download, Heart, History, LogIn, LogOut, Mail, Plus, Settings, Shield, Trash2 } from 'lucide-react'
+import { Cloud, CloudOff, Download, Heart, Upload, History, LogIn, LogOut, Mail, Plus, Settings, Shield, Trash2 } from 'lucide-react'
 import { useApp } from '../store/app'
 import { useData, refreshData } from '../hooks/useData'
 import FlagImage from '../components/FlagImage'
 import SimPanel from '../components/SimPanel'
 import { authErrorText, firebaseConfigured, resetPassword, signInEmail, signInGoogle, signOutUser } from '../lib/firebase'
 import { guestCount, migrateGuest, pendingCount } from '../lib/sync'
-import { exportAll, listFavorites, listHistory } from '../lib/repo'
+import { listFavorites, listHistory } from '../lib/repo'
+import { applyImport, backupFileName, makeBackup, parseBackup, planImport, type ImportPlan } from '../data/backup'
+import { getKV, setKV } from '../lib/db'
 import { deleteSpace, space } from '../lib/db'
 import { downloadBlob } from '../share/card'
 import { GUIDE_LANGS, type Favorite, type GuideHistory } from '../lib/types'
@@ -31,14 +33,43 @@ export default function MePage() {
     if (s.user) void guestCount().then(setGuestN)
   }, [s.user, s.syncState, flags])
 
+  const [lastBackup, setLastBackup] = useState<number | undefined>()
+  const [plan, setPlan] = useState<ImportPlan | null>(null)
+  useEffect(() => {
+    void getKV<number>('lastBackupAt').then(setLastBackup)
+  }, [])
   const exportJSON = async () => {
-    const data = await exportAll()
-    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `travelflag-backup-${new Date().toISOString().slice(0, 10)}.json`)
+    const data = await makeBackup()
+    downloadBlob(new Blob([JSON.stringify(data)], { type: 'application/json' }), backupFileName())
+    const now = Date.now()
+    await setKV('lastBackupAt', now)
+    setLastBackup(now)
+    s.notify(`已匯出 ${data.visits.filter((v) => !v.deleted).length} 筆紀錄、${(data.photos ?? []).length} 張照片`, 'ok')
+  }
+  const pickBackup = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      if (file.size > 300 * 1024 * 1024) throw new Error('檔案太大')
+      setPlan(await planImport(parseBackup(await file.text())))
+    } catch (e) {
+      s.notify('無法讀取備份：' + (e as Error).message, 'error')
+    }
+  }
+  const doImport = async () => {
+    if (!plan) return
+    try {
+      const n = await applyImport(plan)
+      setPlan(null)
+      refreshData()
+      s.notify(`已還原 ${n} 筆旅行紀錄`, 'ok')
+    } catch (e) {
+      s.notify('還原失敗，資料未變更：' + (e as Error).message, 'error')
+    }
   }
   const wipe = async () => {
     const which = space()
     const label = which === 'sim' ? '模擬測試資料' : which === 'guest' ? '這台裝置上的訪客資料' : '這台裝置上的本機副本（雲端資料不受影響）'
-    if (!confirm(`確定刪除${label}？此動作無法復原。`)) return
+    if (!confirm(`確定刪除${label}？此動作無法復原。\n\n建議先按「匯出備份」保存一份。`)) return
     await deleteSpace(which)
     refreshData()
     s.notify('已刪除', 'ok')
@@ -46,7 +77,7 @@ export default function MePage() {
 
   return (
     <main className="page" style={s.simSpot ? { paddingTop: 'calc(var(--safe-t) + 40px)' } : undefined}>
-      <h1 className="text-2xl font-black text-ocean">我的</h1>
+      <h1 className="text-2xl font-black text-ocean">個人設定</h1>
 
       <Account guestN={guestN} onMigrated={() => setGuestN(0)} pending={pending} />
 
@@ -152,18 +183,42 @@ export default function MePage() {
         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-muted">
           <li>只在你按下「確認插旗」時才儲存景點紀錄；不記錄移動軌跡。</li>
           <li>查詢附近景點時，送給維基百科的座標會四捨五入到約 100 公尺。</li>
-          <li>登入後資料存在你的 Firebase 帳號空間，只有你本人可以讀寫。</li>
+          <li>{firebaseConfigured ? '登入後資料存在你的 Firebase 帳號空間，只有你本人可以讀寫。' : '目前是本機模式：沒有雲端帳號，資料不會上傳到任何伺服器。'}</li>
           <li>照片與大型圖片只存在這台裝置，不會上傳。</li>
           <li>GPS 只代表裝置回報的位置，不作為身分或到訪證明。</li>
         </ul>
+        <p className="mt-3 rounded-xl bg-sunset/10 p-2.5 text-xs leading-relaxed text-ocean">
+          資料存在這台裝置的瀏覽器裡。清除瀏覽器資料、刪除主畫面 App 或更換手機時可能遺失，請定期匯出備份（含照片與旗幟）。
+          <br />
+          上次備份：{lastBackup ? new Date(lastBackup).toLocaleString('zh-TW') : '尚未備份'}
+        </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button className="btn btn-ghost text-sm" onClick={exportJSON}>
-            <Download size={16} /> 匯出資料
+            <Download size={16} /> 匯出備份
           </button>
-          <button className="btn btn-ghost text-sm text-red-700" onClick={wipe}>
+          <label className="btn btn-ghost cursor-pointer text-sm">
+            <Upload size={16} /> 匯入還原
+            <input type="file" accept="application/json,.json" className="sr-only" aria-label="選擇備份檔" onChange={(e) => { void pickBackup(e.target.files?.[0]); e.target.value = '' }} />
+          </label>
+          <button className="btn btn-ghost col-span-2 text-sm text-red-700" onClick={wipe}>
             <Trash2 size={16} /> 刪除本機資料
           </button>
         </div>
+        {plan && (
+          <div className="mt-3 rounded-xl border border-forest/30 bg-forest/5 p-3 text-sm" role="dialog" aria-label="確認還原">
+            <p className="font-bold text-ocean">確認還原備份</p>
+            <ul className="mt-1 list-disc pl-5 text-xs text-ocean">
+              <li>新增或更新旅行紀錄 {plan.add.visits.length} 筆、旗幟 {plan.add.flags.length} 面、照片 {plan.add.photos.length} 張</li>
+              <li>重複（同一天同一景點）略過 {plan.duplicates} 筆</li>
+              <li>已存在且相同或較新，保留現有 {plan.unchanged} 筆</li>
+            </ul>
+            <p className="mt-1 text-[11px] text-muted">還原是「合併」，不會刪除你現有的資料。</p>
+            <div className="mt-2 flex gap-2">
+              <button className="btn btn-primary flex-1 text-sm" onClick={doImport}>確認還原</button>
+              <button className="btn btn-ghost text-sm" onClick={() => setPlan(null)}>取消</button>
+            </div>
+          </div>
+        )}
       </section>
 
       <SimPanel />

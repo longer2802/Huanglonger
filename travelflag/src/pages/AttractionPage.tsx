@@ -167,6 +167,12 @@ export default function AttractionPage() {
           <div className="mt-4 rounded-xl bg-sunset/10 p-3 text-sm text-ocean" role="status">
             這個景點沒有{GUIDE_LANGS.find((l) => l.code === lang)!.label}版維基百科條目，所以無法提供這個語言的導覽。
             {Object.keys(a.titles).length > 0 && <> 可改選：{GUIDE_LANGS.filter((l) => a.titles[l.wiki]).map((l) => l.label).join('、')}。</>}
+            {a.source?.url && (
+              <p className="mt-2">
+                也可以用 Google 翻譯開啟原文（機器翻譯，可能不精確，本 App 不會朗讀翻譯結果）：{' '}
+                <a className="font-bold underline" href={`https://translate.google.com/translate?sl=auto&tl=${lang.split('-')[0]}&u=${encodeURIComponent(a.source.url)}`} target="_blank" rel="noreferrer">開啟翻譯</a>
+              </p>
+            )}
           </div>
         )}
         {article === undefined && !err && (

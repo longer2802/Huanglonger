@@ -1,11 +1,12 @@
-export type Lang = 'zh-TW' | 'en-US' | 'ja-JP'
-export const GUIDE_LANGS: { code: Lang; wiki: 'zh' | 'en' | 'ja'; label: string; short: string }[] = [
+export type Lang = 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR'
+export const GUIDE_LANGS: { code: Lang; wiki: 'zh' | 'en' | 'ja' | 'ko'; label: string; short: string }[] = [
   { code: 'zh-TW', wiki: 'zh', label: '繁體中文', short: '中' },
   { code: 'en-US', wiki: 'en', label: 'English', short: 'EN' },
   { code: 'ja-JP', wiki: 'ja', label: '日本語', short: '日' },
+  { code: 'ko-KR', wiki: 'ko', label: '한국어', short: '韓' },
 ]
 /** 架構預留：之後加入只要補上 wiki 語言代碼 */
-export const FUTURE_LANGS = ['ko-KR', 'fr-FR', 'es-ES', 'de-DE', 'it-IT'] as const
+export const FUTURE_LANGS = ['fr-FR', 'es-ES', 'de-DE', 'it-IT'] as const
 
 export type AttractionKind =
   | 'heritage' | 'historic' | 'temple' | 'shrine' | 'church' | 'castle' | 'museum' | 'gallery' | 'building'
@@ -16,7 +17,7 @@ export interface Attraction {
   id: string
   qid?: string
   title: string // 依偏好語言的標題
-  titles: Partial<Record<'zh' | 'en' | 'ja' | string, string>> // sitelinks
+  titles: Partial<Record<'zh' | 'en' | 'ja' | 'ko' | string, string>> // sitelinks
   localTitle?: string // 當地語言原名
   lat: number
   lon: number
@@ -63,6 +64,23 @@ export interface Visit {
   kinds?: AttractionKind[]
   accuracy?: number
   photoLocal?: boolean
+  /** 評分 1～5 */
+  rating?: number
+  schemaVersion: number
+  deleted?: boolean
+}
+
+/** 旅行照片（第一階段只存在本機 IndexedDB；第二階段改存 Firebase Storage） */
+export interface VisitPhoto {
+  id: string
+  visitId: string
+  dataUrl: string
+  width: number
+  height: number
+  bytes: number
+  takenAt?: number
+  createdAt: number
+  updatedAt: number
   schemaVersion: number
   deleted?: boolean
 }

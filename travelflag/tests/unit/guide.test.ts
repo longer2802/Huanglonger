@@ -84,3 +84,19 @@ describe('導覽整理（擷取式，不新增內容）', () => {
     expect(estimateSeconds(1400, 'en-US', 1.4)).toBe(71)
   })
 })
+
+import { splitSentences as split2, cleanText as clean2 } from '../../src/services/guide'
+import { groupTrips } from '../../src/stats/passport'
+import { GUIDE_LANGS } from '../../src/lib/types'
+describe('韓文導覽與旅行次數', () => {
+  it('提供繁中、英文、日文、韓文四種導覽語言', () => {
+    expect(GUIDE_LANGS.map((l) => l.code)).toEqual(['zh-TW', 'en-US', 'ja-JP', 'ko-KR'])
+  })
+  it('韓文以空格分詞、依句號分句、換行轉空格', () => {
+    expect(split2('경복궁은 조선의 궁궐이다. 1395년에 지어졌다.', 'ko')).toEqual(['경복궁은 조선의 궁궐이다.', '1395년에 지어졌다.'])
+    expect(clean2('서울의\n궁궐', 'ko')).toBe('서울의 궁궐')
+  })
+  it('插旗日期相隔超過 2 天才算新的一趟', () => {
+    expect(groupTrips(['2025-01-01', '2025-01-03', '2025-01-10', '2025-01-10'])).toEqual([['2025-01-01', '2025-01-03'], ['2025-01-10']])
+  })
+})

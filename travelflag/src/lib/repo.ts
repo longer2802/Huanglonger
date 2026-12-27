@@ -1,6 +1,6 @@
 import { newFlag, type Flag, type FlagAsset } from '../flags/model'
 import { db, space, type Coll } from './db'
-import { SCHEMA_VERSION, type Favorite, type GuideHistory, type Visit } from './types'
+import { SCHEMA_VERSION, type Favorite, type GuideHistory, type Visit, type VisitPhoto } from './types'
 import { rid } from '../flags/model'
 
 /**
@@ -79,7 +79,8 @@ export async function addVisit(v: Omit<Visit, 'id' | 'createdAt' | 'updatedAt' |
   await enqueue('visits', visit.id)
   return visit
 }
-export async function updateVisit(id: string, patch: Partial<Pick<Visit, 'note' | 'mood' | 'flagId' | 'photoLocal'>>) {
+export type VisitPatch = Partial<Pick<Visit, 'note' | 'mood' | 'flagId' | 'photoLocal' | 'rating' | 'visitedAt' | 'localDate'>>
+export async function updateVisit(id: string, patch: VisitPatch) {
   const v = await db().visits.get(id)
   if (!v) return
   await db().visits.put({ ...v, ...patch, updatedAt: Date.now() })
@@ -90,6 +91,31 @@ export async function deleteVisit(id: string) {
   if (!v) return
   await db().visits.put({ ...v, deleted: true, updatedAt: Date.now() })
   await enqueue('visits', id)
+  // 照片一併刪除（本機）
+  const ps = await db().photos.where('visitId').equals(id).toArray()
+  await db().photos.bulkDelete(ps.map((p) => p.id))
+}
+
+// ── 旅行照片（第一階段只存本機，不上傳雲端） ──
+export async function listPhotos(visitId: string): Promise<VisitPhoto[]> {
+  return (await db().photos.where('visitId').equals(visitId).toArray()).filter((p) => !p.deleted).sort((a, b) => a.createdAt - b.createdAt)
+}
+export async function allPhotos(): Promise<VisitPhoto[]> {
+  return (await db().photos.orderBy('updatedAt').reverse().toArray()).filter((p) => !p.deleted)
+}
+export async function addPhoto(visitId: string, img: { dataUrl: string; width: number; height: number; bytes: number }): Promise<VisitPhoto> {
+  const now = Date.now()
+  const p: VisitPhoto = { id: 'p_' + rid(), visitId, ...img, createdAt: now, updatedAt: now, schemaVersion: SCHEMA_VERSION }
+  await db().photos.put(p)
+  await updateVisit(visitId, { photoLocal: true })
+  return p
+}
+export async function deletePhoto(id: string) {
+  const p = await db().photos.get(id)
+  if (!p) return
+  await db().photos.delete(id)
+  const left = await listPhotos(p.visitId)
+  if (!left.length) await updateVisit(p.visitId, { photoLocal: false })
 }
 /** 今天是否已在這個景點插過旗（避免重複） */
 export async function visitedToday(attractionId: string, localDate: string) {
@@ -140,5 +166,6 @@ export async function exportAll() {
     visits: await d.visits.toArray(),
     favorites: await d.favorites.toArray(),
     guideHistory: await d.guideHistory.toArray(),
+    photos: await d.photos.toArray(),
   }
 }

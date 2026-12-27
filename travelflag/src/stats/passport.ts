@@ -16,6 +16,23 @@ export interface Stats {
   lastAt?: number
   byYear: Record<string, number>
   byCountry: { code: string; name: string; count: number }[]
+  /** 旅行次數：相鄰插旗日期相隔超過 2 天就算新的一趟 */
+  trips: number
+  tripsByYear: Record<string, number>
+}
+
+const dayNum = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86400000)
+
+/** 依日期把插旗分成「一趟趟旅行」（純函式，方便測試） */
+export function groupTrips(dates: string[], gap = 2): string[][] {
+  const ds = [...new Set(dates)].sort()
+  const out: string[][] = []
+  for (const d of ds) {
+    const last = out.at(-1)
+    if (last && dayNum(d) - dayNum(last.at(-1)!) <= gap) last.push(d)
+    else out.push([d])
+  }
+  return out
 }
 
 export function computeStats(visits: Visit[]): Stats {
@@ -45,7 +62,12 @@ export function computeStats(visits: Visit[]): Stats {
     byYear[y] = (byYear[y] ?? 0) + 1
   }
   const times = v.map((x) => x.visitedAt)
+  const tripList = groupTrips(v.map((x) => x.localDate))
+  const tripsByYear: Record<string, number> = {}
+  for (const t of tripList) tripsByYear[t[0].slice(0, 4)] = (tripsByYear[t[0].slice(0, 4)] ?? 0) + 1
   return {
+    trips: tripList.length,
+    tripsByYear,
     total: v.length,
     gps: v.filter((x) => x.visitType === 'gps').length,
     manual: v.filter((x) => x.visitType !== 'gps').length,

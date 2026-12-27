@@ -1,7 +1,7 @@
 import type { Lang } from '../lib/types'
 import { GUIDE_LANGS } from '../lib/types'
 import { getJSON, qs } from './http'
-import { pageURL, type Wiki } from './attractions'
+import { pageURL, spaced, type Wiki } from './attractions'
 import { toTaiwan } from './opencc'
 
 /**
@@ -57,17 +57,17 @@ export interface Article {
   retrievedAt: number
 }
 
-const SKIP = /參考|参考|外部|參見|参见|關連|関連|注釋|注释|註釋|脚注|腳注|出典|文獻|文献|延伸閱讀|交通|アクセス|ギャラリー|圖集|图集|画像|References|External links|See also|Notes|Bibliography|Further reading|Gallery|Sources|Citations|Footnotes|Access|Transport/i
+const SKIP = /參考|参考|外部|參見|参见|關連|関連|注釋|注释|註釋|脚注|腳注|出典|文獻|文献|延伸閱讀|交通|アクセス|ギャラリー|圖集|图集|画像|References|External links|See also|Notes|Bibliography|Further reading|Gallery|Sources|Citations|Footnotes|Access|Transport|각주|참고 문헌|참고문헌|외부 링크|같이 보기|교통/i
 const KIND_RULES: [RegExp, SectionKind][] = [
-  [/歷史|历史|歴史|沿革|由來|由来|起源|創建|创建|History|Origins?|Background|Etymology|名稱|名称|名稱由來/i, 'history'],
-  [/建築|建筑|構造|构造|設計|设计|特色|特徵|特征|地形|地質|地质|自然|景觀|景观|伽藍|境内|Architecture|Design|Structure|Features|Geography|Geology|Layout|Description/i, 'feature'],
+  [/역사|연혁|유래|歷史|历史|歴史|沿革|由來|由来|起源|創建|创建|History|Origins?|Background|Etymology|名稱|名称|名稱由來/i, 'history'],
+  [/건축|구조|특징|지리|建築|建筑|構造|构造|設計|设计|特色|特徵|特征|地形|地質|地质|自然|景觀|景观|伽藍|境内|Architecture|Design|Structure|Features|Geography|Geology|Layout|Description/i, 'feature'],
   [/人物|創建者|開山|Founder|People|Notable/i, 'people'],
-  [/文化|宗教|信仰|祭|意義|意义|象徵|象征|影響|影响|Culture|Religio|Significance|Legacy|Symbol|Festival/i, 'culture'],
+  [/문화|종교|의의|文化|宗教|信仰|祭|意義|意义|象徵|象征|影響|影响|Culture|Religio|Significance|Legacy|Symbol|Festival/i, 'culture'],
   [/逸話|軼事|轶事|傳說|传说|伝説|故事|Trivia|Anecdote|Legend|In popular culture|大眾文化|大众文化/i, 'trivia'],
   [/文化財|文物|收藏|所藏|展示|Collection|Exhibit|Monuments|Buildings|主要|境内/i, 'detail'],
 ]
 
-const CPS: Record<Lang, number> = { 'zh-TW': 4.6, 'ja-JP': 6.5, 'en-US': 14 } // 每秒字元（語速 1.0）
+const CPS: Record<Lang, number> = { 'zh-TW': 4.6, 'ja-JP': 6.5, 'en-US': 14, 'ko-KR': 7 } // 每秒字元（語速 1.0）
 
 export function estimateSeconds(chars: number, lang: Lang, rate = 1): number {
   return Math.round(chars / (CPS[lang] * rate))
@@ -82,11 +82,11 @@ export function cleanText(s: string, wiki: Wiki): string {
     .replace(/[\u200b\u200e\u200f]/g, '')
   // 空括號、只有外文讀音的括號
   t = t.replace(/[（(]\s*[;；,，、]?\s*[)）]/g, '')
-  if (wiki !== 'en') t = t.replace(/[（(][^（）()]{0,80}?(?:[:：]|拼音|羅馬字|ローマ字|英語|英文|英:|英：|Pinyin|IPA)[^（）()]*[)）]/g, '')
+  if (!spaced(wiki)) t = t.replace(/[（(][^（）()]{0,80}?(?:[:：]|拼音|羅馬字|ローマ字|英語|英文|英:|英：|Pinyin|IPA)[^（）()]*[)）]/g, '')
   else t = t.replace(/\s*\((?:[^()]*?(?:pronounced|listen|IPA|\/)[^()]*?)\)/gi, '')
   return t
     .replace(/[*#•▪◆◇■□►]/g, ' ')
-    .replace(/\s*\n\s*/g, wiki === 'en' ? ' ' : '')
+    .replace(/\s*\n\s*/g, spaced(wiki) ? ' ' : '')
     .replace(/[ \t]{2,}/g, ' ')
     .trim()
 }
@@ -94,7 +94,7 @@ export function cleanText(s: string, wiki: Wiki): string {
 /** 分句（不切斷句子；處理中文、日文、英文的句尾） */
 export function splitSentences(s: string, wiki: Wiki): string[] {
   if (!s) return []
-  if (wiki === 'en') {
+  if (spaced(wiki)) {
     const out: string[] = []
     const re = /[^.!?]+(?:[.!?]+["')\]]*|$)/g
     let buf = ''
@@ -157,7 +157,7 @@ export function buildGuide(a: Article, lang: Lang, length: GuideLength, place?: 
   for (const s of sections) {
     const kind = sectionKind(s.heading, s.level > 2 ? parent : undefined)
     if (s.level <= 2) parent = kind
-    const sentences = splitSentences(cleanText(s.text, a.wiki), a.wiki).filter((x) => x.length >= (a.wiki === 'en' ? 25 : 8) && !/^(?:參見|参见|See also|画像|File:|Category:)/.test(x))
+    const sentences = splitSentences(cleanText(s.text, a.wiki), a.wiki).filter((x) => x.length >= (a.wiki === 'en' ? 25 : a.wiki === 'ko' ? 12 : 8) && !/^(?:參見|参见|See also|画像|File:|Category:)/.test(x))
     if (sentences.length) pool[kind].push({ heading: s.heading, sentences })
   }
   const seen = new Set<string>()
@@ -182,7 +182,7 @@ export function buildGuide(a: Article, lang: Lang, length: GuideLength, place?: 
       }
       if (got >= limit) break
     }
-    if (parts.length) segments.push({ kind, heading: heading || SECTION_LABEL[kind], text: parts.join(a.wiki === 'en' ? ' ' : ''), chars: got })
+    if (parts.length) segments.push({ kind, heading: heading || SECTION_LABEL[kind], text: parts.join(spaced(a.wiki) ? ' ' : ''), chars: got })
   }
   const shares: [SectionKind, number][] =
     length === 'quick'

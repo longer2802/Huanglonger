@@ -1,8 +1,16 @@
 # 部署
 
-> **目前沒有任何正式網址。** 還沒有 Firebase 專案，所以沒有部署；我也沒有建立假的網址。正式部署需要你先完成 [FIREBASE_SETUP.md](FIREBASE_SETUP.md)，並同意部署該版本。
+## 第一階段：Vercel（免費 Hobby 方案）＋本機資料，不需要 Firebase
 
-## Firebase Hosting（免費 Spark 方案：10GB 儲存、每日 360MB 傳輸量）
+- Vercel 新增專案 → 匯入 GitHub 倉庫 `Huanglonger` → **Root Directory 設為 `travelflag`**。
+- 建置設定都在 `vercel.json`（`npm ci`、`npm run build`、輸出 `dist/`、SPA 轉址、CSP 等安全標頭、`sw.js` 不快取）。
+- 環境變數**全部留空**即可（`VITE_ENABLE_FIREBASE` 沒設定＝本機模式）。`VITE_DEV_SIM` 正式版務必留空。
+- 第二階段啟用雲端，見 [FIREBASE_PHASE2.md](FIREBASE_PHASE2.md)。
+
+---
+
+## （第二階段選用）Firebase Hosting
+### Firebase Hosting（免費 Spark 方案：10GB 儲存、每日 360MB 傳輸量）
 
 ```bash
 cd travelflag

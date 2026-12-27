@@ -22,10 +22,10 @@ test.describe('TravelFlag', () => {
   test('底部導覽五個分頁都能開啟、沒有水平捲動', async ({ page }) => {
     await page.goto('/')
     for (const [label, heading] of [
-      ['附近探索', '附近探索'],
+      ['附近景點', '附近景點'],
       ['插旗', '插旗'],
-      ['旅行護照', '旅行護照'],
-      ['我的', '我的'],
+      ['旅遊成就', '旅遊成就'],
+      ['個人設定', '個人設定'],
     ]) {
       await nav(page, label)
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
@@ -71,9 +71,59 @@ test.describe('TravelFlag', () => {
     await page.getByRole('button', { name: '查看紀錄' }).click()
     await expect(page.getByText('手動補登')).toBeVisible()
     await expect(page.getByText('臺灣・臺南市')).toBeVisible()
-    await nav(page, '旅行護照')
+    await nav(page, '旅遊成就')
     await page.getByRole('tab', { name: '台灣' }).click()
     await expect(page.getByText('台灣縣市 1 / 22')).toBeVisible()
+  })
+
+  test('紀錄可編輯評分、日期與照片；重新開啟後仍保留；匯出備份 → 刪除 → 匯入還原', async ({ page }) => {
+    await mockWiki(page)
+    await page.goto('/plant')
+    await page.getByLabel('搜尋景點名稱').fill('搜尋景點')
+    await page.getByRole('button', { name: '搜尋' }).click()
+    await page.getByRole('button', { name: /搜尋景點（測試）/ }).click()
+    await page.getByRole('button', { name: '確認插旗' }).click()
+    await page.getByRole('button', { name: '查看紀錄' }).click()
+    await page.getByRole('radio', { name: '4 顆星' }).click()
+    await page.getByLabel('旅遊日期').fill('2024-05-20')
+    // 1x1 PNG 照片（App 會轉成 JPEG 存在本機）
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await page.locator('input[type=file][multiple]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png })
+    await expect(page.getByText('照片（1）')).toBeVisible()
+    await page.getByRole('button', { name: '儲存' }).click()
+    await expect(page.getByText('已儲存')).toBeVisible()
+    // 重新載入（模擬關閉 App 再開啟）
+    await page.reload()
+    await expect(page.getByLabel('旅遊日期')).toHaveValue('2024-05-20')
+    await expect(page.getByRole('radio', { name: '4 顆星' })).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText('照片（1）')).toBeVisible()
+    await nav(page, '旅遊成就')
+    await page.getByRole('tab', { name: '年度' }).click()
+    await expect(page.getByText('2024', { exact: true })).toBeVisible()
+    await page.getByRole('tab', { name: '照片' }).click()
+    await expect(page.locator('ul img')).toHaveCount(1)
+    // 匯出
+    await nav(page, '個人設定')
+    const dl = page.waitForEvent('download')
+    await page.getByRole('button', { name: '匯出備份' }).click()
+    const file = await (await dl).path()
+    // 刪除本機資料
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: '刪除本機資料' }).click()
+    await nav(page, '旅遊成就')
+    await expect(page.locator('dd').first()).toHaveText('0')
+    // 匯入還原
+    await nav(page, '個人設定')
+    await page.getByLabel('選擇備份檔').setInputFiles(file)
+    await expect(page.getByRole('dialog', { name: '確認還原' })).toContainText('旅行紀錄 1 筆')
+    await expect(page.getByRole('dialog', { name: '確認還原' })).toContainText('照片 1 張')
+    await page.getByRole('button', { name: '確認還原' }).click()
+    await nav(page, '旅遊成就')
+    await expect(page.locator('dd').first()).toHaveText('1')
+    // 再匯入一次不會重複
+    await nav(page, '個人設定')
+    await page.getByLabel('選擇備份檔').setInputFiles(file)
+    await expect(page.getByRole('dialog', { name: '確認還原' })).toContainText('旅行紀錄 0 筆')
   })
 
   test('定位權限被拒絕時顯示說明', async ({ page, context }) => {
@@ -117,18 +167,18 @@ test.describe('TravelFlag', () => {
     await expect(page.getByText(/GPS 確認抵達/)).toBeVisible()
     await page.getByRole('button', { name: '確認插旗' }).click()
     await expect(page.getByText('（模擬模式測試紀錄）')).toBeVisible()
-    await nav(page, '旅行護照')
+    await nav(page, '旅遊成就')
     await expect(page.locator('dd').first()).toHaveText('1')
-    await nav(page, '我的')
+    await nav(page, '個人設定')
     await page.getByText('開發者 GPS 模擬').click()
     await page.getByRole('button', { name: '結束模擬' }).click()
-    await nav(page, '旅行護照')
+    await nav(page, '旅遊成就')
     await expect(page.locator('dd').first()).toHaveText('0')
   })
 
   test('正式建置：預設關閉開發者模擬', async ({ page }) => {
     await page.goto('http://localhost:4320/me')
-    await expect(page.getByRole('heading', { name: '我的', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '個人設定', exact: true })).toBeVisible()
     await expect(page.getByTestId('sim-panel')).toHaveCount(0)
   })
 

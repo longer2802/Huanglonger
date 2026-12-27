@@ -7,8 +7,13 @@ import { getJSON, qs } from './http'
  * 流程：各語言維基 geosearch → 取得 Wikidata QID → 依 QID 合併 → 讀 P31／P17／P131／P1435 判斷類型與國家
  * → 過濾非旅遊條目 → 依距離、類型、知名度（語言版本數）、資料完整度排序。
  */
-export const WIKIS = ['zh', 'en', 'ja'] as const
+/** 標題與導覽可用的維基語言 */
+export const WIKIS = ['zh', 'en', 'ja', 'ko'] as const
 export type Wiki = (typeof WIKIS)[number]
+/** 附近景點 geosearch 只查這三個語言（控制 API 請求量）；韓文標題由 Wikidata sitelinks 補上 */
+export const GEO_WIKIS = ['zh', 'en', 'ja'] as const satisfies readonly Wiki[]
+/** 單字之間有空格的語言 */
+export const spaced = (w: Wiki) => w === 'en' || w === 'ko'
 const DAY = 86400000
 
 // ── Wikidata 類別（P31）對應景點類型；查不到時再用描述關鍵字判斷 ──
@@ -97,7 +102,7 @@ export async function entities(ids: string[], signal?: AbortSignal, props = 'cla
   const out: Record<string, Entity> = {}
   const uniq = [...new Set(ids)].filter((x) => /^Q\d+$/.test(x)).sort()
   for (let i = 0; i < uniq.length; i += 50) {
-    const url = `https://www.wikidata.org/w/api.php?${qs({ action: 'wbgetentities', format: 'json', origin: '*', ids: uniq.slice(i, i + 50).join('|'), props, languages: 'zh-tw|zh-hant|zh|en|ja' })}`
+    const url = `https://www.wikidata.org/w/api.php?${qs({ action: 'wbgetentities', format: 'json', origin: '*', ids: uniq.slice(i, i + 50).join('|'), props, languages: 'zh-tw|zh-hant|zh|en|ja|ko' })}`
     const r = await getJSON<{ entities?: Record<string, Entity> }>(url, { signal, cacheMs: 7 * DAY })
     Object.assign(out, r.entities ?? {})
   }
@@ -114,7 +119,7 @@ const claimStr = (e: Entity | undefined, p: string): string | undefined => {
 export function label(e: Entity | undefined, prefer: Wiki = 'zh'): string | undefined {
   const l = e?.labels
   if (!l) return undefined
-  const order = prefer === 'zh' ? ['zh-tw', 'zh-hant', 'zh', 'en', 'ja'] : prefer === 'ja' ? ['ja', 'en', 'zh-tw', 'zh'] : ['en', 'ja', 'zh-tw', 'zh']
+  const order = prefer === 'zh' ? ['zh-tw', 'zh-hant', 'zh', 'en', 'ja'] : prefer === 'ja' ? ['ja', 'en', 'zh-tw', 'zh'] : prefer === 'ko' ? ['ko', 'en', 'zh-tw', 'zh', 'ja'] : ['en', 'ja', 'zh-tw', 'zh']
   for (const k of order) if (l[k]) return l[k].value
   return undefined
 }
@@ -149,7 +154,7 @@ export async function nearby(lat: number, lon: number, radius: number, prefer: W
   const searchR = Math.max(radius, 1000) // 先抓大一點的範圍，排序時再看距離
   const errors: string[] = []
   const results = await Promise.all(
-    WIKIS.map((w) =>
+    GEO_WIKIS.map((w) =>
       geosearch(w, lat, lon, searchR, signal).catch((e: Error) => {
         if (e.name === 'AbortError') throw e
         errors.push(`${w}: ${e.message}`)
@@ -157,16 +162,16 @@ export async function nearby(lat: number, lon: number, radius: number, prefer: W
       }),
     ),
   )
-  if (errors.length === WIKIS.length) throw new Error(errors[0].replace(/^\w+: /, ''))
+  if (errors.length === GEO_WIKIS.length) throw new Error(errors[0].replace(/^\w+: /, ''))
   // 依 QID 合併；沒有 QID 的條目保留（以 wiki:lang:pageid 為 id）
   const merged = new Map<string, { qid?: string; pages: { w: Wiki; p: GeoPage }[] }>()
   results.forEach((pages, i) => {
     for (const p of pages) {
       if (!p.coordinates?.length) continue
       const qid = p.pageprops?.wikibase_item
-      const key = qid ?? `wiki:${WIKIS[i]}:${p.pageid}`
+      const key = qid ?? `wiki:${GEO_WIKIS[i]}:${p.pageid}`
       const m = merged.get(key) ?? { qid, pages: [] }
-      m.pages.push({ w: WIKIS[i], p })
+      m.pages.push({ w: GEO_WIKIS[i], p })
       merged.set(key, m)
     }
   })
