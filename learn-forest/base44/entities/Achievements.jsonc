@@ -1,0 +1,48 @@
+{
+  "name": "Achievements",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "stage": {
+      "type": "string",
+      "description": "森林階段",
+      "enum": [
+        "seed",
+        "sprout",
+        "sapling",
+        "tree",
+        "forest"
+      ]
+    },
+    "threshold": {
+      "type": "number",
+      "description": "達成題數"
+    },
+    "achieved_at": {
+      "type": "string",
+      "description": "達成時間",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "child_id",
+    "stage"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

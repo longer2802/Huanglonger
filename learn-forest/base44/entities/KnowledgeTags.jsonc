@@ -1,0 +1,61 @@
+{
+  "name": "KnowledgeTags",
+  "type": "object",
+  "properties": {
+    "tag_id": {
+      "type": "string",
+      "description": "知識標籤 ID"
+    },
+    "name": {
+      "type": "string",
+      "description": "名稱"
+    },
+    "subject": {
+      "type": "string",
+      "description": "科目",
+      "enum": [
+        "國語",
+        "數學",
+        "英文",
+        "自然",
+        "社會",
+        "生活",
+        "其他"
+      ]
+    },
+    "unit": {
+      "type": "string",
+      "description": "單元"
+    },
+    "synonyms": {
+      "type": "array",
+      "description": "同義詞",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "tag_id",
+    "name",
+    "subject"
+  ],
+  "rls": {
+    "read": {},
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "Children",
+  "type": "object",
+  "properties": {
+    "nickname": {
+      "type": "string",
+      "description": "暱稱"
+    },
+    "grade": {
+      "type": "string",
+      "description": "年級",
+      "enum": [
+        "小一",
+        "小二",
+        "小三",
+        "小四",
+        "小五",
+        "小六",
+        "國一",
+        "國二",
+        "國三"
+      ]
+    },
+    "avatar": {
+      "type": "string",
+      "description": "頭像代號（內建插畫）"
+    },
+    "birth_note": {
+      "type": "string",
+      "description": "家長備註"
+    }
+  },
+  "required": [
+    "nickname",
+    "grade"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

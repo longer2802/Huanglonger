@@ -1,0 +1,98 @@
+{
+  "name": "AnswerAttempts",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "session_id": {
+      "type": "string",
+      "description": "工作階段 ID"
+    },
+    "question_id": {
+      "type": "string",
+      "description": "題目 ID"
+    },
+    "wrong_question_id": {
+      "type": "string",
+      "description": "錯題本 ID"
+    },
+    "answer_text": {
+      "type": "string",
+      "description": "作答文字"
+    },
+    "strokes": {
+      "type": "string",
+      "description": "手寫向量筆跡 JSON"
+    },
+    "status": {
+      "type": "string",
+      "description": "狀態",
+      "enum": [
+        "draft",
+        "submitted"
+      ],
+      "default": "draft"
+    },
+    "is_correct": {
+      "type": "boolean",
+      "description": "是否正確（result=pending_parent 時尚未判定）",
+      "default": false
+    },
+    "result": {
+      "type": "string",
+      "description": "結果",
+      "enum": [
+        "not_started",
+        "in_progress",
+        "wrong",
+        "correct_independent",
+        "correct_with_hint",
+        "viewed_solution",
+        "parent_assisted",
+        "pending_parent"
+      ]
+    },
+    "hints_used": {
+      "type": "number",
+      "description": "使用提示次數",
+      "default": 0
+    },
+    "graded_by": {
+      "type": "string",
+      "description": "評分方式",
+      "enum": [
+        "program",
+        "parent",
+        "ai_suggest"
+      ]
+    },
+    "answered_at": {
+      "type": "string",
+      "description": "作答時間",
+      "format": "date-time"
+    },
+    "answer_day": {
+      "type": "string",
+      "description": "作答日期 YYYY-MM-DD（台北）"
+    }
+  },
+  "required": [
+    "question_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

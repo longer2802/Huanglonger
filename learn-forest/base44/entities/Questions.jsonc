@@ -1,0 +1,272 @@
+{
+  "name": "Questions",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "考卷 ID（AI 練習題為空）"
+    },
+    "page_id": {
+      "type": "string",
+      "description": "頁面 ID"
+    },
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "source": {
+      "type": "string",
+      "description": "來源",
+      "enum": [
+        "ai",
+        "manual",
+        "ai_similar"
+      ],
+      "default": "ai"
+    },
+    "question_number": {
+      "type": "string",
+      "description": "題號"
+    },
+    "question_text": {
+      "type": "string",
+      "description": "題目文字"
+    },
+    "question_type": {
+      "type": "string",
+      "description": "題型",
+      "enum": [
+        "choice",
+        "true_false",
+        "fill",
+        "math",
+        "chinese",
+        "english",
+        "short",
+        "other"
+      ]
+    },
+    "options": {
+      "type": "array",
+      "description": "選項",
+      "items": {
+        "type": "string"
+      }
+    },
+    "student_answer": {
+      "type": "string",
+      "description": "學生原本答案"
+    },
+    "teacher_answer": {
+      "type": "string",
+      "description": "老師手寫正確答案"
+    },
+    "ai_suggested_answer": {
+      "type": "string",
+      "description": "AI 推算答案（與老師答案分開）"
+    },
+    "verified_answer": {
+      "type": "string",
+      "description": "家長確認的標準答案"
+    },
+    "is_wrong": {
+      "type": "boolean",
+      "description": "是否錯題",
+      "default": false
+    },
+    "is_blank": {
+      "type": "boolean",
+      "description": "是否空白",
+      "default": false
+    },
+    "teacher_mark": {
+      "type": "string",
+      "description": "老師批改記號",
+      "enum": [
+        "correct",
+        "wrong",
+        "partial",
+        "none",
+        "unknown"
+      ]
+    },
+    "mark_state": {
+      "type": "string",
+      "description": "確認狀態",
+      "enum": [
+        "correct",
+        "wrong",
+        "review",
+        "blank",
+        "corrected"
+      ],
+      "default": "review"
+    },
+    "knowledge_tags": {
+      "type": "array",
+      "description": "知識觀念 Tag ID",
+      "items": {
+        "type": "string"
+      }
+    },
+    "error_type": {
+      "type": "string",
+      "description": "錯誤原因",
+      "enum": [
+        "計算錯誤",
+        "觀念不清",
+        "題意理解錯誤",
+        "記憶不足",
+        "粗心漏看",
+        "拼寫錯誤",
+        "單位錯誤",
+        "漏答",
+        "尚待確認"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "description": "AI 信心 0–1"
+    },
+    "requires_review": {
+      "type": "boolean",
+      "description": "需要家長確認",
+      "default": true
+    },
+    "question_bbox": {
+      "type": "object",
+      "description": "題目位置（0–1 相對座標）",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number"
+        },
+        "h": {
+          "type": "number"
+        }
+      }
+    },
+    "answer_bbox": {
+      "type": "object",
+      "description": "答案位置（0–1 相對座標）",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number"
+        },
+        "h": {
+          "type": "number"
+        }
+      }
+    },
+    "teacher_mark_bbox": {
+      "type": "object",
+      "description": "老師記號位置（0–1 相對座標）",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "w": {
+          "type": "number"
+        },
+        "h": {
+          "type": "number"
+        }
+      }
+    },
+    "masks": {
+      "type": "array",
+      "description": "原卷遮罩",
+      "items": {
+        "type": "object",
+        "description": "遮罩（0–1 相對座標）",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "explanation": {
+      "type": "string",
+      "description": "解題說明"
+    },
+    "hints": {
+      "type": "array",
+      "description": "三階段提示",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ai_verified": {
+      "type": "boolean",
+      "description": "AI 練習題答案是否通過驗算",
+      "default": false
+    },
+    "subject": {
+      "type": "string",
+      "description": "科目",
+      "enum": [
+        "國語",
+        "數學",
+        "英文",
+        "自然",
+        "社會",
+        "生活",
+        "其他"
+      ]
+    },
+    "grade": {
+      "type": "string",
+      "description": "年級",
+      "enum": [
+        "小一",
+        "小二",
+        "小三",
+        "小四",
+        "小五",
+        "小六",
+        "國一",
+        "國二",
+        "國三"
+      ]
+    }
+  },
+  "required": [],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

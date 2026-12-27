@@ -1,0 +1,49 @@
+{
+  "name": "LearningReports",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "period_start": {
+      "type": "string",
+      "description": "起",
+      "format": "date"
+    },
+    "period_end": {
+      "type": "string",
+      "description": "迄",
+      "format": "date"
+    },
+    "stats": {
+      "type": "string",
+      "description": "統計快照 JSON"
+    },
+    "summary": {
+      "type": "string",
+      "description": "AI 家長報告"
+    },
+    "suggestion_tag": {
+      "type": "string",
+      "description": "建議加強的觀念"
+    }
+  },
+  "required": [
+    "child_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

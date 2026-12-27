@@ -1,0 +1,182 @@
+{
+  "name": "WrongQuestions",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "question_id": {
+      "type": "string",
+      "description": "題目 ID"
+    },
+    "exam_id": {
+      "type": "string",
+      "description": "考卷 ID"
+    },
+    "page_id": {
+      "type": "string",
+      "description": "頁面 ID"
+    },
+    "subject": {
+      "type": "string",
+      "description": "科目",
+      "enum": [
+        "國語",
+        "數學",
+        "英文",
+        "自然",
+        "社會",
+        "生活",
+        "其他"
+      ]
+    },
+    "grade": {
+      "type": "string",
+      "description": "年級",
+      "enum": [
+        "小一",
+        "小二",
+        "小三",
+        "小四",
+        "小五",
+        "小六",
+        "國一",
+        "國二",
+        "國三"
+      ]
+    },
+    "exam_date": {
+      "type": "string",
+      "description": "考試日期",
+      "format": "date"
+    },
+    "exam_title": {
+      "type": "string",
+      "description": "考試名稱"
+    },
+    "unit": {
+      "type": "string",
+      "description": "單元"
+    },
+    "knowledge_tags": {
+      "type": "array",
+      "description": "知識觀念",
+      "items": {
+        "type": "string"
+      }
+    },
+    "error_type": {
+      "type": "string",
+      "description": "錯誤原因"
+    },
+    "original_answer": {
+      "type": "string",
+      "description": "原始錯誤答案"
+    },
+    "correct_answer": {
+      "type": "string",
+      "description": "正確答案"
+    },
+    "attempt_count": {
+      "type": "number",
+      "description": "累計作答次數",
+      "default": 0
+    },
+    "wrong_count": {
+      "type": "number",
+      "description": "累計答錯次數",
+      "default": 0
+    },
+    "independent_correct_count": {
+      "type": "number",
+      "description": "累計獨立答對次數",
+      "default": 0
+    },
+    "correct_days": {
+      "type": "array",
+      "description": "獨立答對的日期",
+      "items": {
+        "type": "string"
+      }
+    },
+    "last_answered_at": {
+      "type": "string",
+      "description": "最近作答時間",
+      "format": "date-time"
+    },
+    "last_result": {
+      "type": "string",
+      "description": "最近結果",
+      "enum": [
+        "not_started",
+        "in_progress",
+        "wrong",
+        "correct_independent",
+        "correct_with_hint",
+        "viewed_solution",
+        "parent_assisted",
+        "pending_parent"
+      ]
+    },
+    "corrected": {
+      "type": "boolean",
+      "description": "已完成訂正",
+      "default": false
+    },
+    "review_stage": {
+      "type": "number",
+      "description": "複習階段 0–5",
+      "default": 0
+    },
+    "next_review_date": {
+      "type": "string",
+      "description": "下次複習日期",
+      "format": "date"
+    },
+    "mastery": {
+      "type": "string",
+      "description": "掌握程度",
+      "enum": [
+        "insufficient",
+        "weak",
+        "reviewing",
+        "initial",
+        "stable"
+      ],
+      "default": "insufficient"
+    },
+    "favorite": {
+      "type": "boolean",
+      "description": "收藏",
+      "default": false
+    },
+    "in_review_list": {
+      "type": "boolean",
+      "description": "加入複習清單",
+      "default": false
+    },
+    "parent_note": {
+      "type": "string",
+      "description": "家長備註"
+    }
+  },
+  "required": [
+    "child_id",
+    "question_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

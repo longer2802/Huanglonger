@@ -1,0 +1,125 @@
+{
+  "name": "Exams",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "title": {
+      "type": "string",
+      "description": "考試名稱"
+    },
+    "subject": {
+      "type": "string",
+      "description": "科目",
+      "enum": [
+        "國語",
+        "數學",
+        "英文",
+        "自然",
+        "社會",
+        "生活",
+        "其他"
+      ]
+    },
+    "grade": {
+      "type": "string",
+      "description": "年級",
+      "enum": [
+        "小一",
+        "小二",
+        "小三",
+        "小四",
+        "小五",
+        "小六",
+        "國一",
+        "國二",
+        "國三"
+      ]
+    },
+    "exam_date": {
+      "type": "string",
+      "description": "考試日期",
+      "format": "date"
+    },
+    "exam_type": {
+      "type": "string",
+      "description": "考試類型",
+      "enum": [
+        "平時測驗",
+        "期中考",
+        "期末考",
+        "評量",
+        "回家作業",
+        "其他"
+      ]
+    },
+    "total_questions": {
+      "type": "number",
+      "description": "總題數",
+      "default": 0
+    },
+    "wrong_count": {
+      "type": "number",
+      "description": "錯題數",
+      "default": 0
+    },
+    "pending_count": {
+      "type": "number",
+      "description": "待確認題數",
+      "default": 0
+    },
+    "corrected_count": {
+      "type": "number",
+      "description": "已完成訂正題數",
+      "default": 0
+    },
+    "progress": {
+      "type": "number",
+      "description": "訂正進度 0–100",
+      "default": 0
+    },
+    "recognition_status": {
+      "type": "string",
+      "description": "辨識狀態",
+      "enum": [
+        "uploaded",
+        "recognizing",
+        "recognized",
+        "failed",
+        "manual",
+        "confirmed"
+      ],
+      "default": "uploaded"
+    },
+    "cover_page_id": {
+      "type": "string",
+      "description": "封面頁 ID"
+    },
+    "confirmed_at": {
+      "type": "string",
+      "description": "家長確認時間",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "child_id",
+    "title",
+    "subject"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "PracticePapers",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "title": {
+      "type": "string",
+      "description": "標題"
+    },
+    "settings": {
+      "type": "string",
+      "description": "組卷設定 JSON"
+    },
+    "question_ids": {
+      "type": "array",
+      "description": "題目 ID",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notice": {
+      "type": "string",
+      "description": "題庫不足等通知"
+    },
+    "session_id": {
+      "type": "string",
+      "description": "作答工作階段"
+    }
+  },
+  "required": [
+    "child_id",
+    "title"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

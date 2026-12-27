@@ -1,0 +1,110 @@
+{
+  "name": "CorrectionSessions",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "exam_id": {
+      "type": "string",
+      "description": "考卷 ID"
+    },
+    "paper_id": {
+      "type": "string",
+      "description": "練習卷 ID"
+    },
+    "kind": {
+      "type": "string",
+      "description": "類型",
+      "enum": [
+        "exam",
+        "review",
+        "practice",
+        "similar"
+      ]
+    },
+    "mode": {
+      "type": "string",
+      "description": "訂正模式",
+      "enum": [
+        "original",
+        "clean",
+        "similar"
+      ]
+    },
+    "title": {
+      "type": "string",
+      "description": "標題"
+    },
+    "question_ids": {
+      "type": "array",
+      "description": "需要訂正的唯一題目 ID",
+      "items": {
+        "type": "string"
+      }
+    },
+    "wrong_question_ids": {
+      "type": "array",
+      "description": "對應錯題本 ID",
+      "items": {
+        "type": "string"
+      }
+    },
+    "statuses": {
+      "type": "string",
+      "description": "每題狀態 JSON {questionId: status}"
+    },
+    "completed_count": {
+      "type": "number",
+      "description": "已完成唯一題數",
+      "default": 0
+    },
+    "progress": {
+      "type": "number",
+      "description": "完成率 0–100",
+      "default": 0
+    },
+    "started_at": {
+      "type": "string",
+      "description": "開始時間",
+      "format": "date-time"
+    },
+    "ended_at": {
+      "type": "string",
+      "description": "結束時間",
+      "format": "date-time"
+    },
+    "active_seconds": {
+      "type": "number",
+      "description": "學習秒數",
+      "default": 0
+    },
+    "status": {
+      "type": "string",
+      "description": "狀態",
+      "enum": [
+        "active",
+        "done"
+      ],
+      "default": "active"
+    }
+  },
+  "required": [
+    "child_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

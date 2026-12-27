@@ -1,0 +1,89 @@
+{
+  "name": "ExamPages",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "考卷 ID"
+    },
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "page_number": {
+      "type": "number",
+      "description": "頁碼"
+    },
+    "file_uri": {
+      "type": "string",
+      "description": "私有檔案 URI（已由家長遮蔽個資）"
+    },
+    "width": {
+      "type": "number",
+      "description": "圖片寬"
+    },
+    "height": {
+      "type": "number",
+      "description": "圖片高"
+    },
+    "image_hash": {
+      "type": "string",
+      "description": "SHA-256，重複上傳偵測"
+    },
+    "privacy_masked": {
+      "type": "boolean",
+      "description": "上傳前是否已做個資遮蔽",
+      "default": false
+    },
+    "ai_consent": {
+      "type": "boolean",
+      "description": "家長是否同意送交 AI",
+      "default": false
+    },
+    "ai_status": {
+      "type": "string",
+      "description": "AI 狀態",
+      "enum": [
+        "none",
+        "running",
+        "done",
+        "failed"
+      ],
+      "default": "none"
+    },
+    "ai_result": {
+      "type": "string",
+      "description": "AI 原始結構化 JSON（快取，避免重複呼叫）"
+    },
+    "ai_error": {
+      "type": "string",
+      "description": "AI 失敗原因"
+    },
+    "ai_title": {
+      "type": "string",
+      "description": "AI 讀到的考卷標題"
+    },
+    "ai_subject": {
+      "type": "string",
+      "description": "AI 讀到的科目"
+    }
+  },
+  "required": [
+    "exam_id",
+    "file_uri"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "name": "ReviewSchedules",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "wrong_question_id": {
+      "type": "string",
+      "description": "錯題本 ID"
+    },
+    "review_date": {
+      "type": "string",
+      "description": "複習日期",
+      "format": "date"
+    },
+    "stage": {
+      "type": "number",
+      "description": "複習階段"
+    },
+    "result": {
+      "type": "string",
+      "description": "複習結果",
+      "enum": [
+        "correct_independent",
+        "correct_with_hint",
+        "wrong",
+        "other"
+      ]
+    },
+    "next_review_date": {
+      "type": "string",
+      "description": "下次複習日期",
+      "format": "date"
+    }
+  },
+  "required": [
+    "child_id",
+    "wrong_question_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

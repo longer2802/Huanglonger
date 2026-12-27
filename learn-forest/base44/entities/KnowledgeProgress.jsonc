@@ -1,0 +1,75 @@
+{
+  "name": "KnowledgeProgress",
+  "type": "object",
+  "properties": {
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "tag_id": {
+      "type": "string",
+      "description": "知識標籤 ID"
+    },
+    "subject": {
+      "type": "string",
+      "description": "科目"
+    },
+    "wrong_question_count": {
+      "type": "number",
+      "description": "錯題數"
+    },
+    "exam_ids": {
+      "type": "array",
+      "description": "出錯的考卷",
+      "items": {
+        "type": "string"
+      }
+    },
+    "cross_exam_count": {
+      "type": "number",
+      "description": "跨考卷出錯次數"
+    },
+    "repeat_wrong_count": {
+      "type": "number",
+      "description": "同題重複答錯次數"
+    },
+    "mastery": {
+      "type": "string",
+      "description": "掌握程度",
+      "enum": [
+        "insufficient",
+        "weak",
+        "reviewing",
+        "initial",
+        "stable"
+      ]
+    },
+    "last_wrong_date": {
+      "type": "string",
+      "description": "最近出錯",
+      "format": "date"
+    },
+    "updated_day": {
+      "type": "string",
+      "description": "更新日期"
+    }
+  },
+  "required": [
+    "child_id",
+    "tag_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "name": "AIUsageLogs",
+  "type": "object",
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "description": "家長 ID"
+    },
+    "child_id": {
+      "type": "string",
+      "description": "孩子 ID"
+    },
+    "feature": {
+      "type": "string",
+      "description": "功能",
+      "enum": [
+        "exam_recognition",
+        "question_reanalyze",
+        "handwriting",
+        "hints",
+        "similar",
+        "report"
+      ]
+    },
+    "day": {
+      "type": "string",
+      "description": "日期 YYYY-MM-DD（台北）"
+    },
+    "status": {
+      "type": "string",
+      "description": "結果",
+      "enum": [
+        "reserved",
+        "success",
+        "failed",
+        "blocked"
+      ]
+    },
+    "ref_id": {
+      "type": "string",
+      "description": "相關資料 ID"
+    },
+    "note": {
+      "type": "string",
+      "description": "備註"
+    }
+  },
+  "required": [
+    "user_id",
+    "feature",
+    "day"
+  ],
+  "rls": {
+    "read": {
+      "data.user_id": "{{user.id}}"
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
