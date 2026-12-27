@@ -531,6 +531,9 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
     await freshDemo(page, "騎樓攤車");
     await page.click("[data-act=step][data-k=facade]");
     await waitIdle(page, 600);
+    // 騎樓攤車的外觀步驟會先開正面設計；這個測試用「更多攤車設定」面板逐一檢查款式
+    await st(page, () => window.__app.openPanel("facade"));
+    await waitIdle(page, 300);
     const keys = ["classic", "yatai", "tricycle", "coffee", "kiosk", "steel", "crate", "bike"];
     const got = [];
     for (const k of keys) {
@@ -638,6 +641,62 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
   });
 
   // PDF、CSV（附加）
+  // 22
+  await step("22", "騎樓攤車：正面設計", "UI：騎樓攤車示範 → ③ 攤車與騎樓（自動進入正面設計）→ 點攤車換「日式屋台」、換遮棚「頂部燈箱招牌」、改招牌文字、拖曳攤車 → 後方店面換玻璃門 → 加入廣告旗 → 套用「外帶排隊」→ 完成看 3D", async () => {
+    await freshDemo(page, "騎樓攤車");
+    await page.click("[data-act=step][data-k=facade]");
+    await waitIdle(page, 600);
+    const open = await page.locator("#fstudio").isVisible();
+    const head = await page.locator(".fs-sh-head b").first().innerText();
+    await shot(page, "22_arcade_studio.png");
+    const id = await st(page, () => window.__app.s.objects.find((o) => o.type === "cart").id);
+    const kids0 = await st(page, (cid) => window.__app.s.objects.filter((o) => o.parentId === cid).map((o) => o.x), id);
+    const x0 = await st(page, (cid) => window.__app.s.objects.find((o) => o.id === cid).x, id);
+    let bb = await page.locator(`.fs-el[data-id="${id}"]`).boundingBox();
+    await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height * 0.65);
+    await page.waitForTimeout(250);
+    await page.click('.fs-card[data-fs="variant"][data-k="yatai"]');
+    await page.waitForTimeout(250);
+    const style = await st(page, (cid) => window.__app.s.objects.find((o) => o.id === cid).props.style, id);
+    await page.click('.fs-card[data-fs="canopy"][data-k="signbox"]');
+    await page.fill('[data-fsin="p.signText"]', "艾格森早餐");
+    await page.locator('[data-fsin="p.signText"]').dispatchEvent("change");
+    await page.waitForTimeout(250);
+    // 拖曳攤車往右 60 公分
+    bb = await page.locator(`.fs-el[data-id="${id}"]`).boundingBox();
+    const k = await st(page, () => { const v = document.querySelector("#fstudio svg").getBoundingClientRect(); return v.width / document.querySelector("#fstudio svg").viewBox.baseVal.width; });
+    const sx = bb.x + bb.width / 2, sy = bb.y + bb.height * 0.65;
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(sx + (60 * k * i) / 6, sy);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const r = await st(page, (cid) => { const s = window.__app.s; const c = s.objects.find((o) => o.id === cid); return { x: c.x, canopy: c.props.canopy, text: c.props.signText, kids: s.objects.filter((o) => o.parentId === cid).map((o) => o.x) }; }, id);
+    const kidsMoved = r.kids.length > 0 && r.kids.every((x, i) => Math.abs(x - kids0[i] - (r.x - x0)) < 0.02);
+    await shot(page, "22_arcade_cart.png");
+    await page.click('[data-fs="desel"]');
+    await page.click('[data-fs="sel"][data-k="@wall"]');
+    await page.click('[data-fs="storefront"][data-k="glass"]');
+    await page.click('[data-fs="desel"]');
+    const nFlag = await st(page, () => window.__app.s.objects.filter((o) => o.type === "flag").length);
+    await page.click('[data-fs="add"][data-k="flag"]');
+    await page.waitForTimeout(300);
+    if (await page.locator("#place-alert").isVisible()) await page.locator("#place-alert [data-pa=close]").first().click();
+    const nFlag2 = await st(page, () => window.__app.s.objects.filter((o) => o.type === "flag").length);
+    await page.click('[data-fs="desel"]').catch(() => {});
+    await page.click('[data-fs="layout"][data-k="takeout"]');
+    await page.waitForTimeout(300);
+    const after = await st(page, (cid) => { const s = window.__app.s; return { sf: s.facade.storefront, queue: s.objects.some((o) => o.type === "queue"), cart: !!s.objects.find((o) => o.id === cid), style: s.objects.find((o) => o.id === cid)?.props.style }; }, id);
+    await shot(page, "22_arcade_takeout.png");
+    await page.click('[data-fs="done"]');
+    await waitIdle(page, 1000);
+    const v = await st(page, () => ({ view: window.__app.view, closed: !document.querySelector("#fstudio") || document.querySelector("#fstudio").hidden || getComputedStyle(document.querySelector("#fstudio")).display === "none" }));
+    await shot(page, "22_arcade_3d.png");
+    await freshDemo(page, "艾格森蛋餅"); // 後面的匯出測試用店面示範
+    const ok = open && head.includes("騎樓") && style === "yatai" && r.canopy === "signbox" && r.text === "艾格森早餐" && r.x - x0 > 0.15 && kidsMoved && nFlag2 === nFlag + 1 && after.sf === "glass" && after.queue && after.cart && after.style === "yatai" && v.view === "3d" && v.closed;
+    return { ok, detail: `自動進入正面設計＝${open}（${head}）；換款式＝${style}、遮棚＝${r.canopy}、招牌文字＝${r.text}；拖曳 ${Math.round((r.x - x0) * 100)} 公分，檯面設備跟著移動＝${kidsMoved}；店面門面＝${after.sf}；廣告旗 ${nFlag}→${nFlag2}；套用外帶排隊：排隊欄柱＝${after.queue}、攤車保留＝${after.cart}；完成後 3D＝${v.view === "3d"}` };
+  });
+
   await step("X1", "PDF 提案書與設備清單", "UI：匯出 PDF、CSV", async () => {
     await panel(page, "export");
     const pdf = await download(page, () => page.click("[data-act=export-pdf]"));
@@ -721,11 +780,15 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
       await tapOn(p, "[data-act=step][data-k=facade]");
       await p.waitForTimeout(700);
       await shot(p, `15_${tag}_arcade_facade.png`);
-      await tapOn(p, "[data-act=fa-cart-style][data-k=yatai]");
+      // 正面設計：點攤車 → 點「日式屋台」卡片 → 完成
+      const cid = await st(p, () => window.__app.s.objects.find((o) => o.type === "cart").id);
+      await tapOn(p, `.fs-el[data-id="${cid}"]`);
+      await p.waitForTimeout(300);
+      await tapOn(p, '.fs-card[data-fs="variant"][data-k="yatai"]');
       await p.waitForTimeout(600);
       const yatai = await st(p, () => window.__app.s.objects.find((o) => o.type === "cart").props.style);
-      await tapOn(p, "#drawer [data-act=close-drawer]");
-      await p.waitForTimeout(700);
+      await tapOn(p, '[data-fs="done"]');
+      await p.waitForTimeout(900);
       await shot(p, `15_${tag}_arcade_yatai.png`);
       const moved = Math.hypot(o1[0] - o0[0], o1[1] - o0[1]);
       out.push({ label, alerted, add: n1 === n0 + 1, moved, zoom: [z0, z1], errs: errs.length, step3d, yatai });
