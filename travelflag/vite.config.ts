@@ -38,6 +38,7 @@ export default defineConfig({
         globIgnores: ['**/cn2t-*.js'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
         skipWaiting: true,
         clientsClaim: true,
         cleanupOutdatedCaches: true,

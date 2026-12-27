@@ -112,10 +112,24 @@ export async function entities(ids: string[], signal?: AbortSignal, props = 'cla
 }
 
 /** 只使用 Wikimedia Commons 的自由授權圖片（維基百科本地上傳的圖片可能是非自由的合理使用圖片，不轉用） */
-export const commonsThumb = (u?: string) =>
-  u && u.startsWith('https://upload.wikimedia.org/wikipedia/commons/')
-    ? u.replace(/\/(\d+)px-([^/]+)$/, (m, n: string, f: string) => (Number(n) === 330 ? m : `/330px-${f}`)) // Wikimedia 只穩定提供標準寬度縮圖
-    : undefined
+/** 從 Commons 圖片網址（或本 App 的照片中繼網址）取出檔名 */
+export function fileFromThumb(u?: string): string | undefined {
+  if (!u) return undefined
+  if (u.startsWith('/api/photo?')) return new URLSearchParams(u.slice(11)).get('file') ?? undefined
+  const m = u.match(/\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/)
+  return m ? decodeURIComponent(m[1]) : undefined
+}
+/**
+ * 照片一律經過本 App 的照片中繼（/api/photo，Vercel CDN 快取）：
+ * Wikimedia 常對其他網站直接嵌入的圖片回 HTTP 429，手機上會顯示不出來。
+ */
+export const relayPhoto = (file: string, w: 120 | 250 | 330 | 500 | 960 | 1280 = 330) => `/api/photo?file=${encodeURIComponent(file.replace(/ /g, '_'))}&w=${w}`
+/** 只使用 Wikimedia Commons 的自由授權圖片（維基百科本地上傳的圖片可能是非自由的合理使用圖片，不轉用） */
+export const commonsThumb = (u?: string) => {
+  if (!u || !(u.startsWith('https://upload.wikimedia.org/wikipedia/commons/') || u.startsWith('/api/photo?'))) return undefined
+  const f = fileFromThumb(u)
+  return f ? relayPhoto(f, 330) : undefined
+}
 
 const claimIds = (e: Entity | undefined, p: string): string[] =>
   (e?.claims?.[p] ?? []).map((c) => (c.mainsnak.datavalue?.value as { id?: string } | undefined)?.id).filter((x): x is string => !!x)
@@ -305,8 +319,7 @@ export function coordOf(e: Entity | undefined): { lat: number; lon: number } | u
   if (v.globe && !v.globe.endsWith('/Q2')) return undefined
   return { lat: v.latitude, lon: v.longitude }
 }
-/** Commons 檔名 → 標準尺寸縮圖（Special:FilePath 會轉址到 upload.wikimedia.org） */
-export const filePathThumb = (file: string, width = 330) => `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/ /g, '_'))}?width=${width}`
+export const filePathThumb = (file: string, width: 330 | 500 | 960 = 330) => relayPhoto(file, width)
 
 /**
  * 用名稱搜尋景點：Wikidata 名稱搜尋（多語言）＋維基百科全文搜尋，依 QID 合併，

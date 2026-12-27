@@ -71,9 +71,10 @@ describe('nearby()（使用測試假資料模擬 API 回應）', () => {
 
 import { commonsThumb } from '../../src/services/attractions'
 import { fileFromThumb, plain } from '../../src/services/photos'
+import { GET, validFile } from '../../api/photo'
 describe('景點照片', () => {
   it('只接受 Wikimedia Commons 圖片（不轉用維基百科本地的非自由圖片）', () => {
-    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/330px-X.jpg')).toBeTruthy()
+    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/330px-X.jpg')).toBe('/api/photo?file=X.jpg&w=330')
     expect(commonsThumb('https://upload.wikimedia.org/wikipedia/zh/a/ab/Logo.png')).toBeUndefined()
   })
   it('從縮圖網址取出 Commons 檔名', () => {
@@ -114,12 +115,13 @@ describe('名稱搜尋（測試假資料）', () => {
     expect(r[0].id).toBe('Q9001')
     expect(r[0].title).toBe('清水寺')
     expect(r[0].lat).toBeCloseTo(34.99)
-    expect(r[0].thumbnail).toContain('Special:FilePath/Kiyomizu.jpg?width=330')
+    expect(r[0].thumbnail).toBe('/api/photo?file=Kiyomizu.jpg&w=330')
     expect(r.map((a) => a.title)).toContain('產寧坂')
   })
   it('Wikimedia 縮圖改成標準寬度', async () => {
     const { commonsThumb } = await import('../../src/services/attractions')
-    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/400px-X.jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/330px-X.jpg')
+    expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/400px-X.jpg')).toBe('/api/photo?file=X.jpg&w=330')
+    expect(fileFromThumb('/api/photo?file=Taipei_101%2C_2023.jpg&w=330')).toBe('Taipei_101,_2023.jpg')
   })
 })
 
@@ -145,8 +147,39 @@ describe('景點照片網址（不需 API）', () => {
   it('有 Wikidata 主要照片或 Commons 縮圖時，直接產生可載入的網址', () => {
     const r = photoCandidates({ image: 'Chihkan Tower.jpg', thumbnail: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Chihkan_Tower.jpg/330px-Chihkan_Tower.jpg' })
     expect(r.file).toBe('Chihkan Tower.jpg')
-    expect(r.urls[0]).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Chihkan_Tower.jpg/960px-Chihkan_Tower.jpg')
-    expect(r.urls).toContain('https://commons.wikimedia.org/wiki/Special:FilePath/Chihkan_Tower.jpg?width=960')
+    expect(r.urls[0]).toBe('/api/photo?file=Chihkan_Tower.jpg&w=960')
+    expect(photoCandidates({ thumbnail: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Chihkan_Tower.jpg/330px-Chihkan_Tower.jpg' }).urls[0]).toBe('/api/photo?file=Chihkan_Tower.jpg&w=960')
     expect(photoCandidates({}).urls).toHaveLength(0)
+  })
+})
+
+describe('照片中繼 /api/photo（伺服器端，測試假資料）', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('只接受 Commons 圖片檔名與標準寬度', async () => {
+    expect(validFile('Chihkan_Tower.jpg')).toBe(true)
+    expect(validFile('../etc/passwd')).toBe(false)
+    expect(validFile('x.html')).toBe(false)
+    expect((await GET(new Request('https://t/api/photo?file=a.jpg&w=800'))).status).toBe(400)
+  })
+  it('以 App 名稱的 User-Agent 向 Wikimedia 取圖，回傳圖片並設定 CDN 快取', async () => {
+    let seen: { url: string; ua: string | null } | undefined
+    vi.stubGlobal('fetch', async (u: string, init: RequestInit) => {
+      seen = { url: u, ua: new Headers(init.headers).get('User-Agent') }
+      const r = new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } })
+      Object.defineProperty(r, 'url', { value: 'https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/A.jpg/960px-A.jpg' })
+      return r
+    })
+    const res = await GET(new Request('https://t/api/photo?file=A%20B.jpg&w=960'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('image/jpeg')
+    expect(res.headers.get('cache-control')).toContain('s-maxage=2592000')
+    expect(seen!.url).toContain('Special:Redirect/file/A_B.jpg&width=960')
+    expect(seen!.ua).toMatch(/^TravelFlag\/0\.1 \(https:\/\/travelflag\.vercel\.app/)
+  })
+  it('Wikimedia 回 429 或非圖片時不轉送內容', async () => {
+    vi.stubGlobal('fetch', async () => Object.defineProperty(new Response('busy', { status: 429 }), 'url', { value: 'https://upload.wikimedia.org/x' }))
+    expect((await GET(new Request('https://t/api/photo?file=A.jpg&w=330'))).status).toBe(502)
+    vi.stubGlobal('fetch', async () => Object.defineProperty(new Response('<html>', { status: 200, headers: { 'content-type': 'text/html' } }), 'url', { value: 'https://upload.wikimedia.org/x' }))
+    expect((await GET(new Request('https://t/api/photo?file=A.jpg&w=330'))).status).toBe(502)
   })
 })

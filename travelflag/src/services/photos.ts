@@ -1,5 +1,6 @@
 import type { Attraction } from '../lib/types'
-import { claimStr, entities } from './attractions'
+import { claimStr, entities, fileFromThumb } from './attractions'
+export { fileFromThumb }
 import { getJSON, qs } from './http'
 
 /**
@@ -23,12 +24,6 @@ const DAY = 86400000
 /** Wikimedia 標準縮圖寬度（非標準尺寸可能被拒絕） */
 export const PHOTO_WIDTH = 960
 
-/** 從 Commons 縮圖網址取出檔名 */
-export function fileFromThumb(u?: string): string | undefined {
-  if (!u) return undefined
-  const m = u.match(/\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/]+)/)
-  return m ? decodeURIComponent(m[1]) : undefined
-}
 
 /** 去掉 HTML 標籤（Commons 的作者欄位是 HTML） */
 export function plain(html?: string): string | undefined {

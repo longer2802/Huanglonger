@@ -52,7 +52,7 @@ export async function mockWiki(p: Page, opts: { geoEmpty?: boolean; fail?: numbe
       : { query: { pages: [{ title: t, missing: true }] } }
     return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
   })
-  await p.route(/https:\/\/(upload\.wikimedia\.org\/|commons\.wikimedia\.org\/wiki\/Special:FilePath\/).*/, (route) =>
+  await p.route(/(https:\/\/(upload\.wikimedia\.org\/|commons\.wikimedia\.org\/wiki\/Special:FilePath\/)|\/api\/photo\?).*/, (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }),
   )
   // OpenStreetMap Nominatim：地址反查與搜尋（測試資料）

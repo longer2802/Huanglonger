@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react'
 import { ImageOff, RefreshCw } from 'lucide-react'
 import { commonsPhoto, fileFromThumb, nearbyCommonsFile, photoFileFor, type Photo } from '../services/photos'
-import { filePathThumb } from '../services/attractions'
+import { relayPhoto } from '../services/attractions'
 import type { Attraction } from '../lib/types'
 
 /** 景點的照片網址（依序嘗試）：不需要呼叫 API 就能知道的先放 */
 export function photoCandidates(a: Pick<Attraction, 'image' | 'thumbnail'>): { file?: string; urls: string[] } {
   const file = a.image ?? fileFromThumb(a.thumbnail)
-  const urls: string[] = []
-  if (a.thumbnail?.startsWith('https://upload.wikimedia.org/')) urls.push(a.thumbnail.replace(/\/330px-([^/]+)$/, '/960px-$1'))
-  if (file) urls.push(filePathThumb(file, 960))
-  if (a.thumbnail?.startsWith('https://upload.wikimedia.org/')) urls.push(a.thumbnail)
-  return { file, urls: [...new Set(urls)] }
+  // 先走本 App 的照片中繼（CDN 快取），最後才直接向 Wikimedia 取圖
+  const urls = file ? [relayPhoto(file, 960), relayPhoto(file, 500), `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file.replace(/ /g, '_'))}?width=960`] : []
+  return { file, urls }
 }
 
 type State = { status: 'loading' } | { status: 'show'; urls: string[]; file?: string; nearby?: boolean } | { status: 'none' } | { status: 'error'; message: string }
@@ -43,9 +41,9 @@ export default function AttractionPhoto({ a }: { a: Attraction }) {
     void (async () => {
       try {
         const file = await photoFileFor(a, ctl.signal)
-        if (file) return setSt({ status: 'show', file, urls: [filePathThumb(file, 960)] })
+        if (file) return setSt({ status: 'show', file, urls: [relayPhoto(file, 960), relayPhoto(file, 500)] })
         const near = await nearbyCommonsFile(a.lat, a.lon, ctl.signal)
-        setSt(near ? { status: 'show', file: near, nearby: true, urls: [filePathThumb(near, 960)] } : { status: 'none' })
+        setSt(near ? { status: 'show', file: near, nearby: true, urls: [relayPhoto(near, 960), relayPhoto(near, 500)] } : { status: 'none' })
       } catch (e) {
         if ((e as Error).name !== 'AbortError') setSt({ status: 'error', message: (e as Error).message })
       }

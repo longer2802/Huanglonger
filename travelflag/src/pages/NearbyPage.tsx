@@ -5,7 +5,7 @@ import { useApp } from '../store/app'
 import { locateOnce, refreshNearby, startGuide, stopGuide } from '../services/location'
 import { distance, formatDistance } from '../lib/geo'
 import { listPlaces, placeToAttraction } from '../lib/repo'
-import { KIND_LABEL, searchByName } from '../services/attractions'
+import { KIND_LABEL, commonsThumb, searchByName } from '../services/attractions'
 import { wikiOf } from '../services/guide'
 import { RADII } from '../services/arrival'
 import { geoErrorText } from '../components/geoText'
@@ -214,7 +214,9 @@ function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
 }
 
 /** 縮圖；沒有或載入失敗時顯示圖示（不留空白框） */
-function Thumb({ src }: { src?: string }) {
+function Thumb({ src: raw }: { src?: string }) {
+  // 舊快取裡可能還是 Wikimedia 直連網址：改走照片中繼；自建地標的照片（data:）原樣使用
+  const src = raw?.startsWith('data:') ? raw : commonsThumb(raw)
   const [bad, setBad] = useState(false)
   useEffect(() => setBad(false), [src])
   if (!src || bad)
