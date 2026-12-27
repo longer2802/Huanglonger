@@ -45,7 +45,7 @@ function Page() {
       <div className="no-print mb-4 flex gap-2"><Button className="h-12" onClick={() => window.print()}><Printer className="h-4 w-4" />列印或另存 PDF</Button></div>
       <article className="mx-auto max-w-[19cm] bg-white p-6 text-black print:p-0">
         <h1 className="text-center text-2xl font-bold">{paper.title}{answers ? '｜答案詳解' : ''}</h1>
-        {!answers && <p className="mt-2 text-right text-sm">日期：＿＿＿＿＿＿　得分：＿＿＿＿</p>}
+        {!answers && <p className="mt-2 text-right text-sm">日期：＿＿＿＿＿＿<span className="ml-6" />得分：＿＿＿＿</p>}
         <ol className="mt-6 space-y-6">
           {questions.map((q, i) => (
             <li key={q.id} className="break-inside-avoid">
