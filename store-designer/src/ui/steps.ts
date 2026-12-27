@@ -18,6 +18,11 @@ import type { Mode } from "../core/types";
 
 export type StepKey = "plan" | "3d" | "facade" | "deck" | "export";
 
+/** 每一步一個顏色：門面／外型（磚橘）、店內／細節（藍）、周邊（青綠）、3D（紫）、匯出（綠） */
+const STEP_COLORS = ["#e0643a", "#3b7dd8", "#2f8f8a", "#8a5cc7", "#2a9d8f"];
+const STEP_COLORS_SHOP = ["#e0643a", "#3b7dd8", "#8a5cc7", "#2a9d8f"];
+export const stepColor = (mode: Mode, i: number) => (trackOf(mode) === "shop" ? STEP_COLORS_SHOP : STEP_COLORS)[i];
+
 export const facadeName = (mode: Mode) => (mode === "arcade" ? "攤車與騎樓" : mode === "cart" ? "攤車外觀" : mode === "booth" ? "攤位外觀" : "店面外觀");
 
 export function stepDefs(mode: Mode): { k: StepKey; n: string; ic: string; tip: string }[] {
@@ -53,10 +58,12 @@ export function renderStepBar(app: App) {
   if (!el) return;
   const done = !!app.p.handoff;
   const defs = stepDefs(app.p.mode);
+  const cur = defs.findIndex((d) => d.k === app.step);
   el.innerHTML = defs
     .map((d, i) => {
       const locked = !done && d.k === "export";
-      return `<button class="step ${app.step === d.k ? "on" : ""} ${locked ? "locked" : ""}" data-act="step" data-k="${d.k}" title="${locked ? "先完成平面圖並交接到 3D" : `${d.n}：${d.tip}`}"><i>${i + 1}</i><span>${d.n}</span></button>${i < defs.length - 1 ? `<b class="step-sep">${icon("chevr", 14)}</b>` : ""}`;
+      const past = i < cur;
+      return `<button class="step ${app.step === d.k ? "on" : ""} ${past ? "past" : ""} ${locked ? "locked" : ""}" style="--sc:${stepColor(app.p.mode, i)}" data-act="step" data-k="${d.k}" title="${locked ? "先完成平面圖並交接到 3D" : `${d.n}：${d.tip}`}"><i>${past ? icon("check2", 13) : i + 1}</i><span>${d.n}</span></button>${i < defs.length - 1 ? `<b class="step-sep ${past ? "past" : ""}"></b>` : ""}`;
     })
     .join("");
   const cta = document.querySelector<HTMLElement>("#handoff-cta");

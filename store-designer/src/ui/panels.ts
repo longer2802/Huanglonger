@@ -29,21 +29,21 @@ type StepK = "plan" | "3d" | "facade" | "deck";
  * 店面：門面（外觀、品牌、素材）→ 店內（空間、設備、家具、裝潢、材質、燈光、檢查）→ 3D
  * 攤車：外型（攤車設定、品牌、素材）→ 細節（檯面設備、攤車設定）→ 周邊（場地、周邊物件、檢查）→ 3D
  */
-export const PANELS: { key: PanelKey; name: string; stallName?: string; icon: string; rail: boolean; shop: StepK[]; stall: StepK[] }[] = [
-  { key: "space", name: "空間", stallName: "場地", icon: "space", rail: true, shop: ["plan"], stall: ["plan"] },
-  { key: "facade", name: "外觀", stallName: "攤車設定", icon: "store", rail: true, shop: ["facade"], stall: ["facade", "deck"] },
-  { key: "deck", name: "檯面設備", icon: "layers", rail: true, shop: [], stall: ["deck"] },
-  { key: "equip", name: "設備", stallName: "周邊物件", icon: "fridge", rail: true, shop: ["plan", "3d"], stall: ["plan", "3d"] },
-  { key: "furn", name: "家具", icon: "chair", rail: true, shop: ["plan", "3d"], stall: [] },
-  { key: "decor", name: "裝潢", icon: "decor", rail: true, shop: ["plan", "3d"], stall: [] },
-  { key: "material", name: "材質", icon: "palette", rail: true, shop: ["plan", "3d"], stall: [] },
-  { key: "light", name: "燈光", icon: "light", rail: true, shop: ["plan", "3d"], stall: ["3d"] },
-  { key: "checks", name: "檢查", icon: "check", rail: true, shop: ["plan"], stall: ["plan"] },
-  { key: "brand", name: "品牌", icon: "brand", rail: true, shop: ["facade", "3d"], stall: ["facade", "3d"] },
-  { key: "assets", name: "我的素材", icon: "assets", rail: true, shop: ["facade", "3d"], stall: ["facade", "deck", "3d"] },
-  { key: "schemes", name: "方案", icon: "schemes", rail: false, shop: [], stall: [] },
-  { key: "projects", name: "專案", icon: "store", rail: false, shop: [], stall: [] },
-  { key: "export", name: "匯出", icon: "download", rail: false, shop: [], stall: [] },
+export const PANELS: { key: PanelKey; name: string; stallName?: string; icon: string; color: string; rail: boolean; shop: StepK[]; stall: StepK[] }[] = [
+  { key: "space", name: "空間", stallName: "場地", icon: "space", color: "#3b7dd8", rail: true, shop: ["plan"], stall: ["plan"] },
+  { key: "facade", name: "外觀", stallName: "攤車設定", icon: "store", color: "#e0643a", rail: true, shop: ["facade"], stall: ["facade", "deck"] },
+  { key: "deck", name: "檯面設備", icon: "layers", color: "#d98a1e", rail: true, shop: [], stall: ["deck"] },
+  { key: "equip", name: "設備", stallName: "周邊物件", icon: "fridge", color: "#2f8f8a", rail: true, shop: ["plan", "3d"], stall: ["plan", "3d"] },
+  { key: "furn", name: "家具", icon: "chair", color: "#b07a45", rail: true, shop: ["plan", "3d"], stall: [] },
+  { key: "decor", name: "裝潢", icon: "decor", color: "#5a9a62", rail: true, shop: ["plan", "3d"], stall: [] },
+  { key: "material", name: "材質", icon: "palette", color: "#d9558a", rail: true, shop: ["plan", "3d"], stall: [] },
+  { key: "light", name: "燈光", icon: "light", color: "#e3a51c", rail: true, shop: ["plan", "3d"], stall: ["3d"] },
+  { key: "checks", name: "檢查", icon: "check", color: "#d64b3c", rail: true, shop: ["plan"], stall: ["plan"] },
+  { key: "brand", name: "品牌", icon: "brand", color: "#8a5cc7", rail: true, shop: ["facade", "3d"], stall: ["facade", "3d"] },
+  { key: "assets", name: "我的素材", icon: "assets", color: "#5a67d8", rail: true, shop: ["facade", "3d"], stall: ["facade", "deck", "3d"] },
+  { key: "schemes", name: "方案", icon: "schemes", color: "#607080", rail: false, shop: [], stall: [] },
+  { key: "projects", name: "專案", icon: "store", color: "#315b49", rail: false, shop: [], stall: [] },
+  { key: "export", name: "匯出", icon: "download", color: "#2a9d8f", rail: false, shop: [], stall: [] },
 ];
 export const panelName = (k: PanelKey, mode: Mode) => {
   const d = PANELS.find((x) => x.key === k)!;
@@ -51,6 +51,19 @@ export const panelName = (k: PanelKey, mode: Mode) => {
 };
 
 // ───────── 共用小元件
+
+/** 面板標題前的彩色圖示方塊（依面板名稱找顏色） */
+const HEAD_IC: Record<string, [string, string]> = {
+  空間: ["space", "#3b7dd8"], 場地: ["space", "#3b7dd8"], 設備: ["fridge", "#2f8f8a"], 周邊物件: ["fridge", "#2f8f8a"], 家具: ["chair", "#b07a45"], 裝潢: ["decor", "#5a9a62"],
+  品牌: ["brand", "#8a5cc7"], 材質: ["palette", "#d9558a"], 燈光: ["light", "#e3a51c"], 我的素材: ["assets", "#5a67d8"], 檢查: ["check", "#d64b3c"], 方案: ["schemes", "#607080"],
+  匯出: ["download", "#2a9d8f"], 攤車細節: ["layers", "#d98a1e"], 桌面陳列: ["layers", "#d98a1e"], 外觀: ["store", "#e0643a"], 攤車設定: ["store", "#e0643a"],
+};
+function headTile(title: string) {
+  const k = Object.keys(HEAD_IC).find((n) => title.startsWith(n) || title.includes(n));
+  if (!k) return "";
+  const [ic, c] = HEAD_IC[k];
+  return `<span class="htile" style="--pc:${c}">${icon(ic, 18)}</span>`;
+}
 
 const U = (app: App) => app.settings.unit;
 export const toU = (app: App, m: number) => (U(app) === "cm" ? Math.round(m * 1000) / 10 : round(m, 3));
@@ -64,7 +77,7 @@ export const color = (key: string, label: string, v: string) => `<label class="f
 export const sel = (key: string, label: string, v: string, opts: [string, string][]) => `<label class="fld"><span>${label}</span><select data-in="${key}">${opts.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>`;
 export const chk = (key: string, label: string, v: boolean) => `<label class="chk"><input type="checkbox" data-in="${key}" ${v ? "checked" : ""}><span>${label}</span></label>`;
 export const range = (key: string, label: string, v: number, min: number, max: number, step = 1, suffix = "") => `<label class="fld range"><span>${label}</span><input type="range" data-in="${key}" value="${v}" min="${min}" max="${max}" step="${step}"><output>${v}${suffix}</output></label>`;
-const head = (title: string, sub = "") => `<div class="dhead"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ""}<button class="x" data-act="close-drawer" aria-label="關閉">${icon("x", 18)}</button></div>`;
+const head = (title: string, sub = "") => `<div class="dhead"><h2>${headTile(title)}${title}</h2>${sub ? `<p>${sub}</p>` : ""}<button class="x" data-act="close-drawer" aria-label="關閉">${icon("x", 18)}</button></div>`;
 const sec = (title: string, body: string, open = true) => `<details class="sec" ${open ? "open" : ""}><summary>${title}${icon("chevd", 16)}</summary><div class="secb">${body}</div></details>`;
 
 export function renderPanel(app: App, k: PanelKey, softOnly = false): string {

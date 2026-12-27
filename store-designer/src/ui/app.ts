@@ -119,7 +119,7 @@ export class App {
   private shell() {
     $("#app").innerHTML = `
 <header class="top">
-  <button class="tbtn home-btn" data-act="home" title="回首頁（切換店面／攤車經營）">${icon("home")}<span>首頁</span></button>
+  <button class="tbtn home-btn" data-act="home" title="回首頁（切換店面／攤車經營）"><i class="brand-mark">${icon("home", 18)}</i><span>首頁</span></button>
   <button class="proj" data-act="panel" data-k="projects" title="專案">${icon("store", 20)}<span class="pname" id="proj-name"></span><small id="save-state"></small></button>
   <div class="tb">
     <button class="tbtn" data-act="save" title="儲存（Ctrl+S）">${icon("save")}<span>儲存</span></button>
@@ -961,8 +961,8 @@ export class App {
     $("#rail").innerHTML =
       keys
         .map((k) => PANELS.find((x) => x.key === k)!)
-        .map((x) => `<button class="rail-btn ${this.panel === x.key ? "on" : ""}" data-panel="${x.key}" title="${panelName(x.key, this.p.mode)}">${icon(x.icon, 22)}<span>${panelName(x.key, this.p.mode)}</span></button>`)
-        .join("") + `<div class="rail-sep"></div><button class="rail-btn ${this.panel === "schemes" ? "on" : ""}" data-panel="schemes" title="方案">${icon("schemes", 22)}<span>方案</span></button>`;
+        .map((x) => `<button class="rail-btn ${this.panel === x.key ? "on" : ""}" data-panel="${x.key}" style="--pc:${x.color}" title="${panelName(x.key, this.p.mode)}"><i class="rtile">${icon(x.icon, 20)}</i><span>${panelName(x.key, this.p.mode)}</span></button>`)
+        .join("") + `<div class="rail-sep"></div><button class="rail-btn ${this.panel === "schemes" ? "on" : ""}" data-panel="schemes" style="--pc:#607080" title="方案"><i class="rtile">${icon("schemes", 20)}</i><span>方案</span></button>`;
   }
 
   closeDrawer() {
