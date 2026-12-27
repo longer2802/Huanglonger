@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, Download, ImagePlus, Redo2, Save, Star, Trash2, Type, Undo2, X } from 'lucide-react'
+import { ArrowLeft, Download, Eraser, ImagePlus, Redo2, Save, Star, Trash2, Type, Undo2, X } from 'lucide-react'
 import FlagImage from '../components/FlagImage'
+import BgRemoveSheet from '../components/BgRemoveSheet'
 import { BGS, ICONS, PALETTE, POLES, SHAPES, defaultDesign, newFlag, rid, type Flag, type FlagDesign, type FlagLayer, type IconId } from '../flags/model'
 import { ICON_NODES } from '../flags/icons'
 import { flagPNG } from '../flags/render'
@@ -24,6 +25,8 @@ export default function DesignerPage() {
   const [sel, setSel] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  /** 去背視窗：新上傳的檔案，或既有圖片圖層 */
+  const [cut, setCut] = useState<{ file: File } | { layerId: string; dataUrl: string } | null>(null)
 
   useEffect(() => {
     void (async () => {
@@ -82,8 +85,31 @@ export default function DesignerPage() {
       notify('匯出失敗：' + (e as Error).message, 'error')
     }
   }
-  const upload = async (file?: File) => {
+  const upload = (file?: File) => {
     if (!file) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return notify('只支援 PNG、JPG、WebP 圖片', 'error')
+    setCut({ file }) // 先開去背視窗，可以選擇不去背
+  }
+  const finishCut = async (result: File | null) => {
+    const c = cut
+    setCut(null)
+    if (!c) return
+    if ('layerId' in c) {
+      if (!result) return
+      try {
+        const a = await processImage(result)
+        await saveAsset(a)
+        setAssets((m) => ({ ...m, [a.id]: a.dataUrl }))
+        patchLayer(c.layerId, { asset: a.id })
+        notify('已完成去背', 'ok')
+      } catch (e) {
+        notify((e as Error).message, 'error')
+      }
+      return
+    }
+    await addImage(result ?? c.file)
+  }
+  const addImage = async (file: File) => {
     try {
       const a = await processImage(file)
       await saveAsset(a)
@@ -130,6 +156,11 @@ export default function DesignerPage() {
           <div className="flex items-center justify-between">
             <p className="text-sm font-bold text-ocean">調整圖層</p>
             <div className="flex gap-1">
+              {layer.kind === 'image' && layer.asset && assets[layer.asset] && (
+                <button className="flex h-9 items-center gap-1 rounded-full px-3 text-sm font-bold text-ocean hover:bg-black/5" onClick={() => setCut({ layerId: layer.id, dataUrl: assets[layer.asset!] })}>
+                  <Eraser size={16} /> 去背
+                </button>
+              )}
               <button className="grid h-9 w-9 place-items-center rounded-full text-red-700 hover:bg-red-50" onClick={() => removeLayer(layer.id)} aria-label="刪除圖層">
                 <Trash2 size={16} />
               </button>
@@ -237,11 +268,11 @@ export default function DesignerPage() {
         )}
         {panel === 'image' && (
           <>
-            <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
+            <input ref={fileRef} type="file" accept={ACCEPT} className="hidden" onChange={(e) => (upload(e.target.files?.[0]), (e.target.value = ''))} />
             <button className="btn btn-ghost w-full" onClick={() => fileRef.current?.click()}>
               <ImagePlus size={18} /> 上傳圖片（PNG／JPG／WebP）
             </button>
-            <p className="mt-2 text-xs text-muted">圖片會在你的裝置上壓縮；64KB 以內的小圖可以同步到雲端，較大的照片只存在這台裝置。不支援 SVG。</p>
+            <p className="mt-2 text-xs text-muted">上傳後可以先去背（在手機上處理，不上傳）；已加入的圖片，點選圖層後按「去背」。圖片會在你的裝置上壓縮；64KB 以內的小圖可以同步到雲端，較大的照片只存在這台裝置。不支援 SVG。</p>
           </>
         )}
         {panel === 'pole' && (
@@ -291,6 +322,7 @@ export default function DesignerPage() {
           </>
         )}
       </div>
+      {cut && <BgRemoveSheet src={'file' in cut ? cut.file : cut.dataUrl} onDone={(f) => void finishCut(f)} onCancel={() => setCut(null)} keepOriginalLabel={'file' in cut ? '不去背，直接使用' : '取消'} />}
     </main>
   )
 }

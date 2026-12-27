@@ -1,5 +1,22 @@
 import { expect, test, type Page } from '@playwright/test'
+import { deflateSync } from 'node:zlib'
 import { mockWiki, SPOT } from './fixtures'
+
+/** 測試圖：60×60 綠色背景、中間 20×20 橘色方塊（RGB PNG，不透明） */
+function boxPng() {
+  const w = 60, h = 60
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const inBox = x >= 20 && x < 40 && y >= 20 && y < 40
+      raw.set(inBox ? [240, 140, 40] : [60, 160, 90], y * (w * 3 + 1) + 1 + x * 3)
+    }
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+  const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+  const chunk = (t: string, d: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]) }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
 
 const nav = (p: Page, label: string) => p.getByRole('navigation', { name: '主要導覽' }).getByRole('link', { name: label }).click()
 
@@ -55,6 +72,32 @@ test.describe('TravelFlag', () => {
     const png = Buffer.concat(buf)
     expect(png.subarray(1, 4).toString()).toBe('PNG')
     expect(png[25]).toBe(6) // color type 6 = RGBA（透明背景）
+  })
+
+  test('旗幟圖片去背：上傳 → 自動去掉背景色 → 套用；已加入的圖片也能再去背', async ({ page }) => {
+    await page.goto('/designer')
+    await page.getByRole('tab', { name: '圖片' }).click()
+    await page.locator('input[type=file][accept^="image/png"]').setInputFiles({ name: 'box.png', mimeType: 'image/png', buffer: boxPng() })
+    const dlg = page.getByRole('dialog', { name: '圖片去背' })
+    await expect(dlg.getByText(/已去掉和四邊相連的背景色，約 89%/)).toBeVisible()
+    const alphaAt = (x: number, y: number) => page.getByTestId('bg-canvas').evaluate((c: HTMLCanvasElement, [x, y]) => c.getContext('2d')!.getImageData(Math.floor(c.width * x), Math.floor(c.height * y), 1, 1).data[3], [x, y])
+    expect(await alphaAt(0.02, 0.02)).toBe(0)
+    expect(await alphaAt(0.5, 0.5)).toBe(255)
+    await dlg.getByRole('button', { name: '還原' }).click()
+    expect(await alphaAt(0.02, 0.02)).toBe(255)
+    await dlg.getByRole('button', { name: '點選要去掉的顏色' }).click()
+    const box = (await page.getByTestId('bg-canvas').boundingBox())!
+    await page.mouse.click(box.x + 4, box.y + 4)
+    await expect(dlg.getByText(/已點 1 處/)).toBeVisible()
+    expect(await alphaAt(0.02, 0.02)).toBe(0)
+    await dlg.getByRole('button', { name: '套用去背' }).click()
+    await expect(dlg).toBeHidden()
+    await expect(page.getByText(/圖片已加入/)).toBeVisible()
+    await page.getByRole('button', { name: '去背', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: '圖片去背' })).toBeVisible()
+    await page.getByRole('dialog', { name: '圖片去背' }).getByRole('button', { name: '取消' }).first().click()
+    await expect(page.getByRole('dialog', { name: '圖片去背' })).toBeHidden()
+    await noHorizontalOverflow(page)
   })
 
   test('手動補登插旗：搜尋景點 → 確認 → 護照統計更新', async ({ page }) => {
