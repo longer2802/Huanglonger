@@ -8,7 +8,12 @@ let seq = 0;
 export const uid = (p = "o") => `${p}${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
-export const MODE_NAMES: Record<Mode, string> = { interior: "室內店面＋外觀", arcade: "騎樓攤車", cart: "行動攤車", booth: "市集攤位" };
+export const MODE_NAMES: Record<Mode, string> = { interior: "店面（門面＋店內）", arcade: "騎樓攤車", cart: "夜市／行動攤車", booth: "市集／展場攤位" };
+
+/** 兩種使用者：店面經營、攤車（展場）經營 */
+export type Track = "shop" | "stall";
+export const trackOf = (m: Mode): Track => (m === "interior" ? "shop" : "stall");
+export const TRACK_NAMES: Record<Track, string> = { shop: "店面經營", stall: "攤車／展場經營" };
 export const KINDS: Record<Mode, string[]> = {
   interior: ["早餐店", "咖啡廳", "飲料店", "小吃店", "餐廳", "零售店", "美容工作室", "辦公室", "自訂空白空間"],
   arcade: ["早餐攤車", "雞蛋糕攤車", "咖啡攤車", "飲料攤車", "日式屋台", "夜市小吃", "自訂"],

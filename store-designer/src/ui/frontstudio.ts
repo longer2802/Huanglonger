@@ -5,6 +5,7 @@
  * 畫面是依照方案資料即時畫出的向量立面圖（不是預先做好的圖片）；
  * 3D 模擬圖用同一份資料、同一套程式化模型產生。
  */
+import { stepDefs } from "./steps";
 import { applyPicture, cropImage, type CropShape } from "./crop";
 import type { App } from "./app";
 import { bbox, edges } from "../core/geom";
@@ -557,6 +558,8 @@ class FrontStudio {
     this.view = null;
     this.auto = true;
     this.el!.classList.remove("has-sel");
+    const dl = this.el!.querySelector<HTMLElement>("[data-fs-done-l]");
+    if (dl) dl.textContent = app.step === "facade" ? `完成・下一步：${nextStepName(app)}` : "完成・看 3D";
     const id = app.p.brand.logoId;
     this.logo = null;
     if (id)
@@ -592,7 +595,7 @@ class FrontStudio {
     el.id = "fstudio";
     el.innerHTML = `<div class="fs-top"><div class="fs-title"><b>${icon("store", 18)} 正面設計</b><small>點一下招牌、門窗、盆栽…就能替換素材</small></div>
       <div class="fs-zoom"><button data-fs="zout" title="縮小" aria-label="縮小">${icon("zoomout", 18)}</button><button data-fs="fit" title="看整個正面" aria-label="看整個正面">${icon("fit", 18)}</button><button data-fs="zin" title="放大" aria-label="放大">${icon("zoomin", 18)}</button></div>
-      <button class="btn primary fs-done" data-fs="done">${icon("cube", 16)}<span class="l">完成・看 3D</span><span class="s">完成</span></button></div>
+      <button class="btn primary fs-done" data-fs="done">${icon("cube", 16)}<span class="l" data-fs-done-l>完成・看 3D</span><span class="s">完成</span></button></div>
       <div class="fs-canvas"><svg class="fs-svg" xmlns="http://www.w3.org/2000/svg">${DEFS}<g class="fs-content"></g><g class="fs-over"></g></svg><div class="fs-hud" hidden></div><p class="fs-tip">兩指縮放・點兩下放大物件・拖曳移動・拉角落改大小</p></div>
       <aside class="fs-sheet"></aside>`;
     (document.getElementById("app") ?? document.body).appendChild(el);
@@ -881,6 +884,13 @@ class FrontStudio {
     const s = this.app.s;
     const cart = s.objects.find(isCart);
     const cards = ARC_ADDS.map((a) => `<button class="fs-card" data-fs="add" data-k="${a.type}">${thumb(makeObj(a.type, 0, 0), L)}<b>${a.n}</b></button>`).join("");
+    // 攤車外型步驟只談攤車本身；桌椅、瓦斯桶等在第 3 步「周邊擺設」
+    if (this.app.step === "facade")
+      return `<div class="fs-sh-head"><b>第 1 步：攤車外型</b><small>點畫面上的攤車，換款式、尺寸、遮棚、招牌</small></div>
+      ${cart ? `<button class="btn primary fs-wide" data-fs="sel" data-k="${cart.id}">${icon("store", 16)} 設計攤車（款式、遮棚、招牌）</button>` : `<button class="btn primary fs-wide" data-fs="addcart">${icon("plus", 16)} 放一台攤車</button>`}
+      <p class="note">煎台、檯面設備在第 2 步「攤車細節」；桌椅、瓦斯桶、水桶、冰桶在第 3 步「周邊擺設」。</p>
+      <h4>後方店面</h4><button class="btn" data-fs="sel" data-k="@wall">${icon("palette", 16)} 換店面門面、外牆材質與顏色</button>
+      <p class="note small">騎樓是公共通行空間，擺攤前請先向所在縣市確認；這裡只是設計溝通用的正面示意。</p>`;
     return `<div class="fs-sh-head"><b>騎樓要怎麼擺？</b><small>點畫面上的攤車、桌椅、冰箱可以直接換樣式</small></div>
       ${cart ? `<button class="btn primary fs-wide" data-fs="sel" data-k="${cart.id}">${icon("store", 16)} 設計攤車（款式、遮棚、招牌）</button>` : `<button class="btn primary fs-wide" data-fs="addcart">${icon("plus", 16)} 放一台攤車</button>`}
       <h4>加入周邊擺設</h4><div class="fs-cards">${cards}</div>
@@ -1301,6 +1311,10 @@ class FrontStudio {
   done(focus?: string) {
     const app = this.app;
     this.hide();
+    if (!focus && app.step === "facade") {
+      app.nextStep();
+      return;
+    }
     app.closeDrawer();
     app.s3?.setPreset("front");
     if (focus && app.s3) app.select(focus);
@@ -1481,3 +1495,8 @@ class FrontStudio {
 
 export const studio = new FrontStudio();
 export const openStudio = (app: App) => studio.show(app);
+
+function nextStepName(app: App) {
+  const d = stepDefs(app.p.mode);
+  return d[d.findIndex((x) => x.k === app.step) + 1]?.n ?? "";
+}

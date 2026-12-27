@@ -2,7 +2,7 @@
 import { Scene3D, isMobile, type CamPreset } from "../render/scene3d";
 import { Plan2D } from "./plan2d";
 import { runChecks, type Issue } from "../core/checks";
-import { activeScheme, byId, clone, descendants, duplicateObj, isPlatform, makeObj, moveObj, mountOf, removeObj, restack, rotateObj, settle, snapPosition, uid, polyOf } from "../core/model";
+import { trackOf, activeScheme, byId, clone, descendants, duplicateObj, isPlatform, makeObj, moveObj, mountOf, removeObj, restack, rotateObj, settle, snapPosition, uid, polyOf } from "../core/model";
 import { spec, isZone } from "../core/catalog";
 import { allProjects, deleteProject, getProject, loadSettings, putProject, saveSettings, type Settings } from "../core/store";
 import { demoArcade, demoBooth, demoCart, demoShop, EGG_BRAND, type DemoImages } from "../core/demos";
@@ -12,10 +12,11 @@ import type { Decal, Project, SObj, Scheme } from "../core/types";
 import { $, esc } from "./util";
 import { applyDeviceClasses, bindSheet, closeMenu, closePlaceAlert, isCompact, issueKeys, noteKeys, placementFindings, showMenu, showPlaceAlert } from "./assist";
 import { icon } from "./icons";
-import { renderPanel, bindPanel, PANELS, type PanelKey } from "./panels";
+import { renderPanel, bindPanel, PANELS, panelName, type PanelKey } from "./panels";
+import { hideHome, showHome } from "./home";
 import { renderProps } from "./props";
 import { showTutorial } from "./tutorial";
-import { goStep, renderStepBar, type StepKey } from "./steps";
+import { firstStep, goStep, nextStepOf, renderStepBar, type StepKey } from "./steps";
 import { studio, studioAvailable } from "./frontstudio";
 
 export type ViewMode = "2d" | "3d" | "split";
@@ -108,7 +109,8 @@ export class App {
     await this.loadInitial();
     this.applyView();
     this.bindGlobal();
-    if (!this.settings.tutorialDone) setTimeout(() => showTutorial(this), 600);
+    // 進入設計前先選經營方式（店面／攤車展場）
+    void showHome(this);
     this.backupReminder();
   }
 
@@ -117,6 +119,7 @@ export class App {
   private shell() {
     $("#app").innerHTML = `
 <header class="top">
+  <button class="tbtn home-btn" data-act="home" title="回首頁（切換店面／攤車經營）">${icon("home")}<span>首頁</span></button>
   <button class="proj" data-act="panel" data-k="projects" title="專案">${icon("store", 20)}<span class="pname" id="proj-name"></span><small id="save-state"></small></button>
   <div class="tb">
     <button class="tbtn" data-act="save" title="儲存（Ctrl+S）">${icon("save")}<span>儲存</span></button>
@@ -219,6 +222,21 @@ export class App {
     this.open(p);
   }
 
+  /** 從首頁進入設計後：第一次使用顯示教學 */
+  afterHome() {
+    this.settings.track = trackOf(this.p.mode);
+    saveSettings(this.settings);
+    if (!this.settings.tutorialDone) setTimeout(() => showTutorial(this), 500);
+  }
+
+  goHome() {
+    closePlaceAlert();
+    studio.hide();
+    closeMenu();
+    this.closeModal();
+    void showHome(this, trackOf(this.p.mode));
+  }
+
   open(p: Project) {
     closePlaceAlert();
     studio.hide();
@@ -237,7 +255,8 @@ export class App {
     this.s3?.setPreset(p.mode === "interior" ? "iso" : "iso");
     this.refreshAll();
     this.analyzeNow();
-    goStep(this, p.handoff ? "3d" : "plan");
+    hideHome();
+    goStep(this, firstStep(p.mode, p.handoff));
     if (p.importedFrom && this.s.objects.some((o) => o.needsCheck)) this.toast("舊版平面圖沒有高度資料，已先用預設高度（虛線外框的物件），請選取後確認。", "warn", 9000);
   }
 
@@ -574,6 +593,34 @@ export class App {
         px = selO.x;
         pz = selO.z;
       }
+      // 攤車細節步驟：檯面設備一律放到攤車上，從左到右排，不疊在一起
+      const pf = this.step === "deck" && spec(type).mount === "top" ? this.platformObj() : undefined;
+      if (pf) {
+        const r = (pf.rot * Math.PI) / 180;
+        const cos = Math.cos(r);
+        const sin = Math.sin(r);
+        // 檯面上已有設備在攤車座標系的範圍（只看寬度方向）
+        const kids = s.objects
+          .filter((k) => k.parentId === pf.id)
+          .map((k) => {
+            const lx = (k.x - pf.x) * cos + (k.z - pf.z) * sin;
+            const hw = (Math.abs(((k.rot - pf.rot) % 180) / 90) % 2 === 1 ? k.d : k.w) / 2;
+            return [lx - hw, lx + hw] as const;
+          });
+        const sw = spec(type).w;
+        let off = 0;
+        let found = false;
+        for (let x = -pf.w / 2 + sw / 2 + 0.02; x <= pf.w / 2 - sw / 2 - 0.02 + 1e-6; x += 0.02) {
+          if (kids.every(([a, b]) => x + sw / 2 + 0.01 <= a || x - sw / 2 - 0.01 >= b)) {
+            off = x;
+            found = true;
+            break;
+          }
+        }
+        if (!found) this.toast("檯面上已經沒有空位，先放在中間，請再調整或換小一點的設備。", "warn", 4000);
+        px = pf.x + cos * off;
+        pz = pf.z + sin * off;
+      }
     }
     const o = makeObj(type, round(px, 3), round(pz, 3), extra);
     if (spec(type).mount === "top" && !extra.color) o.color = spec(type).color;
@@ -584,7 +631,8 @@ export class App {
       settle(s, o);
     });
     this.select(o.id);
-    if (isMobile()) this.closeDrawer();
+    if (isMobile() && this.step !== "deck") this.closeDrawer();
+    if (this.step === "deck") this.renderDrawer();
     this.toast(`已加入「${o.name}」`, "ok", 1600);
     this.placeReport([o.id]);
     return o;
@@ -871,9 +919,41 @@ export class App {
   /** 這個步驟可用的面板 */
   railKeys(): PanelKey[] {
     const st = this.step === "export" ? "3d" : this.step;
-    // 攤車款式會改變佔地大小，攤車類模式在每個步驟都可以設計攤車
-    const cartish = this.p.mode !== "interior";
-    return PANELS.filter((x) => x.rail && (x.steps.includes(st) || (cartish && x.key === "facade")) && (!x.modes || x.modes.includes(this.p.mode))).map((x) => x.key);
+    const tr = trackOf(this.p.mode);
+    return PANELS.filter((x) => x.rail && x[tr].includes(st)).map((x) => x.key);
+  }
+
+  /** 攤車細節：2D 放大到攤車（或市集桌、行動餐車） */
+  platformObj() {
+    return this.s.objects.find((o) => o.type === "cart") ?? this.s.objects.find((o) => o.type === "foodtruck") ?? this.s.objects.find((o) => o.type === "booth-table") ?? this.s.objects.find((o) => isPlatform(o));
+  }
+  focusPlatform() {
+    const c = this.platformObj();
+    if (!c) return;
+    // 等面板滑入動畫結束再量被蓋住的範圍
+    setTimeout(() => {
+      if (this.step !== "deck") return;
+      const pane = $("#pane2d").getBoundingClientRect();
+      const dr = document.querySelector<HTMLElement>("#drawer");
+      const d = dr && !dr.hidden && getComputedStyle(dr).display !== "none" ? dr.getBoundingClientRect() : null;
+      const cover: { left?: number; bottom?: number } = {};
+      if (d && d.width && d.height) {
+        // 手機：底部面板（和畫面一樣寬）；平板：浮在左側的面板
+        if (d.width > pane.width * 0.85) cover.bottom = Math.max(0, pane.bottom - d.top);
+        else if (d.height > pane.height * 0.6 && d.left <= pane.left + 40) cover.left = Math.max(0, d.right - pane.left);
+      }
+      this.p2.focusOn(c.id, 0.8, cover);
+    }, 380);
+  }
+
+  /** 切換步驟（測試與快捷鍵用） */
+  go(k: StepKey) {
+    goStep(this, k);
+  }
+
+  /** 到下一個步驟 */
+  nextStep() {
+    goStep(this, nextStepOf(this.p.mode, this.step));
   }
 
   setRail() {
@@ -881,7 +961,7 @@ export class App {
     $("#rail").innerHTML =
       keys
         .map((k) => PANELS.find((x) => x.key === k)!)
-        .map((x) => `<button class="rail-btn ${this.panel === x.key ? "on" : ""}" data-panel="${x.key}" title="${x.name}">${icon(x.icon, 22)}<span>${x.name}</span></button>`)
+        .map((x) => `<button class="rail-btn ${this.panel === x.key ? "on" : ""}" data-panel="${x.key}" title="${panelName(x.key, this.p.mode)}">${icon(x.icon, 22)}<span>${panelName(x.key, this.p.mode)}</span></button>`)
         .join("") + `<div class="rail-sep"></div><button class="rail-btn ${this.panel === "schemes" ? "on" : ""}" data-panel="schemes" title="方案">${icon("schemes", 22)}<span>方案</span></button>`;
   }
 

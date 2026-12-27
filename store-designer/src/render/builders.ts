@@ -525,6 +525,91 @@ const builders: Record<string, Builder> = {
     Bb(g, o.w + 0.02, 0.03, o.d + 0.02, wood(ctx), 0, o.h - 0.03, 0);
     return g;
   },
+  gastank(o) {
+    const g = new THREE.Group();
+    const r = Math.min(o.w, o.d) / 2;
+    const m = mat("paint", { color: o.color || "#3f7fbf", rough: 0.35 });
+    C(g, r * 0.9, r * 0.9, 0.06, m, 0, 0, 0, 20);
+    C(g, r, r, o.h * 0.62, m, 0, 0.06, 0, 24);
+    C(g, r * 0.55, r, o.h * 0.12, m, 0, 0.06 + o.h * 0.62, 0, 24);
+    C(g, r * 0.62, r * 0.62, o.h * 0.12, m, 0, o.h * 0.8, 0, 20);
+    C(g, 0.025, 0.03, o.h * 0.08, STEEL_D(), 0, o.h * 0.8, 0, 12);
+    Cx(g, 0.012, 0.06, BLACK(), 0.03, o.h * 0.86, 0, 10);
+    return g;
+  },
+  quickstove(o) {
+    const g = new THREE.Group();
+    const { w, d, h } = o;
+    const m = BLACK();
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B(g, 0.03, h - 0.06, 0.03, m, (sx * w) / 2.6, (h - 0.06) / 2, (sz * d) / 2.6);
+    Bb(g, w * 0.9, 0.04, d * 0.9, m, 0, h - 0.1, 0);
+    C(g, w * 0.22, w * 0.26, 0.06, STEEL_D(), 0, h - 0.06, 0, 18);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      B(g, 0.03, 0.03, w * 0.22, m, Math.sin(a) * w * 0.2, h - 0.015, Math.cos(a) * w * 0.2).rotation.y = a;
+    }
+    Cx(g, 0.012, w * 0.6, mat("paint", { color: "#c74a3a" }), w * 0.35, 0.1, 0, 8);
+    return g;
+  },
+  bucket(o) {
+    const g = new THREE.Group();
+    const r = Math.min(o.w, o.d) / 2;
+    const m = mat("paint", { color: o.color || "#3a8ad6", rough: 0.5 });
+    C(g, r, r * 0.82, o.h, m, 0, 0, 0, 22);
+    C(g, r * 0.95, r * 0.95, 0.01, mat("glass", { opacity: 0.55 }), 0, o.h * 0.75, 0, 22);
+    const hd = mesh(new THREE.TorusGeometry(r * 0.92, 0.006, 6, 24, Math.PI), STEEL_D(), 0, o.h, 0);
+    g.add(hd);
+    return g;
+  },
+  watertank(o) {
+    const g = new THREE.Group();
+    const { w, d, h } = o;
+    Bb(g, w, h * 0.9, d, mat("paint", { color: o.color || "#5aa3e0", rough: 0.4, opacity: 0.85 }), 0, 0, 0, 0.04);
+    C(g, 0.05, 0.05, h * 0.1, WHITE(), 0, h * 0.9, 0, 14);
+    Cz(g, 0.012, 0.06, WHITE(), 0, h * 0.12, d / 2 + 0.03);
+    B(g, 0.02, 0.04, 0.02, WHITE(), 0, h * 0.09, d / 2 + 0.055);
+    return g;
+  },
+  washstand(o) {
+    const g = new THREE.Group();
+    const { w, d, h } = o;
+    const m = mat("paint", { color: o.color || "#e9ecee", rough: 0.35 });
+    Bb(g, w, h - 0.15, d, m, 0, 0, 0, 0.02);
+    Bb(g, w * 0.7, 0.05, d * 0.6, STEEL_D(), 0, h - 0.2, 0.02);
+    Bb(g, w, 0.3, 0.05, m, 0, h - 0.15, -d / 2 + 0.025);
+    C(g, 0.012, 0.012, 0.18, STEEL(), 0, h - 0.15, -d / 2 + 0.07, 10);
+    Cz(g, 0.012, 0.1, STEEL(), 0, h + 0.03, -d / 2 + 0.12);
+    return g;
+  },
+  basket(o) {
+    const g = new THREE.Group();
+    const { w, d, h } = o;
+    const m = mat("paint", { color: o.color || "#d9583a", rough: 0.55 });
+    Bb(g, w, 0.02, d, m, 0, 0, 0);
+    for (const sz of [-1, 1]) for (let i = 0; i < 4; i++) Bb(g, w, 0.025, 0.012, m, 0, 0.03 + i * (h / 4.2), (sz * d) / 2 - sz * 0.006);
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) Bb(g, 0.012, 0.025, d, m, (sx * w) / 2 - sx * 0.006, 0.03 + i * (h / 4.2), 0);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) Bb(g, 0.02, h, 0.02, m, (sx * (w - 0.02)) / 2, 0, (sz * (d - 0.02)) / 2);
+    return g;
+  },
+  cassette(o) {
+    const g = new THREE.Group();
+    const { w, d, h } = o;
+    Bb(g, w, h * 0.7, d, BLACK(), 0, 0, 0, 0.015);
+    Bb(g, w * 0.92, 0.01, d * 0.6, STEEL_D(), 0, h * 0.7, -d * 0.12);
+    C(g, w * 0.18, w * 0.2, h * 0.15, STEEL_D(), 0, h * 0.7, -d * 0.12, 16);
+    Cz(g, 0.018, 0.03, mat("paint", { color: "#c74a3a" }), w * 0.3, h * 0.35, d / 2 + 0.01);
+    return g;
+  },
+  potstock(o) {
+    const g = new THREE.Group();
+    const r = Math.min(o.w, o.d) / 2;
+    C(g, r, r * 0.97, o.h * 0.9, STEEL(), 0, 0, 0, 24);
+    C(g, r * 1.02, r * 1.02, 0.02, STEEL_D(), 0, o.h * 0.9, 0, 24);
+    C(g, 0.03, 0.03, 0.04, BLACK(), 0, o.h * 0.92, 0, 10);
+    for (const sx of [-1, 1]) Cx(g, 0.01, 0.06, BLACK(), sx * (r + 0.03), o.h * 0.75, 0, 8);
+    return g;
+  },
+  "gastank-s": (o, ctx) => builders.gastank(o, ctx),
   trash(o) {
     const g = new THREE.Group();
     const r = Math.min(o.w, o.d) / 2;

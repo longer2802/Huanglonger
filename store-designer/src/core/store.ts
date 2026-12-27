@@ -62,6 +62,8 @@ export interface Settings {
   view?: "2d" | "3d" | "split";
   /** 擺放後出現問題時跳出提醒（預設開啟） */
   placeAlert?: boolean;
+  /** 上次選的經營方式 */
+  track?: "shop" | "stall";
 }
 export function loadSettings(): Settings {
   try {

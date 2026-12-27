@@ -121,6 +121,11 @@ function storefrontSection(app: App) {
   ${awn ? `<div class="row">${color("fa-awn.color", "遮雨棚顏色", awn.color || app.p.brand.primary)}<button class="ib" data-act="fa-awning" title="移除遮雨棚">${icon("trash", 16)}</button></div>` : `<button class="btn" data-act="fa-awning">${icon("plus", 16)} 加遮雨棚</button>`}`}`;
 }
 
+/** 周邊擺設步驟用：騎樓擺設範本 */
+export function arcadeLayoutCards() {
+  return `<div class="front-presets">${ARCADE_LAYOUTS.map((l) => `<button class="style-card" data-act="fa-layout" data-k="${l.key}"><b>${l.name}</b><small>${l.desc}</small></button>`).join("")}</div><p class="note">套用範本會保留攤車與檯面設備，重新擺放周邊物件。</p>`;
+}
+
 function layoutSection(app: App) {
   const quick = ["minifridge", "cooler", "foldtable", "plasticstool", "umbrella", "flag", "queue", "menuboard", "trash", "stringlights"];
   return `<div class="front-presets">${ARCADE_LAYOUTS.map((l) => `<button class="style-card" data-act="fa-layout" data-k="${l.key}"><b>${l.name}</b><small>${l.desc}</small></button>`).join("")}</div>

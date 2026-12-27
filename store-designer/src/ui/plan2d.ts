@@ -113,6 +113,35 @@ export class Plan2D {
     this.applyView();
   }
 
+  /** 放大到某個物件（攤車細節步驟用），周圍留一點空間 */
+  focusOn(id: string, pad = 0.8, cover: { left?: number; bottom?: number } = {}) {
+    const o = this.obj(id);
+    if (!o) return;
+    const w = (Math.max(o.w, o.d) + pad * 2) * U;
+    const h = (Math.max(o.w, o.d) * 0.8 + pad * 2) * U;
+    const r = this.el.getBoundingClientRect();
+    const RW = r.width || 400;
+    const RH = r.height || 400;
+    // 浮動面板蓋住的部分不算：物件放在沒被蓋住的區域中間
+    const cl = Math.min(cover.left ?? 0, RW * 0.7);
+    const cb = Math.min(cover.bottom ?? 0, RH * 0.85);
+    const vwPx = RW - cl;
+    const vhPx = RH - cb;
+    const ar = vwPx / vhPx;
+    let fw = w;
+    let fh = h;
+    if (fw / fh < ar) fw = fh * ar;
+    else fh = fw / ar;
+    const k = fw / vwPx; // 每像素多少單位
+    const vw = RW * k;
+    const vh = RH * k;
+    const cx = cl + vwPx / 2;
+    const cy = vhPx / 2;
+    this.view = { x: o.x * U - cx * k, y: o.z * U - cy * k, w: vw, h: vh };
+    this.applyView();
+    this.cb.changed();
+  }
+
   private applyView() {
     const r = this.el.getBoundingClientRect();
     if (r.width && r.height) {

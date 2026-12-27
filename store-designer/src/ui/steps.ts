@@ -1,10 +1,12 @@
 /**
- * 設計步驟：① 平面配置（2D）→ 交接 → ② 3D 模擬 → ③ 外觀設計 → ④ 匯出。
+ * 設計步驟依經營方式分開：
+ * 店面：① 門面設計 → ② 店內設計（2D）→ 交接 → ③ 3D 模擬 → ④ 匯出
+ * 攤車／展場：① 攤車外型 → ② 攤車細節（檯面設備、尺寸）→ ③ 周邊擺設（2D）→ 交接 → ④ 3D 模擬 → ⑤ 匯出
  * 交接時把 2D 平面圖的物件交給 3D：確認高度、看一眼空間檢查，再「組裝」出 3D 模擬圖。
  */
 import type { App } from "./app";
 import { spec, isZone } from "../core/catalog";
-import { mountOf } from "../core/model";
+import { mountOf, trackOf } from "../core/model";
 import { m2ToPing, polyArea } from "../core/geom";
 import { polyOf } from "../core/model";
 import { icon } from "./icons";
@@ -14,33 +16,61 @@ import { closePlaceAlert } from "./assist";
 import { openStudio, studio } from "./frontstudio";
 import type { Mode } from "../core/types";
 
-export type StepKey = "plan" | "3d" | "facade" | "export";
+export type StepKey = "plan" | "3d" | "facade" | "deck" | "export";
 
 export const facadeName = (mode: Mode) => (mode === "arcade" ? "攤車與騎樓" : mode === "cart" ? "攤車外觀" : mode === "booth" ? "攤位外觀" : "店面外觀");
 
-export function stepDefs(mode: Mode): { k: StepKey; n: string; ic: string }[] {
+export function stepDefs(mode: Mode): { k: StepKey; n: string; ic: string; tip: string }[] {
+  if (trackOf(mode) === "shop")
+    return [
+      { k: "facade", n: "門面設計", ic: "store", tip: "招牌、遮雨棚、門窗、外帶窗口、戶外等待區" },
+      { k: "plan", n: "店內設計", ic: "plan", tip: "機具設備、牆面、天花板、地磚、桌椅、木作、燈光" },
+      { k: "3d", n: "3D 模擬", ic: "cube", tip: "產生 3D 模擬圖" },
+      { k: "export", n: "匯出", ic: "download", tip: "圖片、PDF 提案書、設備清單" },
+    ];
+  const booth = mode === "booth";
   return [
-    { k: "plan", n: "平面配置", ic: "plan" },
-    { k: "3d", n: "3D 模擬", ic: "cube" },
-    { k: "facade", n: facadeName(mode), ic: "store" },
-    { k: "export", n: "匯出", ic: "download" },
+    { k: "facade", n: booth ? "攤位外型" : "攤車外型", ic: "store", tip: booth ? "帳篷、桌巾、背板、招牌" : "攤車款式、尺寸、遮棚、招牌" },
+    { k: "deck", n: booth ? "桌面陳列" : "攤車細節", ic: "layers", tip: booth ? "桌面上的商品、設備" : "煎台、檯面設備、檯面尺寸" },
+    { k: "plan", n: "周邊擺設", ic: "plan", tip: "桌椅、瓦斯桶、水桶、冰桶、旗子" },
+    { k: "3d", n: "3D 模擬", ic: "cube", tip: "產生 3D 模擬圖" },
+    { k: "export", n: "匯出", ic: "download", tip: "圖片、PDF 提案書、設備清單" },
   ];
+}
+
+/** 打開專案時從哪一步開始 */
+export const firstStep = (mode: Mode, handoff?: string): StepKey => (handoff ? "3d" : "facade");
+
+/** 下一步 */
+export function nextStepOf(mode: Mode, k: StepKey): StepKey {
+  const d = stepDefs(mode);
+  const i = d.findIndex((x) => x.k === k);
+  return d[Math.min(d.length - 1, i + 1)].k;
 }
 
 export function renderStepBar(app: App) {
   const el = document.querySelector<HTMLElement>("#steps");
   if (!el) return;
   const done = !!app.p.handoff;
-  el.innerHTML = stepDefs(app.p.mode)
+  const defs = stepDefs(app.p.mode);
+  el.innerHTML = defs
     .map((d, i) => {
-      const locked = !done && (d.k === "facade" || d.k === "export");
-      return `<button class="step ${app.step === d.k ? "on" : ""} ${locked ? "locked" : ""}" data-act="step" data-k="${d.k}" title="${locked ? "先完成平面圖並交接到 3D" : d.n}"><i>${i + 1}</i><span>${d.n}</span></button>${i < 3 ? `<b class="step-sep">${icon("chevr", 14)}</b>` : ""}`;
+      const locked = !done && d.k === "export";
+      return `<button class="step ${app.step === d.k ? "on" : ""} ${locked ? "locked" : ""}" data-act="step" data-k="${d.k}" title="${locked ? "先完成平面圖並交接到 3D" : `${d.n}：${d.tip}`}"><i>${i + 1}</i><span>${d.n}</span></button>${i < defs.length - 1 ? `<b class="step-sep">${icon("chevr", 14)}</b>` : ""}`;
     })
     .join("");
   const cta = document.querySelector<HTMLElement>("#handoff-cta");
   if (cta) {
-    cta.hidden = app.step !== "plan";
-    cta.innerHTML = `${icon("cube", 18)}<span>${done ? "更新 3D 模擬圖" : "完成平面圖・交接到 3D"}</span>${icon("chevr", 16)}`;
+    const k = app.step;
+    cta.hidden = !(k === "plan" || k === "deck" || (k === "facade" && !studio.open));
+    if (k === "plan") {
+      cta.dataset.act = "handoff";
+      cta.innerHTML = `${icon("cube", 18)}<span>${done ? "更新 3D 模擬圖" : "完成平面圖・交接到 3D"}</span>${icon("chevr", 16)}`;
+    } else {
+      const nx = defs[defs.findIndex((d) => d.k === k) + 1];
+      cta.dataset.act = "next-step";
+      cta.innerHTML = `<span>下一步：${nx ? nx.n : ""}</span>${icon("chevr", 16)}`;
+    }
   }
 }
 
@@ -48,7 +78,9 @@ export function renderStepBar(app: App) {
 export function goStep(app: App, k: StepKey) {
   closePlaceAlert();
   if (k !== "facade") studio.hide();
-  if ((k === "3d" || k === "facade" || k === "export") && !app.p.handoff) return openHandoff(app, k);
+  if (!stepDefs(app.p.mode).some((d) => d.k === k)) k = "plan";
+  if ((k === "3d" || k === "export") && !app.p.handoff) return openHandoff(app, k);
+  if (app.step !== k && k !== "deck") app.select(null);
   app.step = k;
   const desk = !isMobile();
   if (k === "plan") {
@@ -70,9 +102,16 @@ export function goStep(app: App, k: StepKey) {
     app.setRail();
     app.s3?.setPreset("front");
     app.renderCamBar();
-    // 室內店面：外觀步驟直接進入「正面設計」（點選替換素材），完成後再看 3D
+    // 門面／攤車外型：直接進入「正面設計」（點選替換素材）
     if (openStudio(app)) app.closeDrawer();
     else if (app.panel !== "facade") app.openPanel("facade");
+  } else if (k === "deck") {
+    // 攤車細節：2D 放大到攤車，檯面設備面板
+    app.view = "2d";
+    app.applyView();
+    app.setRail();
+    app.openPanel("deck");
+    app.focusPlatform();
   } else {
     app.setRail();
     if (app.panel !== "export") app.openPanel("export");
@@ -80,6 +119,7 @@ export function goStep(app: App, k: StepKey) {
   renderStepBar(app);
   app.updateStudioBtn();
 }
+
 
 /** 交接清單：2D 只有長寬，交接時確認高度與離地高度，並列出空間檢查結果 */
 export function openHandoff(app: App, then: StepKey = "3d") {
@@ -138,6 +178,6 @@ export function confirmHandoff(app: App, then: StepKey = "3d") {
   goStep(app, then);
   if (app.s3) {
     app.s3.setPreset("iso", false);
-    app.s3.playBuild(() => app.toast("3D 模擬圖已產生。可以旋轉、縮放，或到下一步設計外觀。", "ok", 4500));
+    app.s3.playBuild(() => app.toast("3D 模擬圖已產生。可以旋轉、縮放、走進去看，或到「匯出」產出圖片與提案書。", "ok", 4500));
   } else app.toast("這台裝置無法顯示 3D，仍可使用 2D 平面圖與匯出。", "warn", 6000);
 }

@@ -4,7 +4,7 @@ import type { App } from "./app";
 import { CATALOG, searchCatalog, spec, isZone } from "../core/catalog";
 import { MATERIALS, STYLES, matName } from "../core/styles";
 import { m2ToPing, pingToM2, polyArea, round, sizeFromPing, lPoly } from "../core/geom";
-import { byId, clone, makeProject, makeSpace, MODE_NAMES, KINDS, polyOf, settle, uid, seatCount, mountOf, makeObj, restack } from "../core/model";
+import { trackOf, byId, clone, makeProject, makeSpace, MODE_NAMES, KINDS, polyOf, settle, uid, seatCount, mountOf, makeObj, restack } from "../core/model";
 import { DISCLAIMER } from "../core/checks";
 import { starter } from "../core/demos";
 import { allEquip, allImages, deleteEquip, deleteImage, putEquip, putImage, putProject, saveSettings, blobToDataURL, dataURLToBlob } from "../core/store";
@@ -17,28 +17,38 @@ import { $, $$, esc, download, fmtTime, pickFile, fileBase } from "./util";
 import { exportPng, exportPdf, exportCsv, RES_PRESETS } from "./exporter";
 import { showTutorial } from "./tutorial";
 import { goStep, openHandoff, confirmHandoff, type StepKey } from "./steps";
-import { facadePanel, facadeInput, FACADE_ACTIONS } from "./facade";
+import { facadePanel, facadeInput, FACADE_ACTIONS, arcadeLayoutCards } from "./facade";
 import type { Mode, MyEquip, Project, SObj, Decal, Face, ImageRec } from "../core/types";
 import { isMobile, type CamPreset } from "../render/scene3d";
 
-export type PanelKey = "space" | "equip" | "furn" | "decor" | "facade" | "brand" | "material" | "light" | "assets" | "schemes" | "checks" | "projects" | "export";
+export type PanelKey = "space" | "equip" | "furn" | "decor" | "facade" | "deck" | "brand" | "material" | "light" | "assets" | "schemes" | "checks" | "projects" | "export";
 
-type StepK = "plan" | "3d" | "facade";
-export const PANELS: { key: PanelKey; name: string; icon: string; rail: boolean; steps: StepK[]; modes?: Mode[] }[] = [
-  { key: "space", name: "空間", icon: "space", rail: true, steps: ["plan"] },
-  { key: "facade", name: "外觀", icon: "store", rail: true, steps: ["facade"] },
-  { key: "equip", name: "設備", icon: "fridge", rail: true, steps: ["plan", "3d", "facade"] },
-  { key: "furn", name: "家具", icon: "chair", rail: true, steps: ["plan", "3d", "facade"] },
-  { key: "decor", name: "裝潢", icon: "decor", rail: true, steps: ["plan", "3d", "facade"] },
-  { key: "checks", name: "檢查", icon: "check", rail: true, steps: ["plan"] },
-  { key: "brand", name: "品牌", icon: "brand", rail: true, steps: ["3d", "facade"] },
-  { key: "material", name: "材質", icon: "palette", rail: true, steps: ["3d", "facade"] },
-  { key: "light", name: "燈光", icon: "light", rail: true, steps: ["3d"] },
-  { key: "assets", name: "我的素材", icon: "assets", rail: true, steps: ["3d", "facade"] },
-  { key: "schemes", name: "方案", icon: "schemes", rail: false, steps: [] },
-  { key: "projects", name: "專案", icon: "store", rail: false, steps: [] },
-  { key: "export", name: "匯出", icon: "download", rail: false, steps: [] },
+type StepK = "plan" | "3d" | "facade" | "deck";
+/**
+ * 左側面板：依經營方式（店面 shop／攤車 stall）與步驟顯示，不要全部混在一起。
+ * 店面：門面（外觀、品牌、素材）→ 店內（空間、設備、家具、裝潢、材質、燈光、檢查）→ 3D
+ * 攤車：外型（攤車設定、品牌、素材）→ 細節（檯面設備、攤車設定）→ 周邊（場地、周邊物件、檢查）→ 3D
+ */
+export const PANELS: { key: PanelKey; name: string; stallName?: string; icon: string; rail: boolean; shop: StepK[]; stall: StepK[] }[] = [
+  { key: "space", name: "空間", stallName: "場地", icon: "space", rail: true, shop: ["plan"], stall: ["plan"] },
+  { key: "facade", name: "外觀", stallName: "攤車設定", icon: "store", rail: true, shop: ["facade"], stall: ["facade", "deck"] },
+  { key: "deck", name: "檯面設備", icon: "layers", rail: true, shop: [], stall: ["deck"] },
+  { key: "equip", name: "設備", stallName: "周邊物件", icon: "fridge", rail: true, shop: ["plan", "3d"], stall: ["plan", "3d"] },
+  { key: "furn", name: "家具", icon: "chair", rail: true, shop: ["plan", "3d"], stall: [] },
+  { key: "decor", name: "裝潢", icon: "decor", rail: true, shop: ["plan", "3d"], stall: [] },
+  { key: "material", name: "材質", icon: "palette", rail: true, shop: ["plan", "3d"], stall: [] },
+  { key: "light", name: "燈光", icon: "light", rail: true, shop: ["plan", "3d"], stall: ["3d"] },
+  { key: "checks", name: "檢查", icon: "check", rail: true, shop: ["plan"], stall: ["plan"] },
+  { key: "brand", name: "品牌", icon: "brand", rail: true, shop: ["facade", "3d"], stall: ["facade", "3d"] },
+  { key: "assets", name: "我的素材", icon: "assets", rail: true, shop: ["facade", "3d"], stall: ["facade", "deck", "3d"] },
+  { key: "schemes", name: "方案", icon: "schemes", rail: false, shop: [], stall: [] },
+  { key: "projects", name: "專案", icon: "store", rail: false, shop: [], stall: [] },
+  { key: "export", name: "匯出", icon: "download", rail: false, shop: [], stall: [] },
 ];
+export const panelName = (k: PanelKey, mode: Mode) => {
+  const d = PANELS.find((x) => x.key === k)!;
+  return trackOf(mode) === "stall" && d.stallName ? d.stallName : d.name;
+};
 
 // ───────── 共用小元件
 
@@ -113,20 +123,46 @@ function polyEditor(app: App) {
   return `<div class="poly"><p class="note">依順時針輸入每個角的座標（${uLabel(app)}），左上角是 0,0。</p>${pts.map((p, i) => `<div class="prow"><b>${i + 1}</b><input type="number" data-in="poly.${i}.0" value="${toU(app, p[0])}"><input type="number" data-in="poly.${i}.1" value="${toU(app, p[1])}"><button class="ib" data-act="poly-del" data-k="${i}" ${pts.length <= 3 ? "disabled" : ""}>${icon("trash", 14)}</button></div>`).join("")}<button class="btn sm" data-act="poly-add">${icon("plus", 14)} 增加一個角</button><p class="note"><span class="dev">開發中</span> 在 2D 平面圖直接拖曳頂點</p></div>`;
 }
 
+// ───────── 攤車細節（檯面設備）
+
+function deckPanel(app: App) {
+  const c = app.platformObj();
+  const booth = app.p.mode === "booth";
+  if (!c)
+    return `${head(booth ? "桌面陳列" : "攤車細節")}<div class="dbody"><p class="note">場景裡還沒有攤車或展示桌。請先回到第 1 步選一台攤車。</p><button class="btn primary" data-act="step" data-k="facade">${icon("store", 16)} 回到攤車外型</button></div>`;
+  const kids = app.s.objects.filter((o) => o.parentId === c.id);
+  const isC = c.type === "cart";
+  const dims = isC
+    ? `<div class="grid3">${dcm("ct.w", "攤車寬", c.w, 40)}${dcm("ct.d", "攤車深", c.d, 30)}${dcm("ct.h", "檯面高", c.h, 50)}</div>`
+    : `<p class="note">尺寸：${Math.round(c.w * 100)}×${Math.round(c.d * 100)}，高 ${Math.round(c.h * 100)} 公分。點一下物件可以修改。</p>`;
+  const used = kids.reduce((a, k) => a + k.w * k.d, 0);
+  const pct = Math.round((used / (c.w * c.d)) * 100);
+  const list = kids.length
+    ? `<div class="deck-list">${kids.map((k) => `<div class="deck-row"><button class="grow" data-act="select" data-k="${k.id}"><b>${esc(k.name)}</b><small>${Math.round(k.w * 100)}×${Math.round(k.d * 100)}×${Math.round(k.h * 100)} 公分</small></button><button class="ib" data-act="deck-del" data-k="${k.id}" title="移除">${icon("trash", 14)}</button></div>`).join("")}</div>`
+    : `<p class="note">檯面上還沒有設備。從下面點一下就會放到${booth ? "桌" : "攤車"}上。</p>`;
+  const lib = libPanel(app, "檯面設備", ["廚房設備", "攤車周邊", "營業設備", "攤車與市集"], (x) => x.mount === "top").replace(/^[\s\S]*?<div class="dbody">/, "").replace(/<\/div>\s*$/, "");
+  return `${head(booth ? "桌面陳列" : "攤車細節", `${booth ? "桌面" : "檯面"}設備、尺寸。放上去的設備會自動貼齊${booth ? "桌面" : "檯面"}`)}<div class="dbody">
+    ${sec(isC ? "攤車尺寸" : "尺寸", `${dims}<p class="note">檯面使用約 <b>${pct}%</b>（${kids.length} 件）。${pct > 85 ? "<b class='warn-t'>檯面快滿了，作業空間可能不夠。</b>" : ""}這只是面積估算，不是作業效率數據。</p>`)}
+    ${sec(`${booth ? "桌面" : "檯面"}上的設備（${kids.length}）`, list)}
+    ${sec("加入檯面設備", lib)}
+  </div>`;
+}
+const dcm = (key: string, label: string, m: number, min = 1) => `<label class="fld"><span>${label}</span><div class="inp"><input type="number" inputmode="decimal" data-in="${key}" value="${Math.round(m * 100)}" min="${min}" step="1"><em>公分</em></div></label>`;
+
 // ───────── 設備庫
 
 let libQuery = "";
 let libCat = "";
 let libPanelKey = "";
 
-function libPanel(app: App, title: string, cats: string[]) {
+function libPanel(app: App, title: string, cats: string[], only?: (c: ReturnType<typeof searchCatalog>[number]) => boolean) {
   if (libPanelKey !== title) {
     libPanelKey = title;
     libQuery = "";
     libCat = "";
   }
   const cat = cats.includes(libCat) ? libCat : "";
-  const items = cats.flatMap((c) => (cat && c !== cat ? [] : searchCatalog(libQuery, c))).filter((c) => !c.modes || c.modes.includes(app.p.mode));
+  const items = cats.flatMap((c) => (cat && c !== cat ? [] : searchCatalog(libQuery, c))).filter((c) => (!c.modes || c.modes.includes(app.p.mode)) && (!only || only(c)));
   const html = items
     .map((c) => `<button class="lib-item" data-act="add" data-k="${c.type}" draggable="true" data-drag="${c.type}" title="${esc(c.name)}（${Math.round(c.w * 100)}×${Math.round(c.d * 100)}×${Math.round(c.h * 100)} 公分）"><img data-thumb="${c.type}" alt=""><span>${esc(c.name)}</span><small>${Math.round(c.w * 100)}×${Math.round(c.d * 100)}</small></button>`)
     .join("");
@@ -134,7 +170,7 @@ function libPanel(app: App, title: string, cats: string[]) {
     <div class="search">${icon("search", 16)}<input type="search" data-in="lib.q" placeholder="搜尋設備名稱" value="${esc(libQuery)}"></div>
     ${cats.length > 1 ? `<div class="chips">${["", ...cats].map((c) => `<button class="chip ${cat === c ? "on" : ""}" data-act="lib-cat" data-k="${c}">${c || "全部"}</button>`).join("")}</div>` : ""}
     <div class="lib">${html || "<p class='note'>找不到符合的設備。</p>"}</div>
-    ${title === "設備" ? `<button class="btn" data-act="panel" data-k="assets">${icon("plus", 16)} 自訂設備（尺寸、顏色、照片、GLB 模型）</button>` : ""}
+    ${title === "設備" || title === "檯面設備" ? `<button class="btn" data-act="panel" data-k="assets">${icon("plus", 16)} 自訂設備（尺寸、顏色、照片、GLB 模型）</button>` : ""}
     <p class="note">尺寸是常見參考尺寸，放進場景後可以修改。</p>
   </div>`;
 }
@@ -330,11 +366,13 @@ function projectsPanel(app: App) {
       if (app.panel === "projects") app.renderDrawer();
     });
   }
-  const list = projCache ?? [];
-  return `${head("我的專案", "資料存在這台裝置的瀏覽器，不需要登入")}<div class="dbody">
+  const tr = trackOf(app.p.mode);
+  const list = (projCache ?? []).filter((p) => trackOf(p.mode) === tr);
+  return `${head(tr === "shop" ? "我的店面專案" : "我的攤車／展場專案", "資料存在這台裝置的瀏覽器，不需要登入")}<div class="dbody">
+  <button class="btn" data-act="home">${icon("home", 16)} 回首頁（切換${tr === "shop" ? "成攤車／展場" : "成店面"}經營）</button>
   ${txt("p.name", "目前專案名稱", app.p.name)}
   <div class="row"><button class="btn primary" data-act="new-project">${icon("plus", 16)} 新增專案</button><button class="btn" data-act="save-as">${icon("copy", 16)} 另存新檔</button></div>
-  <div class="plist">${list.map((p) => `<div class="pitem ${p.id === app.p.id ? "on" : ""}"><button class="grow" data-act="open-project" data-k="${p.id}"><b>${esc(p.name)}</b><small>${MODE_NAMES[p.mode]}・${p.schemes.length} 個方案・${fmtTime(p.updatedAt)}</small></button><button class="ib" data-act="del-project" data-k="${p.id}" title="刪除">${icon("trash", 14)}</button></div>`).join("") || "<p class='note'>讀取中…</p>"}</div>
+  <div class="plist">${list.map((p) => `<div class="pitem ${p.id === app.p.id ? "on" : ""}"><button class="grow" data-act="open-project" data-k="${p.id}"><b>${esc(p.name)}</b><small>${MODE_NAMES[p.mode]}・${p.schemes.length} 個方案・${fmtTime(p.updatedAt)}</small></button><button class="ib" data-act="del-project" data-k="${p.id}" title="刪除">${icon("trash", 14)}</button></div>`).join("") || `<p class='note'>${projCache ? "還沒有這一類的專案。" : "讀取中…"}</p>`}</div>
   ${sec("示範專案", `<p class="note">艾格森蛋餅（早餐店）、艾格森行動攤車、艾格森市集攤位。尺寸、菜單價格與營運數字都是示範用，Logo 與吉祥物是可替換的占位素材。</p><button class="btn" data-act="add-demos">${icon("plus", 16)} 重新加入三個示範專案</button>`, false)}
   ${sec("匯入", `<button class="btn" data-act="import-json">${icon("upload", 16)} 匯入 JSON 專案備份</button><button class="btn" data-act="import-legacy">${icon("upload", 16)} 匯入舊版平面圖（餐飲營運模擬器的 SVG／JSON）</button><p class="note">匯入一律建立新專案，不會覆蓋現有資料。舊版平面圖沒有高度時會先用預設值，並標示「待確認」。</p>`)}
   </div>`;
@@ -371,7 +409,11 @@ function exportPanel(app: App) {
 
 const PANEL_RENDER: Record<PanelKey, (app: App) => string> = {
   space: spacePanel,
-  equip: (app) => libPanel(app, "設備", app.p.mode === "interior" ? ["廚房設備", "營業設備", "攤車與市集"] : ["攤車與市集", "廚房設備", "營業設備"]),
+  equip: (app) =>
+    trackOf(app.p.mode) === "shop"
+      ? libPanel(app, "設備", ["廚房設備", "營業設備"])
+      : libPanel(app, "周邊物件", ["攤車周邊", "攤車與市集", "室內家具"], (c) => c.mount === "floor" && c.type !== "cart" && !["sofa", "bar", "partition"].includes(c.type)).replace('<div class="dbody">', `<div class="dbody">${app.p.mode === "arcade" ? sec("擺設範本", arcadeLayoutCards(), false) : ""}`),
+  deck: (app) => deckPanel(app),
   furn: (app) => libPanel(app, "家具", ["室內家具"]),
   decor: (app) => libPanel(app, "裝潢", ["裝潢物件", "區域"]),
   brand: brandPanel,
@@ -708,6 +750,8 @@ const ACTIONS: Record<string, Act> = {
   ...FACADE_ACTIONS,
   panel: (app, el) => app.openPanel(el.dataset.k as PanelKey),
   "close-drawer": (app) => app.closeDrawer(),
+  home: (app) => app.goHome(),
+  "next-step": (app) => app.nextStep(),
   save: (app) => app.saveNow().then(() => app.toast("已儲存到這台裝置", "ok", 1500)),
   undo: (app) => app.undo(),
   redo: (app) => app.redo(),
@@ -854,6 +898,12 @@ const ACTIONS: Record<string, Act> = {
   "rot-": (app) => app.rotateBy(-90),
   dup: (app) => app.duplicate(),
   del: (app) => app.remove(),
+  select: (app, el) => app.select(el.dataset.k!),
+  "deck-del": (app, el) => {
+    app.select(el.dataset.k!);
+    app.remove();
+    app.renderDrawer();
+  },
   lock: (app) => {
     const o = app.sel ? byId(app.s, app.sel) : undefined;
     if (o) app.mutate(() => (o.locked = !o.locked));
@@ -1162,16 +1212,8 @@ const ACTIONS: Record<string, Act> = {
     if (isMobile()) app.closeDrawer();
   },
   // 專案
-  "new-project": (app) => openNewProject(app),
-  "np-mode": (app, el) => {
-    np.mode = el.dataset.k as any;
-    np.kind = KINDS[np.mode === "facade" ? "interior" : (np.mode as Mode)][0];
-    if (np.mode === "booth") Object.assign(np, { w: 3, d: 3 });
-    else if (np.mode === "cart") Object.assign(np, { w: 5, d: 3.6 });
-    else if (np.mode === "arcade") Object.assign(np, { w: 6, d: 3.6, h: 3.2 });
-    else Object.assign(np, { w: 4, d: 8 });
-    openNewProject(app);
-  },
+  "new-project": (app) => openNewProjectFor(app, app.p.mode),
+  "np-mode": (app, el) => openNewProjectFor(app, el.dataset.k as Mode),
   "np-create": async (app) => createProject(app),
   "open-project": async (app, el) => {
     const p = (projCache ?? []).find((x) => x.id === el.dataset.k);
@@ -1393,23 +1435,38 @@ function doBrandApply(app: App) {
 
 // ───────── 新增專案
 
-const np: { mode: Mode | "facade"; kind: string; name: string; w: number; d: number; h: number } = { mode: "interior", kind: "早餐店", name: "我的新店", w: 4, d: 8, h: 3 };
+const np: { mode: Mode; kind: string; name: string; w: number; d: number; h: number } = { mode: "interior", kind: "早餐店", name: "我的新店", w: 4, d: 8, h: 3 };
+
+/** 從首頁或專案面板新增：只列出同一種經營方式的類型 */
+export function openNewProjectFor(app: App, mode: Mode) {
+  if (np.mode !== mode) {
+    np.mode = mode;
+    np.kind = KINDS[mode][0];
+    if (mode === "booth") Object.assign(np, { w: 3, d: 3 });
+    else if (mode === "cart") Object.assign(np, { w: 5, d: 3.6 });
+    else if (mode === "arcade") Object.assign(np, { w: 6, d: 3.6, h: 3.2 });
+    else Object.assign(np, { w: 4, d: 8, h: 3 });
+    np.name = mode === "interior" ? "我的新店" : "我的攤車";
+  }
+  openNewProject(app);
+}
 
 function openNewProject(app: App) {
-  const modes: [string, string, string, string][] = [
-    ["interior", "室內店面設計", "space", "早餐店、咖啡廳、餐廳、零售…"],
-    ["facade", "店面外觀設計", "store", "門口、招牌、騎樓（與室內同一專案）"],
-    ["arcade", "騎樓攤車設計", "store", "攤車擺在店門口騎樓，搭配桌椅、小冰箱"],
-    ["cart", "行動攤車設計", "route", "攤車、餐車、遮棚、車身招牌"],
-    ["booth", "市集攤位設計", "grid", "帳篷、桌巾、背板、燈串"],
+  const all: [string, string, string, string][] = [
+    ["interior", "店面設計", "space", "門面＋店內：早餐店、咖啡廳、餐廳、零售…"],
+    ["arcade", "騎樓攤車", "store", "攤車擺在店門口騎樓，搭配桌椅、瓦斯、水桶"],
+    ["cart", "夜市／行動攤車", "route", "夜市、路邊、行動餐車"],
+    ["booth", "市集／展場攤位", "grid", "帳篷、展示桌、背板、燈串"],
   ];
-  const kinds = KINDS[np.mode === "facade" ? "interior" : np.mode];
+  const tr = trackOf(np.mode);
+  const modes = all.filter(([k]) => trackOf(k as Mode) === tr);
+  const kinds = KINDS[np.mode];
   const area = np.w * np.d;
-  app.modal(`<div class="mhead"><h2>新增專案</h2><button class="x" data-act="close-modal">${icon("x", 18)}</button></div><div class="mbody">
-    <div class="modes">${modes.map(([k, n, ic, d]) => `<button class="mode-card ${np.mode === k ? "on" : ""}" data-act="np-mode" data-k="${k}">${icon(ic, 26)}<b>${n}</b><small>${d}</small></button>`).join("")}</div>
+  app.modal(`<div class="mhead"><h2>新增${tr === "shop" ? "店面" : "攤車／展場"}專案</h2><button class="x" data-act="close-modal">${icon("x", 18)}</button></div><div class="mbody">
+    ${modes.length > 1 ? `<div class="modes">${modes.map(([k, n, ic, d]) => `<button class="mode-card ${np.mode === k ? "on" : ""}" data-act="np-mode" data-k="${k}">${icon(ic, 26)}<b>${n}</b><small>${d}</small></button>`).join("")}</div>` : ""}
     <label class="fld"><span>類型</span><select id="np-kind">${kinds.map((k) => `<option ${k === np.kind ? "selected" : ""}>${k}</option>`).join("")}</select></label>
     <label class="fld"><span>專案名稱</span><input type="text" id="np-name" value="${esc(np.name)}"></label>
-    <div class="grid3"><label class="fld"><span>${np.mode === "booth" ? "攤位寬（公尺）" : np.mode === "cart" ? "場地寬（公尺）" : np.mode === "arcade" ? "騎樓寬（沿店面，公尺）" : "店面寬度（公尺）"}</span><input type="number" step="0.1" id="np-w" value="${np.w}"></label><label class="fld"><span>${np.mode === "booth" ? "攤位深（公尺）" : np.mode === "cart" ? "場地深（公尺）" : np.mode === "arcade" ? "騎樓深（公尺）" : "店面深度（公尺）"}</span><input type="number" step="0.1" id="np-d" value="${np.d}"></label>${np.mode === "interior" || np.mode === "facade" || np.mode === "arcade" ? `<label class="fld"><span>${np.mode === "arcade" ? "騎樓淨高" : "室內高度"}（公尺）</span><input type="number" step="0.1" id="np-h" value="${np.h}"></label>` : ""}</div>
+    <div class="grid3"><label class="fld"><span>${np.mode === "booth" ? "攤位寬（公尺）" : np.mode === "cart" ? "場地寬（公尺）" : np.mode === "arcade" ? "騎樓寬（沿店面，公尺）" : "店面寬度（公尺）"}</span><input type="number" step="0.1" id="np-w" value="${np.w}"></label><label class="fld"><span>${np.mode === "booth" ? "攤位深（公尺）" : np.mode === "cart" ? "場地深（公尺）" : np.mode === "arcade" ? "騎樓深（公尺）" : "店面深度（公尺）"}</span><input type="number" step="0.1" id="np-d" value="${np.d}"></label>${np.mode === "interior" || np.mode === "arcade" ? `<label class="fld"><span>${np.mode === "arcade" ? "騎樓淨高" : "室內高度"}（公尺）</span><input type="number" step="0.1" id="np-h" value="${np.h}"></label>` : ""}</div>
     <p class="note">約 ${m2ToPing(area).toFixed(2)} 坪（${area.toFixed(2)} ㎡）。之後都可以在「空間」修改。</p>
   </div><div class="mfoot"><button class="btn" data-act="close-modal">取消</button><button class="btn primary" data-act="np-create">${icon("plus", 16)} 建立</button></div>`, (el) => {
     for (const id of ["np-w", "np-d", "np-h", "np-name", "np-kind"]) {
@@ -1433,7 +1490,7 @@ async function createProject(app: App) {
     const v = parseFloat($<HTMLInputElement>(`#np-${k}`)?.value ?? "");
     if (v > 0) (np as any)[k] = v;
   }
-  const mode: Mode = np.mode === "facade" ? "interior" : np.mode;
+  const mode: Mode = np.mode;
   const space = makeSpace(np.w, np.d, mode === "interior" || mode === "arcade" ? np.h : 3, mode === "interior");
   const p = makeProject(mode, np.kind, np.name, space);
   p.brand.nameZh = np.name;
