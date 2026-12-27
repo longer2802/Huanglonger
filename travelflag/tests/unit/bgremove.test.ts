@@ -58,3 +58,18 @@ describe('圖片去背（在裝置上處理）', () => {
     expect(opaqueBounds(p)).toBeNull()
   })
 })
+
+describe('手繪：裁成正方形並算出在旗面的位置', () => {
+  it('位置與大小對應畫的地方', async () => {
+    const { placeDrawing } = await import('../../src/components/DrawSheet')
+    const w = 300, h = 200
+    const data = new Uint8ClampedArray(w * h * 4)
+    for (let y = 40; y < 60; y++) for (let x = 100; x < 200; x++) data[(y * w + x) * 4 + 3] = 255 // 橫線 100×20
+    const p = placeDrawing({ data, width: w, height: h })!
+    expect(p.x).toBeCloseTo(0.5, 2)
+    expect(p.y).toBeCloseTo(0.25, 2)
+    expect(p.side).toBe(104)
+    expect(p.size).toBeCloseTo(104 / 200, 3)
+    expect(placeDrawing({ data: new Uint8ClampedArray(16), width: 2, height: 2 })).toBeNull()
+  })
+})

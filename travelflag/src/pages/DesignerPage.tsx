@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, Download, Eraser, ImagePlus, Redo2, Save, Star, Trash2, Type, Undo2, X } from 'lucide-react'
+import { ArrowLeft, Brush, BrushCleaning as ClearAll, Download, Eraser, ImagePlus, Redo2, Save, Star, Trash2, Type, Undo2, X } from 'lucide-react'
 import FlagImage from '../components/FlagImage'
 import BgRemoveSheet from '../components/BgRemoveSheet'
+import DrawSheet from '../components/DrawSheet'
 import { BGS, ICONS, PALETTE, POLES, SHAPES, defaultDesign, newFlag, rid, type Flag, type FlagDesign, type FlagLayer, type IconId } from '../flags/model'
 import { ICON_NODES } from '../flags/icons'
-import { flagPNG } from '../flags/render'
+import { flagPNG, flagSize, flagSVG } from '../flags/render'
 import { ACCEPT, processImage } from '../flags/image'
 import { assetMap, deleteFlag, getFlag, saveAsset, saveFlag, setDefaultFlag } from '../lib/repo'
 import { downloadBlob } from '../share/card'
 import { useApp } from '../store/app'
 import { refreshData } from '../hooks/useData'
 
-type Panel = 'shape' | 'bg' | 'icon' | 'text' | 'image' | 'pole'
+type Panel = 'shape' | 'bg' | 'icon' | 'text' | 'image' | 'draw' | 'pole'
 
 export default function DesignerPage() {
   const { id } = useParams()
@@ -26,6 +27,7 @@ export default function DesignerPage() {
   const [dirty, setDirty] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   /** 去背視窗：新上傳的檔案，或既有圖片圖層 */
+  const [drawing, setDrawing] = useState(false)
   const [cut, setCut] = useState<{ file: File } | { layerId: string; dataUrl: string } | null>(null)
 
   useEffect(() => {
@@ -56,6 +58,26 @@ export default function DesignerPage() {
   const removeLayer = (lid: string) => {
     apply({ ...d, layers: d.layers.filter((l) => l.id !== lid) })
     setSel(null)
+  }
+  /** 全部清除：移除所有圖層（圖示、文字、圖片、手繪）；形狀、背景、旗桿保留，可以按「復原」救回 */
+  const clearAll = () => {
+    if (!d.layers.length) return
+    if (!confirm(`清除旗子上全部 ${d.layers.length} 個圖層（圖示、文字、圖片、手繪）？\n形狀、背景和旗桿會保留，清除後也可以按「復原」救回。`)) return
+    apply({ ...d, layers: [] })
+    setSel(null)
+    notify('已清除全部圖層，可按左上「復原」救回', 'ok')
+  }
+  const addDrawing = async (file: File, place: { x: number; y: number; size: number }) => {
+    setDrawing(false)
+    try {
+      const a = await processImage(file)
+      await saveAsset(a)
+      setAssets((m) => ({ ...m, [a.id]: a.dataUrl }))
+      addLayer({ kind: 'image', asset: a.id, drawn: true, x: place.x, y: place.y, size: Math.min(1.6, Math.max(0.05, place.size)) })
+      notify('手繪已加到旗子上，可以再調整位置與大小', 'ok')
+    } catch (e) {
+      notify((e as Error).message, 'error')
+    }
   }
   const undo = () => {
     const prev = hist.past[hist.past.length - 1]
@@ -142,12 +164,17 @@ export default function DesignerPage() {
       </div>
 
       {d.layers.length > 0 && (
-        <div className="mx-3 mt-3 flex gap-1.5 overflow-x-auto" role="listbox" aria-label="圖層">
+        <div className="mx-3 mt-3 flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto" role="listbox" aria-label="圖層">
           {d.layers.map((l, i) => (
             <button key={l.id} role="option" aria-selected={sel === l.id} onClick={() => setSel(sel === l.id ? null : l.id)} className={`chip shrink-0 !py-1.5 ${sel === l.id ? '!bg-ocean !text-white' : ''}`}>
-              {i + 1}. {l.kind === 'text' ? `文字「${(l.text ?? '').slice(0, 6)}」` : l.kind === 'icon' ? `圖示 ${ICONS.find((x) => x.key === l.icon)?.label ?? ''}` : '圖片'}
+              {i + 1}. {l.kind === 'text' ? `文字「${(l.text ?? '').slice(0, 6)}」` : l.kind === 'icon' ? `圖示 ${ICONS.find((x) => x.key === l.icon)?.label ?? ''}` : l.drawn ? '手繪' : '圖片'}
             </button>
           ))}
+        </div>
+          <button className="chip shrink-0 !py-1.5 !text-red-700" onClick={clearAll} aria-label="全部清除">
+            <ClearAll size={14} /> 全部清除
+          </button>
         </div>
       )}
 
@@ -174,7 +201,7 @@ export default function DesignerPage() {
           )}
           <Range label="左右" v={layer.x} min={0} max={1} step={0.01} on={(x) => patchLayer(layer.id, { x })} />
           <Range label="上下" v={layer.y} min={0} max={1} step={0.01} on={(y) => patchLayer(layer.id, { y })} />
-          <Range label="大小" v={layer.size} min={0.08} max={1.1} step={0.01} on={(size) => patchLayer(layer.id, { size })} />
+          <Range label="大小" v={layer.size} min={0.08} max={1.6} step={0.01} on={(size) => patchLayer(layer.id, { size })} />
           <Range label="旋轉" v={layer.rotate ?? 0} min={-180} max={180} step={1} on={(rotate) => patchLayer(layer.id, { rotate })} />
           {layer.kind !== 'image' && <Colors value={layer.color ?? '#FFFFFF'} on={(color) => patchLayer(layer.id, { color })} />}
           {layer.kind === 'text' && (
@@ -203,6 +230,7 @@ export default function DesignerPage() {
             ['icon', '圖示'],
             ['text', '文字'],
             ['image', '圖片'],
+            ['draw', '手繪'],
             ['pole', '旗桿'],
           ] as [Panel, string][]
         ).map(([k, l]) => (
@@ -275,6 +303,14 @@ export default function DesignerPage() {
             <p className="mt-2 text-xs text-muted">上傳後可以先去背（在手機上處理，不上傳）；已加入的圖片，點選圖層後按「去背」。圖片會在你的裝置上壓縮；64KB 以內的小圖可以同步到雲端，較大的照片只存在這台裝置。不支援 SVG。</p>
           </>
         )}
+        {panel === 'draw' && (
+          <>
+            <button className="btn btn-ghost w-full" onClick={() => setDrawing(true)} disabled={d.layers.length >= 8}>
+              <Brush size={18} /> 開始手繪
+            </button>
+            <p className="mt-2 text-xs text-muted">用手指或觸控筆在旗面上畫：可選顏色、粗細、橡皮擦、上一步。畫完會變成一個圖層，可以再移動、縮放、旋轉或去背。在你的手機上處理，不會上傳。{d.layers.length >= 8 && '（已達 8 個圖層上限，請先刪除一些圖層）'}</p>
+          </>
+        )}
         {panel === 'pole' && (
           <div className="grid grid-cols-4 gap-2">
             {POLES.map((p) => (
@@ -322,6 +358,15 @@ export default function DesignerPage() {
           </>
         )}
       </div>
+      {drawing && (
+        <DrawSheet
+          flagW={flagSize(d.shape).w}
+          flagH={flagSize(d.shape).h}
+          guide={'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(flagSVG(d, assets, { pole: false, shadow: false, crop: true }))}
+          onDone={(f, p) => void addDrawing(f, p)}
+          onCancel={() => setDrawing(false)}
+        />
+      )}
       {cut && <BgRemoveSheet src={'file' in cut ? cut.file : cut.dataUrl} onDone={(f) => void finishCut(f)} onCancel={() => setCut(null)} keepOriginalLabel={'file' in cut ? '不去背，直接使用' : '取消'} />}
     </main>
   )

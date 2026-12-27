@@ -100,6 +100,40 @@ test.describe('TravelFlag', () => {
     await noHorizontalOverflow(page)
   })
 
+  test('手繪：畫一筆 → 加到旗子上成為「手繪」圖層；全部清除 → 復原救回', async ({ page }) => {
+    await page.goto('/designer')
+    await page.getByRole('tab', { name: '手繪' }).click()
+    await page.getByRole('button', { name: '開始手繪' }).click()
+    const dlg = page.getByRole('dialog', { name: '手繪' })
+    await expect(dlg.getByRole('button', { name: '加到旗子上' })).toBeDisabled()
+    await dlg.getByRole('button', { name: '畫筆顏色 #C8102E' }).click()
+    const b = (await page.getByTestId('draw-canvas').boundingBox())!
+    await page.mouse.move(b.x + b.width * 0.3, b.y + b.height * 0.3)
+    await page.mouse.down()
+    for (let i = 1; i <= 10; i++) await page.mouse.move(b.x + b.width * (0.3 + i * 0.04), b.y + b.height * (0.3 + i * 0.03))
+    await page.mouse.up()
+    const painted = await page.getByTestId('draw-canvas').evaluate((c: HTMLCanvasElement) => {
+      const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
+      let n = 0
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++
+      return n
+    })
+    expect(painted).toBeGreaterThan(500)
+    await dlg.getByRole('button', { name: '上一步' }).click()
+    await expect(dlg.getByRole('button', { name: '加到旗子上' })).toBeDisabled()
+    await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.5)
+    await dlg.getByRole('button', { name: '加到旗子上' }).click()
+    await expect(dlg).toBeHidden()
+    await expect(page.getByRole('option', { name: /手繪/ })).toBeVisible()
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: '全部清除' }).click()
+    await expect(page.getByRole('listbox', { name: '圖層' })).toBeHidden()
+    await page.getByRole('button', { name: '復原' }).click()
+    await expect(page.getByRole('option', { name: /手繪/ })).toBeVisible()
+    await expect(page.getByRole('option')).toHaveCount(3)
+    await noHorizontalOverflow(page)
+  })
+
   test('手動補登插旗：搜尋景點 → 確認 → 護照統計更新', async ({ page }) => {
     await mockWiki(page)
     await page.goto('/plant')

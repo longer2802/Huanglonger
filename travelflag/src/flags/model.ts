@@ -15,9 +15,11 @@ export interface FlagLayer {
   color?: string
   x: number // 0~1
   y: number
-  size: number // 相對旗面高度 0.1~1
+  size: number // 相對旗面高度 0.05~1.6（橫長的手繪可能超過 1）
   rotate?: number
   weight?: number
+  /** 手繪產生的圖片圖層（只影響圖層名稱顯示） */
+  drawn?: boolean
 }
 
 export interface FlagDesign {
@@ -141,7 +143,8 @@ export function sanitizeDesign(d: unknown): FlagDesign {
               color: typeof l.color === 'string' && isHex(l.color) ? l.color : '#FFFFFF',
               x: clamp(l.x, 0, 1, 0.5),
               y: clamp(l.y, 0, 1, 0.5),
-              size: clamp(l.size, 0.05, 1.2, 0.4),
+              size: clamp(l.size, 0.05, 1.6, 0.4),
+              drawn: l.drawn === true ? true : undefined,
               rotate: clamp(l.rotate, -180, 180, 0),
               weight: clamp(l.weight, 300, 900, 700),
             },

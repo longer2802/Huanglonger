@@ -72,7 +72,7 @@ function background(d: FlagDesign, w: number, h: number): { defs: string; body: 
 const FONTS = { sans: "'Inter','Noto Sans TC',system-ui,sans-serif", serif: "'Noto Serif TC',Georgia,serif", round: "'Arial Rounded MT Bold','Noto Sans TC',sans-serif" }
 
 /** 產生 SVG 字串；assets 為圖片 id → data URL */
-export function flagSVG(d: FlagDesign, assets: Record<string, string> = {}, opts: { pole?: boolean; shadow?: boolean } = {}): string {
+export function flagSVG(d: FlagDesign, assets: Record<string, string> = {}, opts: { pole?: boolean; shadow?: boolean; crop?: boolean } = {}): string {
   const { w, h } = flagSize(d.shape)
   const bg = background(d, w, h)
   const clip = shapePath(d.shape, w, h)
@@ -99,7 +99,9 @@ export function flagSVG(d: FlagDesign, assets: Record<string, string> = {}, opts
   const poleH = Math.max(h + 60, 260)
   const poleSvg = opts.pole === false ? '' : `<rect x="${FX - 10}" y="${FY - 8}" width="8" height="${poleH}" rx="4" fill="url(#p)"/><circle cx="${FX - 6}" cy="${FY - 10}" r="7" fill="${pole.color}"/>`
   const shadow = opts.shadow === false ? '' : ' filter="url(#s)"'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${VIEW.w} ${VIEW.h}" width="${VIEW.w}" height="${VIEW.h}"><defs>${bg.defs}<linearGradient id="p" x1="0" x2="1"><stop offset="0" stop-color="${pole.dark}"/><stop offset=".5" stop-color="${pole.color}"/><stop offset="1" stop-color="${pole.dark}"/></linearGradient><clipPath id="c"><path d="${clip}"/></clipPath><filter id="s" x="-10%" y="-10%" width="130%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-opacity=".25"/></filter></defs>${poleSvg}<g${shadow}><g clip-path="url(#c)">${bg.body}${layers}</g></g></svg>`
+  // crop：只輸出旗面範圍（手繪時當參考底圖）
+  const box = opts.crop ? `${FX} ${FY} ${w} ${h}" width="${w}" height="${h}` : `0 0 ${VIEW.w} ${VIEW.h}" width="${VIEW.w}" height="${VIEW.h}`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}"><defs>${bg.defs}<linearGradient id="p" x1="0" x2="1"><stop offset="0" stop-color="${pole.dark}"/><stop offset=".5" stop-color="${pole.color}"/><stop offset="1" stop-color="${pole.dark}"/></linearGradient><clipPath id="c"><path d="${clip}"/></clipPath><filter id="s" x="-10%" y="-10%" width="130%" height="140%"><feDropShadow dx="0" dy="4" stdDeviation="5" flood-opacity=".25"/></filter></defs>${poleSvg}<g${shadow}><g clip-path="url(#c)">${bg.body}${layers}</g></g></svg>`
 }
 
 /** SVG → 透明 PNG（canvas） */

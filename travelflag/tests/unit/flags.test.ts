@@ -33,7 +33,7 @@ describe('旗幟', () => {
     expect(c.layers[0].text).toHaveLength(24)
     expect(c.layers[0].x).toBe(1)
     expect(c.layers[0].y).toBe(0)
-    expect(c.layers[0].size).toBe(1.2)
+    expect(c.layers[0].size).toBe(1.6) // 上限 1.6（橫長的手繪需要超過旗面高度）
   })
   it('六種形狀都能產生 SVG', () => {
     for (const shape of ['rect', 'square', 'triangle', 'swallowtail', 'shield', 'badge'] as const) {
