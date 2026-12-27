@@ -11,6 +11,7 @@ import { icon } from "./icons";
 import { esc } from "./util";
 import { isMobile } from "../render/scene3d";
 import { closePlaceAlert } from "./assist";
+import { openStudio, studio } from "./frontstudio";
 import type { Mode } from "../core/types";
 
 export type StepKey = "plan" | "3d" | "facade" | "export";
@@ -46,6 +47,7 @@ export function renderStepBar(app: App) {
 /** 切換步驟 */
 export function goStep(app: App, k: StepKey) {
   closePlaceAlert();
+  if (k !== "facade") studio.hide();
   if ((k === "3d" || k === "facade" || k === "export") && !app.p.handoff) return openHandoff(app, k);
   app.step = k;
   const desk = !isMobile();
@@ -68,12 +70,15 @@ export function goStep(app: App, k: StepKey) {
     app.setRail();
     app.s3?.setPreset("front");
     app.renderCamBar();
-    if (app.panel !== "facade") app.openPanel("facade");
+    // 室內店面：外觀步驟直接進入「正面設計」（點選替換素材），完成後再看 3D
+    if (openStudio(app)) app.closeDrawer();
+    else if (app.panel !== "facade") app.openPanel("facade");
   } else {
     app.setRail();
     if (app.panel !== "export") app.openPanel("export");
   }
   renderStepBar(app);
+  app.updateStudioBtn();
 }
 
 /** 交接清單：2D 只有長寬，交接時確認高度與離地高度，並列出空間檢查結果 */

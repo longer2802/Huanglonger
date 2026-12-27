@@ -12,6 +12,7 @@ import { spec } from "../core/catalog";
 import { CART_STYLES, CANOPY_NAMES, ARCADE_LAYOUTS, applyArcadeLayout, applyCartStyle, arcadeZone, canopyOf, fitChildren, cartStyle, cartTotalH, isCart, walkway } from "../core/arcade";
 import { icon } from "./icons";
 import { goStep } from "./steps";
+import { openStudio, studioAvailable } from "./frontstudio";
 import { esc } from "./util";
 import type { SObj } from "../core/types";
 
@@ -138,7 +139,8 @@ export function facadePanel(app: App) {
   } else {
     body = sec("攤車款式與設計", cartSection(app)) + (mode === "cart" ? sec("周邊擺設", `<div class="chips">${["minifridge", "cooler", "foldtable", "plasticstool", "umbrella", "flag", "queue"].map((t) => `<button class="chip" data-act="add" data-k="${t}">${icon("plus", 14)}${spec(t).name}</button>`).join("")}</div>`) : "");
   }
-  return `${head(title, "改好的外觀會即時顯示在 3D 模擬圖")}<div class="dbody">${body}
+  const fs = studioAvailable(app) ? `<button class="fs-open" data-act="front-studio">${icon("store", 22)}<span><b>正面設計</b><small>點選招牌、遮雨棚、門牌、盆栽，直接替換素材</small></span>${icon("chevr", 18)}</button>` : "";
+  return `${head(title, "改好的外觀會即時顯示在 3D 模擬圖")}<div class="dbody">${fs}${body}
   <div class="row"><button class="btn" data-act="cam" data-k="front">${icon("store", 16)} 正面看</button><button class="btn" data-act="cam" data-k="iso">${icon("cube", 16)} 鳥瞰</button><button class="btn" data-act="daynight" data-k="${app.s3?.night ? "day" : "night"}">${icon(app.s3?.night ? "sun" : "moon", 16)} ${app.s3?.night ? "白天" : "夜晚"}</button></div>
   </div>`;
 }
@@ -207,7 +209,7 @@ function frontEdge(app: App) {
   return edges(poly).filter((e) => Math.abs(e.a[1] - b.maxZ) < 0.01 && Math.abs(e.b[1] - b.maxZ) < 0.01).sort((a, c) => c.len - a.len)[0];
 }
 
-function applyFront(app: App, key: string) {
+export function applyFront(app: App, key: string) {
   const s = app.s;
   const e = frontEdge(app);
   if (!e) return app.toast("找不到店面正面的牆。", "warn");
@@ -243,7 +245,7 @@ function applyFront(app: App, key: string) {
   app.toast("已套用店面門面。", "ok");
 }
 
-function setSign(app: App, style: string) {
+export function setSign(app: App, style: string) {
   const s = app.s;
   let sign = s.objects.find((o) => o.type === "sign");
   app.mutate(() => {
@@ -259,7 +261,7 @@ function setSign(app: App, style: string) {
   });
 }
 
-function toggleAwning(app: App) {
+export function toggleAwning(app: App) {
   const s = app.s;
   const a = s.objects.find((o) => o.type === "awning");
   app.mutate(() => {
@@ -309,6 +311,12 @@ export const FACADE_ACTIONS: Record<string, (app: App, el: HTMLElement) => void>
   "fa-sign": (app, el) => setSign(app, el.dataset.k!),
   "fa-awning": (app) => toggleAwning(app),
   "select-obj": (app, el) => app.select(el.dataset.k!),
+  "front-studio": (app) => {
+    if (!app.p.handoff) return goStep(app, "facade");
+    if (app.step !== "facade") goStep(app, "facade");
+    else openStudio(app);
+    app.updateStudioBtn();
+  },
   "open-facade": (app) => {
     if (!app.p.handoff) return app.openPanel("facade");
     goStep(app, "facade");

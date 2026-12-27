@@ -298,3 +298,16 @@ describe("擺放提醒：實際尺寸可能有落差", () => {
     expect(placementNotes(s, [f.id]).map((n) => n.title)).toContain("高度還沒確認");
   });
 });
+
+describe("正面設計的新素材", () => {
+  it("門牌、外牆燈會貼到店面正面外牆；腳踏墊放在地上", () => {
+    const { s } = blank(4, 8);
+    const dp = add(s, "doorplate", 1, 8.3);
+    const lp = add(s, "outlamp", 2, 8.3);
+    const mat = add(s, "doormat", 1, 8.5);
+    expect(dp.props?.wall).toBeDefined();
+    expect(lp.props?.wall).toBe(dp.props?.wall);
+    expect(dp.z).toBeGreaterThan(8);
+    expect(mat.y).toBe(0);
+  });
+});

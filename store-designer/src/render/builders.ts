@@ -143,6 +143,97 @@ function cabinetBase(g: THREE.Group, o: SObj, m: THREE.Material, h: number, door
   }
 }
 
+/** 盆栽款式：虎尾蘭、橄欖樹、花槽 */
+function plantVariant(o: SObj, ctx: BuildCtx, v: string) {
+  const g = new THREE.Group();
+  const potM = mat("paint", { color: o.color || (v === "flower" ? "#8a6440" : "#e8dfcf"), rough: 0.85 });
+  const soil = mat("paint", { color: "#5a4632" });
+  const leaf = mat("paint", { color: "#4f7f5c", rough: 0.85 });
+  const leaf2 = mat("paint", { color: "#7fae7d", rough: 0.85 });
+  if (v === "flower") {
+    const ph = Math.min(0.35, o.h * 0.55);
+    Bb(g, o.w, ph, o.d, v === "flower" && !o.color ? wood(ctx, "#8a6440", true) : potM, 0, 0, 0, 0.01);
+    B(g, o.w - 0.04, 0.02, o.d - 0.04, soil, 0, ph - 0.01, 0);
+    const cols = [o.color2 || "#e8728a", "#f2c14e", "#ffffff", "#b07cc6"];
+    const n = Math.max(4, Math.round(o.w / 0.1));
+    for (let i = 0; i < n; i++)
+      for (const r of [-1, 1]) {
+        const x = -o.w / 2 + 0.06 + ((o.w - 0.12) * (i + 0.5)) / n;
+        const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.06, 0), leaf);
+        l.position.set(x, ph + 0.05, (r * o.d) / 5);
+        l.userData.ownGeo = true;
+        g.add(l);
+        const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.035, 0), mat("paint", { color: cols[(i + (r > 0 ? 1 : 0)) % cols.length], rough: 0.7 }));
+        f.position.set(x + 0.02, ph + Math.min(0.2, o.h - ph - 0.03), (r * o.d) / 6);
+        f.userData.ownGeo = true;
+        g.add(f);
+      }
+    return g;
+  }
+  const r = Math.min(o.w, o.d) / 2;
+  const potH = v === "tree" ? Math.min(0.5, o.h * 0.28) : Math.min(0.38, o.h * 0.35);
+  if (v === "tree") Bb(g, r * 1.4, potH, r * 1.4, potM, 0, 0, 0, 0.02);
+  else C(g, r * 0.72, r * 0.6, potH, potM, 0, 0, 0, 20);
+  C(g, r * 0.62, r * 0.62, 0.02, soil, 0, potH - 0.025, 0, 16);
+  if (v === "tall") {
+    // 虎尾蘭：直立的長葉片
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const hh = (o.h - potH) * (0.6 + ((i * 7) % 4) * 0.12);
+      const b = B(g, 0.05, hh, 0.012, i % 2 ? leaf : leaf2, Math.cos(a) * r * 0.3, potH + hh / 2, Math.sin(a) * r * 0.3);
+      b.rotation.set(Math.sin(a) * 0.12, a, Math.cos(a) * 0.12);
+    }
+    return g;
+  }
+  // 橄欖樹：樹幹＋小圓樹冠
+  const trunkH = (o.h - potH) * 0.55;
+  C(g, 0.025, 0.035, trunkH, mat("paint", { color: "#6b5236" }), 0, potH, 0, 8);
+  const crownR = Math.max(0.2, r * 0.9);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    const l = new THREE.Mesh(new THREE.IcosahedronGeometry(crownR * (0.45 + (i % 3) * 0.08), 0), i % 2 ? leaf : mat("paint", { color: "#8aa36f", rough: 0.85 }));
+    l.position.set(Math.cos(a) * crownR * 0.5, potH + trunkH + crownR * (0.4 + (i % 2) * 0.35), Math.sin(a) * crownR * 0.5);
+    l.castShadow = true;
+    l.userData.ownGeo = true;
+    g.add(l);
+  }
+  return g;
+}
+
+/** 菜單立牌款式：畫架、直立看板 */
+function menuVariant(o: SObj, ctx: BuildCtx, v: string) {
+  const g = new THREE.Group();
+  const { w, h } = o;
+  const m = wood(ctx, o.color || "#6e4f36", true);
+  if (v === "easel") {
+    for (const sx of [-1, 1]) {
+      const leg = B(g, 0.03, h, 0.03, m, sx * w * 0.38, h / 2, 0.05);
+      leg.rotation.z = sx * 0.12;
+      leg.rotation.x = -0.12;
+    }
+    const back = B(g, 0.03, h * 0.95, 0.03, m, 0, h * 0.47, -0.12);
+    back.rotation.x = 0.28;
+    const bh = h * 0.55;
+    Bb(g, w, 0.03, 0.08, m, 0, h * 0.28, 0.08);
+    Bb(g, w * 0.92, bh, 0.02, mat("paint", { color: "#2b3a33", rough: 0.9 }), 0, h * 0.3, 0.07, 0.01);
+    frontTexture(g, o, ctx, w * 0.86, bh * 0.92, h * 0.3 + bh / 2, 0.083);
+    return g;
+  }
+  // 直立看板：底座＋整片板子
+  Bb(g, w * 0.9, 0.05, Math.max(0.25, o.d * 0.6), BLACK(), 0, 0, 0, 0.01);
+  Bb(g, w, h - 0.05, 0.03, surface("paint", o.color2 || "#f7f3ea"), 0, 0.05, 0, 0.01);
+  if (!frontTexture(g, o, ctx, w - 0.06, h - 0.15, 0.05 + (h - 0.05) / 2, 0.018)) {
+    const t = ctx.signTex({ ...o, w: w - 0.06, h: (h - 0.05) * 0.35, props: { style: "flat", text: o.props?.text || ctx.brand.nameZh, sub: o.props?.sub ?? "今日菜單", logo: "none", border: false } });
+    if (t) {
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.06, (h - 0.05) * 0.35), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
+      pl.position.set(0, h - (h - 0.05) * 0.22, 0.017);
+      pl.userData.ownGeo = pl.userData.ownMat = true;
+      g.add(pl);
+    }
+  }
+  return g;
+}
+
 const builders: Record<string, Builder> = {
   griddle(o) {
     const g = new THREE.Group();
@@ -761,7 +852,9 @@ const builders: Record<string, Builder> = {
     mh.position.y = r - Math.cos(2.2) * r * -0.33;
     return g;
   },
-  plant(o) {
+  plant(o, ctx) {
+    const v = o.props?.variant;
+    if (v === "tall" || v === "tree" || v === "flower") return plantVariant(o, ctx, v);
     const g = new THREE.Group();
     const r = Math.min(o.w, o.d) / 2;
     const potH = Math.min(0.4, o.h * 0.32);
@@ -858,6 +951,25 @@ const builders: Record<string, Builder> = {
   },
   bladesign(o, ctx) {
     const g = new THREE.Group();
+    if (o.props?.variant === "square" || o.props?.variant === "vertical") {
+      // 方形／直式側招：垂直於牆面的燈箱
+      const w = o.w, h = o.h;
+      Bb(g, 0.03, 0.03, 0.12, BLACK(), 0, h - 0.06, -0.02);
+      const box = B(g, 0.08, h, w, mat("paint", { color: o.color || ctx.brand.primary }), 0, h / 2, w / 2 + 0.1);
+      void box;
+      const t = ctx.signTex({ ...o, w, h, props: { ...(o.props ?? {}), style: "flat", logo: o.props?.variant === "vertical" ? "top" : o.props?.logo } });
+      if (t) {
+        const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, emissive: new THREE.Color(ctx.night ? "#ffffff" : "#000"), emissiveMap: t, emissiveIntensity: ctx.night ? 0.8 : 0 });
+        for (const sx of [-1, 1]) {
+          const pl = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.94, h * 0.94), m);
+          pl.position.set(sx * 0.042, h / 2, w / 2 + 0.1);
+          pl.rotation.y = (sx * Math.PI) / 2;
+          pl.userData.ownGeo = true;
+          g.add(pl);
+        }
+      }
+      return g;
+    }
     const r = Math.min(o.w, o.h) / 2;
     // 側招牌垂直於牆面（沿著正面方向伸出）
     Bb(g, 0.03, 0.03, r * 0.5, BLACK(), 0, o.h - 0.04, -0.05);
@@ -878,6 +990,8 @@ const builders: Record<string, Builder> = {
     return g;
   },
   menuboard(o, ctx) {
+    const v = o.props?.variant;
+    if (v === "easel" || v === "standee") return menuVariant(o, ctx, v);
     const g = new THREE.Group();
     const { w, d, h } = o;
     const m = wood(ctx, o.color || "#6e4f36", true);
@@ -901,17 +1015,35 @@ const builders: Record<string, Builder> = {
   awning(o, ctx) {
     const g = new THREE.Group();
     const { w, d, h } = o;
+    const v = o.props?.variant ?? "stripe";
     const c1 = o.color || ctx.brand.primary;
-    const c2 = o.color2 || "#ffffff";
+    const c2 = v === "solid" || v === "scallop" ? c1 : o.color2 || "#ffffff";
+    if (v === "box") {
+      // 平板雨遮：金屬框＋平頂，兩支斜拉桿
+      const m = surface(o.material || "metal-matte", c1);
+      Bb(g, w, 0.12, d, m, 0, h - 0.12, 0, 0.01);
+      B(g, w - 0.04, 0.01, d - 0.04, GLOW("#fff4d6", ctx.night ? 0.9 : 0.05), 0, h - 0.125, 0);
+      for (const sx of [-1, 1]) {
+        const len = Math.hypot(d * 0.9, 0.5);
+        const rod = Cz(g, 0.008, len, BLACK(), sx * (w / 2 - 0.15), h + 0.25 - 0.06, -d / 2 + (d * 0.9) / 2);
+        rod.rotation.x = Math.atan2(0.5, d * 0.9);
+      }
+      return g;
+    }
     const n = Math.max(4, Math.round(w / 0.3));
     const slope = Math.atan2(h, d);
     const len = Math.hypot(h, d);
     for (let i = 0; i < n; i++) {
       const strip = B(g, w / n, 0.012, len, surface("fabric", i % 2 ? c2 : c1), -w / 2 + (i + 0.5) * (w / n), h / 2, 0);
       strip.rotation.x = slope;
-      // 前緣波浪布
-      const v = B(g, w / n, 0.16, 0.008, surface("fabric", i % 2 ? c2 : c1), -w / 2 + (i + 0.5) * (w / n), -0.08, d / 2);
-      void v;
+      // 前緣垂布（波浪邊用半圓）
+      if (v === "scallop") {
+        const sc = new THREE.Mesh(new THREE.CircleGeometry(w / n / 2, 16, Math.PI, Math.PI), surface("fabric", c1));
+        (sc.material as THREE.Material).side = THREE.DoubleSide;
+        sc.position.set(-w / 2 + (i + 0.5) * (w / n), 0.0, d / 2 + 0.002);
+        sc.userData.ownGeo = true;
+        g.add(sc);
+      } else B(g, w / n, 0.16, 0.008, surface("fabric", i % 2 ? c2 : c1), -w / 2 + (i + 0.5) * (w / n), -0.08, d / 2);
     }
     for (const sx of [-1, 1]) {
       const arm = B(g, 0.02, 0.02, len, BLACK(), sx * (w / 2 - 0.02), h / 2 - 0.02, 0);
@@ -939,6 +1071,85 @@ const builders: Record<string, Builder> = {
     umb.castShadow = true;
     umb.userData.ownGeo = true;
     g.add(umb);
+    return g;
+  },
+  doorplate(o, ctx) {
+    const g = new THREE.Group();
+    const v = o.props?.variant ?? "rect";
+    const { w, h } = o;
+    const d = Math.max(0.015, o.d);
+    const base = v === "wood" ? wood(ctx, o.color || "#8a6440", true) : v === "metal" ? mat("steel", { color: o.color || "#c9ccce", rough: 0.3 }) : mat("paint", { color: o.color || ctx.brand.primary, rough: 0.5 });
+    if (v === "round") {
+      const disc = Cz(g, Math.min(w, h) / 2, d, base, 0, h / 2, 0, 36);
+      void disc;
+    } else Bb(g, w, h, d, base, 0, 0, 0, Math.min(0.02, h * 0.1));
+    const t = ctx.signTex({ ...o, props: { style: v === "round" ? "round" : "flat", text: o.props?.text || "1 號", sub: o.props?.sub ?? "", bg: o.props?.bg ?? (v === "wood" ? "#8a6440" : v === "metal" ? "#c9ccce" : o.color || ctx.brand.primary), fg: o.props?.fg ?? (v === "metal" ? "#2b2b2b" : "#ffffff"), logo: "none", border: v !== "wood" } });
+    if (t) {
+      const pl = new THREE.Mesh(v === "round" ? new THREE.CircleGeometry(Math.min(w, h) / 2 - 0.01, 36) : new THREE.PlaneGeometry(w - 0.02, h - 0.02), new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 }));
+      pl.position.set(0, h / 2, d / 2 + 0.002);
+      pl.userData.ownGeo = pl.userData.ownMat = true;
+      g.add(pl);
+    }
+    return g;
+  },
+  outlamp(o, ctx) {
+    const g = new THREE.Group();
+    const v = o.props?.variant ?? "gooseneck";
+    const c = o.color || "#1f2321";
+    const m = mat("paint", { color: c, rough: 0.4, metal: 0.3 });
+    const bulb = (x: number, y: number, z: number, r = 0.035) => {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), GLOW("#fff1c9", ctx.night ? 1.4 : 0.4));
+      b.position.set(x, y, z);
+      b.userData.ownGeo = true;
+      g.add(b);
+    };
+    if (v === "lantern") {
+      Bb(g, 0.02, 0.02, 0.12, m, 0, o.h - 0.03, -o.d / 2 + 0.06);
+      const l = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 12), GLOW(o.color2 || "#c8382d", ctx.night ? 1.0 : 0.25));
+      l.scale.y = 1.25;
+      l.position.set(0, o.h * 0.45, 0);
+      l.userData.ownGeo = true;
+      g.add(l);
+      C(g, 0.06, 0.06, 0.03, m, 0, o.h * 0.45 + 0.15, 0, 12);
+      C(g, 0.06, 0.06, 0.03, m, 0, o.h * 0.45 - 0.18, 0, 12);
+    } else if (v === "globe") {
+      Bb(g, 0.1, 0.1, 0.03, m, 0, o.h * 0.3, -o.d / 2 + 0.015);
+      Cz(g, 0.012, o.d * 0.5, m, 0, o.h * 0.45, -o.d * 0.2);
+      bulb(0, o.h * 0.5, o.d * 0.05, 0.11);
+    } else if (v === "bar") {
+      // 洗牆燈條：沿牆的細長燈
+      Bb(g, o.w, 0.05, 0.06, m, 0, o.h - 0.05, -o.d / 2 + 0.04);
+      B(g, o.w - 0.02, 0.008, 0.04, GLOW("#fff1c9", ctx.night ? 1.3 : 0.3), 0, o.h - 0.055, -o.d / 2 + 0.04);
+    } else {
+      // 鵝頸燈：從牆面伸出、往下照招牌
+      Bb(g, 0.1, 0.1, 0.03, m, 0, o.h - 0.1, -o.d / 2 + 0.015);
+      const arm = new THREE.Mesh(new THREE.TorusGeometry(o.d * 0.45, 0.012, 6, 16, Math.PI / 2), m);
+      arm.rotation.y = Math.PI / 2;
+      arm.position.set(0, o.h - 0.05 - o.d * 0.45, -o.d / 2 + 0.03);
+      arm.userData.ownGeo = true;
+      g.add(arm);
+      const shade = C(g, 0.03, 0.1, 0.1, m, 0, o.h * 0.25, o.d * 0.4, 18);
+      void shade;
+      bulb(0, o.h * 0.25 + 0.01, o.d * 0.4);
+    }
+    g.userData.light = { y: o.h * 0.3, intensity: 0.5 };
+    return g;
+  },
+  doormat(o, ctx) {
+    const g = new THREE.Group();
+    const v = o.props?.variant ?? "plain";
+    const c = o.color || (v === "coir" ? "#b08a55" : "#4a4038");
+    Bb(g, o.w, Math.max(0.008, o.h), o.d, mat("fabric", { color: c, rough: 0.95 }), 0, 0, 0, 0.004);
+    if (v === "logo") {
+      const t = ctx.signTex({ ...o, w: o.w, h: o.d, props: { style: "flat", text: o.props?.text || ctx.brand.nameZh, sub: "", bg: c, fg: o.color2 || "#f1e9d8", logo: "none", border: true } });
+      if (t) {
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(o.w * 0.96, o.d * 0.94), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+        pl.rotation.x = -Math.PI / 2;
+        pl.position.y = Math.max(0.008, o.h) + 0.001;
+        pl.userData.ownGeo = pl.userData.ownMat = true;
+        g.add(pl);
+      }
+    }
     return g;
   },
   cart: buildCart,

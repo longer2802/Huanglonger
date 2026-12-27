@@ -16,6 +16,7 @@ import { renderPanel, bindPanel, PANELS, type PanelKey } from "./panels";
 import { renderProps } from "./props";
 import { showTutorial } from "./tutorial";
 import { goStep, renderStepBar, type StepKey } from "./steps";
+import { studio, studioAvailable } from "./frontstudio";
 
 export type ViewMode = "2d" | "3d" | "split";
 
@@ -150,6 +151,7 @@ export class App {
   <section class="pane pane3d" id="pane3d" aria-label="3D 立體圖">
     <div class="pane-tag">3D 立體圖</div>
     <div class="cam-bar" id="cam-bar"></div>
+    <button class="fs-reopen" id="fs-reopen" data-act="front-studio" hidden></button>
     <div class="walkpad" id="walkpad" hidden>
       <button data-act="walk" data-k="f">${icon("chevu", 22)}</button>
       <div><button data-act="walk" data-k="l">${icon("chevl", 22)}</button><button data-act="walk" data-k="b">${icon("chevd", 22)}</button><button data-act="walk" data-k="r">${icon("chevr", 22)}</button></div>
@@ -219,6 +221,7 @@ export class App {
 
   open(p: Project) {
     closePlaceAlert();
+    studio.hide();
     closeMenu();
     this.p = p;
     this.sel = null;
@@ -241,6 +244,7 @@ export class App {
   // ───────── 更新
 
   refreshAll() {
+    if (studio.open) studio.refresh();
     $("#proj-name").textContent = this.p.name;
     this.p2.selected = this.selIds();
     this.p2.opts.grid = this.settings.grid;
@@ -259,6 +263,7 @@ export class App {
 
   /** 資料變動後：同步 2D、3D、屬性面板，排程分析與儲存 */
   changed(opts: { light?: string[]; panel?: boolean; fields?: boolean } = {}) {
+    if (studio.open) studio.refresh();
     this.p2.selected = this.selIds();
     this.p2.render();
     if (this.s3) {
@@ -853,6 +858,11 @@ export class App {
   // ───────── 面板
 
   openPanel(k: PanelKey | null) {
+    // 打開任何面板時先離開「正面設計」，面板才不會被蓋住
+    if (k && studio.open) {
+      studio.hide();
+      this.updateStudioBtn();
+    }
     this.panel = this.panel === k ? null : k;
     for (const b of document.querySelectorAll<HTMLElement>(".rail-btn")) b.classList.toggle("on", b.dataset.panel === this.panel);
     this.renderDrawer();
@@ -965,6 +975,14 @@ export class App {
   }
 
   // ───────── 攝影機列、狀態列
+
+  /** 3D 畫面上的「正面設計」按鈕（外觀步驟、工作室關著時） */
+  updateStudioBtn() {
+    const b = document.getElementById("fs-reopen");
+    if (!b) return;
+    b.hidden = this.step !== "facade" || studio.open || !studioAvailable(this);
+    b.innerHTML = `${icon("store", 18)}<span>正面設計・換素材</span>`;
+  }
 
   renderCamBar() {
     const el = $("#cam-bar");

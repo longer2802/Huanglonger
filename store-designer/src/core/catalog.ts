@@ -105,6 +105,9 @@ export const CATALOG: CatItem[] = [
   { type: "bladesign", name: "圓形側招牌", cat: "裝潢物件", w: 0.6, d: 0.08, h: 0.6, mount: "facade", y: 2.3, kw: "側招" },
   { type: "menuboard", name: "立牌菜單", cat: "裝潢物件", w: 0.6, d: 0.5, h: 1.2, mount: "floor", surface: true, kw: "A字板 黑板" },
   { type: "awning", name: "遮雨棚", cat: "裝潢物件", w: 3.0, d: 1.0, h: 0.45, mount: "facade", y: 2.2, kw: "雨遮" },
+  { type: "doorplate", name: "門牌", cat: "裝潢物件", w: 0.36, d: 0.02, h: 0.24, mount: "facade", y: 1.55, kw: "門牌 號碼 營業時間 招牌" },
+  { type: "outlamp", name: "外牆燈", cat: "裝潢物件", w: 0.3, d: 0.4, h: 0.35, mount: "facade", y: 2.6, kw: "招牌燈 鵝頸燈 壁燈 燈籠" },
+  { type: "doormat", name: "腳踏墊", cat: "裝潢物件", w: 0.9, d: 0.6, h: 0.015, mount: "floor", color: "#4a4038", kw: "地墊 門墊" },
   { type: "outtable", name: "戶外座位", cat: "裝潢物件", w: 0.7, d: 0.7, h: 0.75, mount: "floor", seats: 2, kw: "陽傘 戶外桌" },
   // ── 攤車與市集
   { type: "cart", name: "攤車", cat: "攤車與市集", w: 1.8, d: 0.9, h: 0.95, mount: "floor", platform: true, solid: true, kw: "攤車 餐車" , opBack: true },
@@ -134,7 +137,7 @@ export const CAT_MAP = new Map(CATALOG.map((c) => [c.type, c]));
 export const spec = (type: string): CatItem => CAT_MAP.get(type) ?? (CAT_MAP.get("custom") as CatItem);
 
 export const isZone = (type: string) => type.startsWith("zone-");
-export const isLight = (type: string) => ["pendant", "track", "walllamp", "stringlights"].includes(type);
+export const isLight = (type: string) => ["pendant", "track", "walllamp", "stringlights", "outlamp"].includes(type);
 export const isSeat = (type: string) => (spec(type).seats ?? 0) > 0;
 export const isTable = (type: string) => ["table1", "table2", "table4", "longtable", "bar", "outtable", "booth-table"].includes(type);
 

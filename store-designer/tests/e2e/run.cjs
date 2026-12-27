@@ -573,30 +573,68 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
   });
 
   // 19
-  await step("19", "店面外觀：外牆、門面範本、招牌、騎樓柱子", "UI：示範店 → 交接到 3D → ③ 店面外觀 → 改外牆顏色、套用「鐵捲門開放式」、換立體字招牌、打開騎樓", async () => {
+  await step("19", "店面外觀：正面設計（點選替換素材）、騎樓", "UI：示範店 → 交接到 3D → ③ 店面外觀（自動進入正面設計）→ 點外牆換顏色、套用「鐵捲門開放式」、點招牌換立體字、點盆栽換橄欖樹、加入門牌 → 完成看 3D → 外觀面板打開騎樓", async () => {
     await freshDemo(page, "艾格森蛋餅");
     await page.click("[data-act=step][data-k=facade]");
     await waitIdle(page, 600);
-    await shot(page, "19_facade_before.png");
-    await page.$eval("[data-in='fa.wallColor']", (el) => { el.value = "#5b6b63"; el.dispatchEvent(new Event("change", { bubbles: true })); });
-    await page.click("[data-act=fa-front][data-k=shutter]");
-    await page.click("[data-act=fa-sign][data-k=letters]");
+    const studioOpen = await page.locator("#fstudio").isVisible();
+    await shot(page, "19_front_studio.png");
+    const tapEl = async (id) => {
+      const bb = await page.locator(`.fs-el[data-id="${id}"]`).first().boundingBox();
+      await page.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+      await page.waitForTimeout(250);
+    };
+    const ids = await st(page, () => { const s = window.__app.s; return { sign: s.objects.find((o) => o.type === "sign").id, plant: s.objects.find((o) => o.type === "plant" && o.z > 8).id }; });
+    // 外牆
+    await page.click('[data-fs="sel"][data-k="@wall"]');
+    await page.click('[data-fs="wallcolor"][data-k="#3a3f3c"]');
+    await page.click('[data-fs="desel"]');
+    // 門面範本
+    await page.click('[data-fs="preset"][data-k="shutter"]');
+    // 招牌：點畫面上的招牌 → 換立體字、改文字
+    await tapEl(ids.sign);
+    const sheetTitle = await page.locator(".fs-sh-head b").innerText();
+    await page.click('.fs-card[data-fs="variant"][data-k="letters"]');
+    await shot(page, "19_front_sign_variants.png");
+    await page.fill('[data-fsin="p.text"]', "艾格森早午餐");
+    await page.locator('[data-fsin="p.text"]').blur();
+    await page.waitForTimeout(200);
+    // 盆栽 → 橄欖樹
+    await tapEl(ids.plant);
+    await page.click('.fs-card[data-fs="variant"][data-k="tree"]');
+    await page.click('[data-fs="desel"]');
+    // 加入門牌
+    await page.click('[data-fs="add"][data-k="doorplate"]');
+    await page.waitForTimeout(250);
+    if (await page.locator("#place-alert").isVisible()) await page.locator('#place-alert [data-pa="close"]').first().click();
+    await shot(page, "19_front_added.png");
+    const r = await st(page, (ids) => {
+      const a = window.__app;
+      const f = a.s.facade;
+      const sh = a.s.objects.find((o) => o.type === "shutter");
+      const sign = a.s.objects.find((o) => o.id === ids.sign);
+      const plant = a.s.objects.find((o) => o.id === ids.plant);
+      const dp = a.s.objects.find((o) => o.type === "doorplate");
+      const front = a.s.objects.filter((o) => ["glassdoor", "bigwindow", "takeout"].includes(o.type)).length;
+      return { wall: f.wallColor, shutter: !!sh, front, sign: sign.props.style, text: sign.props.text, plant: plant.props?.variant, plantH: plant.h, dp: !!dp, dpWall: dp && dp.props?.wall };
+    }, ids);
+    // 完成 → 3D
+    await page.click('[data-fs="done"]');
+    await waitIdle(page, 900);
+    const r3 = await st(page, (ids) => { const a = window.__app; const dp = a.s.objects.find((o) => o.type === "doorplate"); return { closed: document.getElementById("fstudio").hidden, view: a.view, preset: a.s3.preset, has3d: [ids.sign, ids.plant, dp.id].every((id) => a.s3.objs.has(id)), btn: !document.getElementById("fs-reopen").hidden }; }, ids);
+    await shot(page, "19_front_3d.png");
+    // 騎樓等進階設定仍在外觀面板
+    await panel(page, "facade");
     await page.check("[data-in='fa.arcade']");
     await waitIdle(page, 400);
     await page.selectOption("[data-in='fa.upper']", "2");
     await waitIdle(page, 900);
-    const r = await st(page, () => {
-      const a = window.__app;
-      const f = a.s.facade;
-      const sh = a.s.objects.find((o) => o.type === "shutter");
-      const front = a.s.objects.filter((o) => ["glassdoor", "bigwindow", "takeout"].includes(o.type)).length;
-      return { wall: f.wallColor, shutter: !!sh && a.s3.objs.has(sh.id), front, sign: a.s.objects.find((o) => o.type === "sign").props.style, arcade: f.arcade, outside: a.s.space.outside, pillars: document.querySelectorAll("#pane2d .pillar2d").length, upper: f.upper };
-    });
-    await shot(page, "19_facade_after_front.png");
+    const r4 = await st(page, () => { const a = window.__app; const f = a.s.facade; return { arcade: f.arcade, outside: a.s.space.outside, pillars: document.querySelectorAll("#pane2d .pillar2d").length, upper: f.upper }; });
     await st(page, () => window.__app.s3.setPreset("iso", false));
     await waitIdle(page, 900);
     await shot(page, "19_facade_after_iso.png");
-    return { ok: r.wall === "#5b6b63" && r.shutter && r.front === 0 && r.sign === "letters" && r.arcade && r.outside >= 3 && r.pillars >= 2 && r.upper === 2, detail: `外牆 ${r.wall}；鐵捲門已加入且有 3D 模型＝${r.shutter}，原本前方門窗剩 ${r.front} 個；招牌樣式 ${r.sign}；騎樓深 ${r.outside} 公尺、平面圖柱子 ${r.pillars} 根、樓上 ${r.upper} 層` };
+    const ok = studioOpen && sheetTitle.includes("招牌") && r.wall === "#3a3f3c" && r.shutter && r.front === 0 && r.sign === "letters" && r.text === "艾格森早午餐" && r.plant === "tree" && r.plantH === 1.8 && r.dp && r.dpWall !== undefined && r3.closed && r3.view === "3d" && r3.preset === "front" && r3.has3d && r3.btn && r4.arcade && r4.outside >= 3 && r4.pillars >= 2 && r4.upper === 2;
+    return { ok, detail: `進入外觀步驟自動開啟正面設計＝${studioOpen}；點招牌開啟「${sheetTitle}」；外牆 ${r.wall}；鐵捲門＝${r.shutter}、原本前方門窗剩 ${r.front} 個；招牌 ${r.sign}「${r.text}」；盆栽 ${r.plant}（高 ${Math.round(r.plantH * 100)} 公分）；門牌已加入並貼在外牆＝${r.dp && r.dpWall !== undefined}；完成後 ${r3.view} ${r3.preset} 視角、3D 模型都有＝${r3.has3d}、「正面設計」按鈕＝${r3.btn}；騎樓深 ${r4.outside} 公尺、柱子 ${r4.pillars} 根、樓上 ${r4.upper} 層` };
   });
 
   // PDF、CSV（附加）
@@ -776,6 +814,54 @@ const notBlank = (s) => s.std.some((v) => v > 10) && s.colors > 40 && s.mean.som
     await c.close();
     const ok = menu && tw.rot === 90 && tw.w > 1 && un.rot === 0 && Math.abs(un.w - 0.75) < 1e-6 && full && alertTxt.includes("設備重疊") && Math.hypot(back[0] - mv.pos[0], back[1] - mv.pos[1]) < 1e-6 && v1 < v0 && !errs.length;
     return { ok, detail: `長按選單＝${menu}；兩指轉動＋張開：旋轉 ${tw.rot}°、寬 ${Math.round(tw.w * 100)} 公分（提示「${hud}」）；兩指點一下復原：旋轉 ${un.rot}°、寬 ${Math.round(un.w * 100)} 公分；點兩下開設定＝${full}；拖到四人桌上跳出提醒＝${alertTxt.includes("設備重疊")}，按復原後回到原位＝${Math.hypot(back[0] - mv.pos[0], back[1] - mv.pos[1]) < 1e-6}；雙指縮放 ${Math.round(v0)}→${Math.round(v1)}；錯誤 ${errs.length}` };
+  });
+
+  await step("21", "正面設計：手機觸控", "模擬 iPhone 13；用 CDP 觸控事件（Input.dispatchTouchEvent）在正面設計畫面拖曳立牌、兩指縮放、點兩下放大招牌；不是實機", async () => {
+    const c = await browser.newContext({ ...devices["iPhone 13"] });
+    const p = await c.newPage();
+    const errs = [];
+    p.on("pageerror", (e) => errs.push(e.message));
+    await boot(p);
+    await st(p, async () => { const a = window.__app; const l = await a.createDemos(); a.open(l.find((x) => x.name.includes("艾格森"))); });
+    await p.waitForTimeout(600);
+    await tapOn(p, "#handoff-cta");
+    await tapOn(p, "[data-act=handoff-go]");
+    await p.waitForFunction(() => !window.__app.s3 || !window.__app.s3.building, null, { timeout: 20000 });
+    await tapOn(p, "[data-act=step][data-k=facade]");
+    await p.waitForTimeout(800);
+    const cdp = await c.newCDPSession(p);
+    const T = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) });
+    const ids = await st(p, () => { const s = window.__app.s; return { m: s.objects.find((o) => o.type === "menuboard").id, sign: s.objects.find((o) => o.type === "sign").id }; });
+    const x0 = await st(p, (id) => window.__app.s.objects.find((o) => o.id === id).x, ids.m);
+    const bb = await p.locator(`.fs-el[data-id="${ids.m}"]`).boundingBox();
+    const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2;
+    await T("touchStart", [[cx, cy]]);
+    for (let i = 1; i <= 8; i++) { await T("touchMove", [[cx - i * 5, cy]]); await p.waitForTimeout(16); }
+    await T("touchEnd", []);
+    await p.waitForTimeout(300);
+    if (await p.locator("#place-alert").isVisible()) await tapOn(p, '#place-alert [data-pa="close"]');
+    const x1 = await st(p, (id) => window.__app.s.objects.find((o) => o.id === id).x, ids.m);
+    const sel = await p.locator(".fs-sh-head b").innerText();
+    const w = async () => Number((await p.locator(".fs-svg").getAttribute("viewBox")).split(" ")[2]);
+    const w0 = await w();
+    const cv = await p.locator(".fs-canvas").boundingBox();
+    const mx = cv.x + cv.width / 2, my = cv.y + cv.height / 2;
+    await T("touchStart", [[mx - 30, my], [mx + 30, my]]);
+    for (let i = 1; i <= 8; i++) { await T("touchMove", [[mx - 30 - i * 8, my], [mx + 30 + i * 8, my]]); await p.waitForTimeout(16); }
+    await T("touchEnd", []);
+    await p.waitForTimeout(300);
+    const w1 = await w();
+    await tapOn(p, '[data-fs="fit"]');
+    const wf = await w();
+    const sb = await p.locator(`.fs-el[data-id="${ids.sign}"]`).boundingBox();
+    for (let k = 0; k < 2; k++) { await T("touchStart", [[sb.x + sb.width / 2, sb.y + sb.height / 2]]); await T("touchEnd", []); await p.waitForTimeout(90); }
+    await p.waitForTimeout(300);
+    const w2 = await w();
+    await shot(p, "21_front_phone.png");
+    await c.close();
+    const moved = Math.round((x1 - x0) * 100);
+    const ok = moved < -20 && sel.includes("立牌") && w1 < w0 * 0.7 && w2 < wf * 0.9 && !errs.length;
+    return { ok, detail: `單指拖曳立牌移動 ${moved} 公分、同時選取「${sel}」；兩指張開 畫面寬 ${Math.round(w0)}→${Math.round(w1)} 公分；點兩下招牌 畫面寬 ${Math.round(wf)}→${Math.round(w2)} 公分；錯誤 ${errs.length}` };
   });
 
   await shot(page, "99_final.png");
