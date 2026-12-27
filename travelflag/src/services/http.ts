@@ -18,6 +18,16 @@ export class HttpError extends Error {
 }
 
 const APP_AGENT = `TravelFlag/0.1 (${import.meta.env.VITE_CONTACT || 'https://github.com/longer2802/Huanglonger'})`
+/**
+ * 各主機的使用規範：
+ * - Wikimedia：最多 2 個同時請求、間隔 250ms，帶 Api-User-Agent
+ * - OSM Nominatim：整個 App 每秒最多 1 次（usage policy），一次只送一個；
+ *   不送自訂標頭（避免 CORS 預檢），瀏覽器會自動帶 Referer 作為識別
+ */
+const HOSTS: Record<string, { max: number; gap: number; agent: boolean }> = {
+  'nominatim.openstreetmap.org': { max: 1, gap: 1100, agent: false },
+}
+const rule = (host: string) => HOSTS[host] ?? { max: 2, gap: 250, agent: true }
 const inflight = new Map<string, Promise<unknown>>()
 const hostState = new Map<string, { active: number; last: number; queue: (() => void)[]; blockedUntil: number }>()
 
@@ -33,9 +43,9 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 async function slot(host: string, signal?: AbortSignal) {
   let s = hostState.get(host)
   if (!s) hostState.set(host, (s = { active: 0, last: 0, queue: [], blockedUntil: 0 }))
-  if (s.active >= 2) await new Promise<void>((r) => s!.queue.push(r))
+  if (s.active >= rule(host).max) await new Promise<void>((r) => s!.queue.push(r))
   s.active++
-  const wait = Math.max(s.blockedUntil - Date.now(), s.last + 250 - Date.now(), 0)
+  const wait = Math.max(s.blockedUntil - Date.now(), s.last + rule(host).gap - Date.now(), 0)
   if (wait) await sleep(wait, signal).catch((e) => (release(host), Promise.reject(e)))
   s.last = Date.now()
 }
@@ -80,12 +90,12 @@ async function doFetch<T>(url: string, { signal, timeoutMs = 12000, retries = 2 
     signal?.addEventListener('abort', onAbort)
     const timer = setTimeout(() => ctl.abort(), timeoutMs)
     try {
-      const res = await fetch(url, { signal: ctl.signal, headers: { 'Api-User-Agent': APP_AGENT } })
+      const res = await fetch(url, rule(host).agent ? { signal: ctl.signal, headers: { 'Api-User-Agent': APP_AGENT } } : { signal: ctl.signal })
       if (res.status === 429 || res.status === 503) {
         const ra = Number(res.headers.get('Retry-After'))
         const wait = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 60) * 1000 : 2000 * 2 ** attempt
         hostState.get(host)!.blockedUntil = Date.now() + wait
-        if (attempt++ >= retries) throw new HttpError(res.status, res.status === 429 ? '查詢太頻繁，維基百科暫時限制了請求，請稍後再試' : '維基百科暫時無法使用')
+        if (attempt++ >= retries) throw new HttpError(res.status, res.status === 429 ? `查詢太頻繁，${host.includes('openstreetmap') ? 'OpenStreetMap' : '維基百科'}暫時限制了請求，請稍後再試` : `${host.includes('openstreetmap') ? 'OpenStreetMap' : '維基百科'}暫時無法使用`)
         continue
       }
       if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}`)

@@ -122,3 +122,20 @@ describe('名稱搜尋（測試假資料）', () => {
     expect(commonsThumb('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/400px-X.jpg')).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/X.jpg/330px-X.jpg')
   })
 })
+
+import { formatAddress, osmKind } from '../../src/services/osm'
+describe('OpenStreetMap 地址與類型', () => {
+  it('台灣、日本地址用東亞順序；其他國家用西式順序', () => {
+    expect(formatAddress({ country_code: 'tw', postcode: '110', state: undefined, city: '臺北市', suburb: '信義區', road: '信義路五段', house_number: '7號' }).label).toBe('110臺北市信義區信義路五段7號')
+    expect(formatAddress({ house_number: '174', road: '仁愛街', city_district: '九明村', town: '九如鄉', county: '屏東縣', postcode: '904', country: '臺灣', country_code: 'tw' })).toMatchObject({ label: '904屏東縣九如鄉九明村仁愛街174號', city: '屏東縣', countryCode: 'TW' })
+    expect(formatAddress({ road: 'Tokiwa Bridge', suburb: '東山区', city: '京都市', province: '京都府', postcode: '605-0862', country: '日本', country_code: 'jp' }).label).toBe('605-0862京都府京都市東山区Tokiwa Bridge')
+    expect(formatAddress({ country_code: 'fr', road: 'Avenue Anatole France', house_number: '5', city: 'Paris', postcode: '75007', country: 'France' }).label).toBe('5 Avenue Anatole France, Paris, 75007, France')
+  })
+  it('OSM 類別對應景點類型，飯店與道路不算景點', () => {
+    expect(osmKind('tourism', 'museum')).toBe('museum')
+    expect(osmKind('natural', 'peak')).toBe('mountain')
+    expect(osmKind('amenity', 'place_of_worship')).toBe('temple')
+    expect(osmKind('tourism', 'hotel')).toBeNull()
+    expect(osmKind('highway', 'residential')).toBeNull()
+  })
+})

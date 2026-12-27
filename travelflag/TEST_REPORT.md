@@ -93,3 +93,9 @@ e2e 中的 Wikipedia／Wikidata 回應是 `e2e/fixtures.ts` 的**測試假資料
 - 自建地標：名稱、類型、國家／城市、地圖十字選位置（或用目前位置／輸入經緯度）、上傳照片；可直接插旗，照片自動放進該次旅行紀錄；包含在 JSON 備份（backupVersion 3）。
 - 縮圖：Wikimedia 縮圖一律改成標準寬度 330px；載入失敗改顯示圖示，不留空白框。
 - 結果：vitest 71/71、Playwright 44/44（4 種螢幕）。真實 Wikimedia 搜尋與照片因本環境被 Wikimedia 限流（HTTP 429）未能實測，需在 iPhone 上確認。
+
+## 第四輪（2026-12-27）：地址、補充搜尋、附近照片
+- 新增 OpenStreetMap Nominatim：景點頁顯示地址與 GPS、Apple／Google 地圖導航連結；名稱搜尋結果少於 5 筆時以 OSM 補充；自建地標可依位置自動填入地址、國家、城市。依使用規範每秒最多 1 次、不送自訂標頭、結果快取。
+- Commons 座標搜尋：沒有指定照片的景點，改用附近拍攝的照片並明確標示。
+- 實測：Nominatim 真實查詢成功（九如三山國王廟→「904屏東縣九如鄉九明村仁愛街174號」、京都清水寺附近反查成功）。Wikimedia 仍對本測試環境限流（429），照片與 Wikidata 搜尋未能實測。
+- 結果：vitest 73/73、Playwright 48/48。

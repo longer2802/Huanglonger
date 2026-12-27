@@ -35,6 +35,10 @@ export interface Attraction {
   /** 大型景點（公園、城堡）允許的有效範圍 */
   radius?: number
   source: { lang: string; pageid: number; url: string }
+  /** 地址（OpenStreetMap） */
+  address?: string
+  /** 來自 OpenStreetMap 的地點（沒有維基條目） */
+  osm?: { url: string; countryCode?: string; country?: string; city?: string }
   /** 使用者自建地標 */
   custom?: { placeId: string; countryCode?: string; countryName?: string; city?: string }
 }
@@ -50,6 +54,7 @@ export interface CustomPlace {
   countryName?: string
   city?: string
   note?: string
+  address?: string
   /** 使用者上傳的照片（壓縮後 data URL） */
   photo?: string
   photoWidth?: number

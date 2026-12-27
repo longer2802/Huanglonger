@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router'
 import { ArrowLeft, ExternalLink, Flag, Heart, Loader2, Pause, Play, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react'
 import { useApp } from '../store/app'
 import AttractionPhoto from '../components/AttractionPhoto'
+import PlaceInfo from '../components/PlaceInfo'
 import { KIND_LABEL } from '../services/attractions'
 import { buildGuide, fetchArticle, LENGTHS, wikiOf, type Article, type Guide, type GuideLength } from '../services/guide'
 import { loadVoices, player, speechSupported, voicesFor, type PlayerState } from '../services/speech'
@@ -122,6 +123,8 @@ export default function AttractionPage() {
         {dist !== undefined && <span>距離約 {formatDistance(dist)}</span>}
       </div>
       {a.description && <p className="mt-2 text-sm text-muted">{a.description}</p>}
+
+      <PlaceInfo a={a} />
 
       <div className="mt-4 grid grid-cols-[1fr_auto] gap-2">
         <button className="btn btn-primary" onClick={() => nav('/plant?from=attraction')}>

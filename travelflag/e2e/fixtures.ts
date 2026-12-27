@@ -55,4 +55,14 @@ export async function mockWiki(p: Page, opts: { geoEmpty?: boolean; fail?: numbe
   await p.route(/https:\/\/upload\.wikimedia\.org\/.*/, (route) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }),
   )
+  // OpenStreetMap Nominatim：地址反查與搜尋（測試資料）
+  await p.route(/https:\/\/nominatim\.openstreetmap\.org\/.*/, (route) => {
+    const u = new URL(route.request().url())
+    const body = u.pathname.startsWith('/reverse')
+      ? { display_name: '測試地址', address: { country: '臺灣', country_code: 'tw', city: '臺北市', road: '測試路', house_number: '1號', postcode: '110' } }
+      : /小眾/.test(u.searchParams.get('q') ?? '')
+        ? [{ osm_type: 'node', osm_id: 42, lat: '23.5', lon: '121.4', name: '小眾瀑布（測試）', display_name: '小眾瀑布（測試）, 花蓮縣, 臺灣', category: 'natural', type: 'waterfall', address: { country: '臺灣', country_code: 'tw', county: '花蓮縣' } }]
+        : []
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
+  })
 }

@@ -157,6 +157,18 @@ test.describe('TravelFlag', () => {
     await expect(page.getByText('找不到想去的地方？')).toBeVisible()
   })
 
+  test('維基沒有收錄的地點：用 OpenStreetMap 補充搜尋（含地址），可插旗並算入國家', async ({ page }) => {
+    await mockWiki(page)
+    await page.goto('/plant')
+    await page.getByLabel('搜尋景點名稱').fill('小眾瀑布')
+    await page.getByRole('button', { name: '搜尋' }).click()
+    await page.getByRole('button', { name: /小眾瀑布（測試）/ }).click()
+    await page.getByRole('button', { name: '確認插旗' }).click()
+    await expect(page.getByRole('heading', { name: '插旗成功！' })).toBeVisible()
+    await nav(page, '旅遊成就')
+    await expect(page.getByText('臺灣').first()).toBeVisible()
+  })
+
   test('定位權限被拒絕時顯示說明', async ({ page, context }) => {
     await context.clearPermissions()
     await page.goto('/nearby')
@@ -179,6 +191,9 @@ test.describe('TravelFlag', () => {
     await expect(page.getByText('這裡是測試塔（測試）。')).toBeVisible()
     await expect(page.getByText('測試書目')).toHaveCount(0) // 參考資料不朗讀
     await expect(page.getByText('CC BY-SA 4.0').first()).toBeVisible()
+    // 地址（OpenStreetMap）與導航連結
+    await expect(page.getByText('110臺北市測試路1號')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Google 地圖' })).toHaveAttribute('href', /destination=25\.033611,121\.565/)
     // 景點照片：來自 Wikimedia Commons，標示作者與授權
     await expect(page.getByRole('img', { name: '測試塔（測試）' })).toBeVisible()
     await expect(page.locator('figcaption')).toContainText('測試攝影師')

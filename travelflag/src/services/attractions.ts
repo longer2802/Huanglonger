@@ -2,6 +2,7 @@ import { coarse, distance } from '../lib/geo'
 import type { Attraction, AttractionKind } from '../lib/types'
 import { getJSON, qs } from './http'
 import { toTaiwanShort as toTaiwan } from './opencc'
+import { searchOsm } from './osm'
 
 /**
  * AttractionService：附近真實景點（Wikipedia Geosearch＋Wikidata）。
@@ -331,7 +332,6 @@ export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSign
       order.set(qid, Math.min(order.get(qid) ?? 99, 3 + (p.index ?? 10)))
     } else if (p.coordinates?.length) loose.push({ w: wikiFor, p })
   }
-  if (!order.size && !loose.length) return []
   const ents = await entities([...order.keys()].slice(0, 40), signal).catch(() => ({}) as Record<string, Entity>)
   const norm = (s?: string) => (s ?? '').toLowerCase().replace(/[\s・·（）()]/g, '')
   const want = norm(text)
@@ -383,6 +383,42 @@ export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSign
     out.push({ id: `wiki:${lw}:${p.pageid}`, title: p.title, titles: { [lw]: p.title }, lat: c.lat, lon: c.lon, kinds: kinds.length ? kinds : ['landmark'], sitelinkCount: 1, description: p.description, thumbnail: commonsThumb(p.thumbnail?.source), score: 0, source: { lang: lw, pageid: p.pageid, url: pageURL(lw, p.title) }, _rank: -100 - (p.index ?? 0) })
   }
   out.sort((a, b) => b._rank - a._rank)
+  // 維基資料不足時，用 OpenStreetMap 補充（含地址；整個 App 每秒最多 1 次）
+  if (out.length < 5) {
+    const osm = await searchOsm(q, signal).catch((e: Error) => (e.name === 'AbortError' ? Promise.reject(e) : []))
+    const near = (a: { lat: number; lon: number }) => out.some((b) => distance(a.lat, a.lon, b.lat, b.lon) < 150)
+    const fresh = osm.filter((o) => !(o.osmWikidata && out.some((b) => b.id === o.osmWikidata)) && !near(o))
+    const qids = fresh.flatMap((o) => (o.osmWikidata ? [o.osmWikidata] : []))
+    const oe = qids.length ? await entities(qids, signal).catch(() => ({}) as Record<string, Entity>) : {}
+    fresh.forEach((o, i) => {
+      const { osmWikidata: qid, ...a } = o
+      const e = qid ? oe[qid] : undefined
+      const titles: Attraction['titles'] = {}
+      for (const x of WIKIS) {
+        const t = e?.sitelinks?.[`${x}wiki`]?.title
+        if (t) titles[x] = t
+      }
+      const image = claimStr(e, 'P18')
+      const srcWiki = WIKIS.find((x) => titles[x])
+      out.push({
+        ...a,
+        ...(e && qid
+          ? {
+              id: qid,
+              qid,
+              titles,
+              image,
+              thumbnail: image ? filePathThumb(image) : undefined,
+              sitelinkCount: e.sitelinks ? Object.keys(e.sitelinks).length : 0,
+              countryQid: claimIds(e, 'P17')[0],
+              adminQid: claimIds(e, 'P131')[0],
+              source: srcWiki ? { lang: srcWiki, pageid: 0, url: pageURL(srcWiki, titles[srcWiki]!) } : a.source,
+            }
+          : {}),
+        _rank: -300 - i,
+      })
+    })
+  }
   return Promise.all(
     out.slice(0, 12).map(async (x) => {
       const a: Attraction & { _rank?: number } = { ...x }

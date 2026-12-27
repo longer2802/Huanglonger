@@ -202,6 +202,7 @@ export function placeToAttraction(p: CustomPlace): Attraction {
     score: 0,
     sitelinkCount: 0,
     description: p.note,
+    address: p.address,
     thumbnail: p.photo,
     radius: 150,
     source: { lang: 'custom', pageid: 0, url: '' },

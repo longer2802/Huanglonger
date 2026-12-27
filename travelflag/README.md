@@ -72,3 +72,14 @@ src/
   share/       分享卡
 tests/unit     單元測試　tests/rules  安全規則測試　e2e  端對端測試
 ```
+
+## 景點資料來源（全部免費、免金鑰）
+| 來源 | 用途 | 授權／規範 |
+|---|---|---|
+| Wikipedia（zh/en/ja/ko） | 附近景點、名稱搜尋、語音導覽文章 | CC BY-SA；Api-User-Agent 識別、節流、快取 |
+| Wikidata | 名稱搜尋、座標（P625）、國家、類型、主要照片（P18） | CC0 |
+| Wikimedia Commons | 景點照片；沒有指定照片時用附近 200 公尺拍攝的照片（會標示） | 各檔案授權（多為 CC BY／BY-SA），顯示作者與授權 |
+| OpenStreetMap Nominatim | 地址反查、維基沒收錄地點的補充搜尋、自建地標自動填入國家城市 | ODbL；[使用規範](https://operations.osmfoundation.org/policies/nominatim/)：整個 App 每秒最多 1 次、只在使用者操作時查詢、快取、標示來源 |
+| OpenFreeMap | 地圖圖資 | 免費、標示 OpenStreetMap 版權 |
+
+未採用：Google Places（需綁定付費帳戶）、Geoapify／OpenTripMap／Foursquare（需要 API 金鑰，放在前端會外流，需另建後端代理）、Overpass API（公用伺服器對整個 App 的每日用量限制很低）。

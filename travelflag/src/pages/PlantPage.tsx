@@ -98,7 +98,9 @@ export default function PlantPage() {
       }
       const place = target.custom
         ? { countryCode: target.custom.countryCode, countryName: target.custom.countryName, city: target.custom.city, adminRegion: target.custom.city, adminChain: target.custom.city ? [target.custom.city] : [] }
-        : await resolvePlace(target)
+        : target.osm && !target.countryQid
+          ? { countryCode: target.osm.countryCode, countryName: target.osm.country, city: target.osm.city, adminRegion: target.osm.city, adminChain: target.osm.city ? [target.osm.city] : [] }
+          : await resolvePlace(target)
       const region = place.countryCode === 'TW' ? matchTW(place.adminChain) : place.countryCode === 'JP' ? matchJP(place.adminChain) : undefined
       const visitedAt = visitType === 'gps' ? now : new Date(`${manualDate}T12:00:00`).getTime()
       const v = await addVisit({

@@ -56,7 +56,7 @@ export function parseBackup(text: string): Backup {
   const photos = arr(raw.photos).filter((p): p is VisitPhoto => !!p && isStr(p.id) && isStr(p.visitId) && isImg(p.dataUrl))
   const places = arr(raw.places)
     .filter((p): p is CustomPlace => !!p && isStr(p.id) && typeof p.name === 'string' && validLatLon(p.lat, p.lon))
-    .map((p) => ({ ...p, name: p.name.slice(0, 80), photo: isImg(p.photo) ? p.photo : undefined }))
+    .map((p) => ({ ...p, name: p.name.slice(0, 80), address: typeof p.address === 'string' ? p.address.slice(0, 300) : undefined, photo: isImg(p.photo) ? p.photo : undefined }))
   const favorites = arr(raw.favorites).filter((f): f is Favorite => !!f && isStr(f.id) && isStr(f.attractionId))
   const guideHistory = arr(raw.guideHistory).filter((h): h is GuideHistory => !!h && isStr(h.id))
   return {

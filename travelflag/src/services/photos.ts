@@ -15,6 +15,8 @@ export interface Photo {
   artist?: string
   license?: string
   licenseUrl?: string
+  /** 不是景點的指定照片，而是在附近拍攝的 Commons 照片 */
+  nearby?: boolean
 }
 
 const DAY = 86400000
@@ -73,7 +75,22 @@ export async function photoFileFor(a: Attraction, signal?: AbortSignal): Promise
   return fileFromThumb(a.thumbnail)
 }
 
+/** Wikimedia Commons 座標搜尋：附近 200 公尺內拍攝的照片檔名 */
+export async function nearbyCommonsFile(lat: number, lon: number, signal?: AbortSignal): Promise<string | undefined> {
+  const url = `https://commons.wikimedia.org/w/api.php?${qs({ action: 'query', format: 'json', formatversion: 2, origin: '*', list: 'geosearch', gsnamespace: 6, gscoord: `${lat.toFixed(4)}|${lon.toFixed(4)}`, gsradius: 200, gslimit: 10 })}`
+  const r = await getJSON<{ query?: { geosearch?: { title: string; dist: number }[] } }>(url, { signal, cacheMs: 7 * DAY })
+  return r.query?.geosearch?.find((g) => /\.(jpe?g|png|webp)$/i.test(g.title))?.title.replace(/^File:/, '')
+}
+
 export async function photoFor(a: Attraction, signal?: AbortSignal): Promise<Photo | null> {
   const file = await photoFileFor(a, signal)
-  return file ? commonsPhoto(file, signal) : null
+  if (file) {
+    const p = await commonsPhoto(file, signal)
+    if (p) return p
+  }
+  // 沒有指定照片：改用附近拍攝的 Commons 照片，並標示「附近拍攝」
+  const near = await nearbyCommonsFile(a.lat, a.lon, signal).catch((e: Error) => (e.name === 'AbortError' ? Promise.reject(e) : undefined))
+  if (!near) return null
+  const p = await commonsPhoto(near, signal)
+  return p && { ...p, nearby: true }
 }

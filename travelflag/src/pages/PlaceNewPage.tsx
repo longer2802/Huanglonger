@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeft, Camera, Crosshair, Loader2, MapPinPlus, X } from 'lucide-react'
+import { ArrowLeft, Camera, Crosshair, Loader2, MapPin, MapPinPlus, X } from 'lucide-react'
 import { useApp } from '../store/app'
 import PlacePicker from '../components/PlacePicker'
 import { processPhoto } from '../flags/image'
@@ -10,6 +10,7 @@ import { locateOnce } from '../services/location'
 import { KIND_LABEL } from '../services/attractions'
 import { openAttraction } from '../components/ArrivalSheet'
 import { geoErrorText } from '../components/geoText'
+import { OSM_ATTRIBUTION, reverseGeocode } from '../services/osm'
 import type { AttractionKind } from '../lib/types'
 
 const KINDS: AttractionKind[] = ['landmark', 'temple', 'shrine', 'park', 'nature', 'mountain', 'coast', 'lake', 'historic', 'museum', 'building', 'district', 'other']
@@ -32,11 +33,31 @@ export default function PlaceNewPage() {
   const [photo, setPhoto] = useState<{ dataUrl: string; width: number; height: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [address, setAddress] = useState('')
+  const [looking, setLooking] = useState(false)
+
+  /** 依目前選的位置查地址（OpenStreetMap），自動填入國家與城市 */
+  const lookup = async (p = pos) => {
+    setLooking(true)
+    try {
+      const a = await reverseGeocode(p.lat, p.lon)
+      if (!a) return s.notify('這個位置查不到地址', 'error')
+      setAddress(a.label)
+      if (a.countryCode) setCountry(COUNTRIES.some((c) => c[0] === a.countryCode) ? a.countryCode : '')
+      if (a.city) setCity(a.city)
+    } catch (e) {
+      s.notify('查詢地址失敗：' + (e as Error).message, 'error')
+    } finally {
+      setLooking(false)
+    }
+  }
 
   const useHere = async () => {
     if (await locateOnce()) {
       const p = useApp.getState().position!
-      setPos({ lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6) })
+      const v = { lat: +p.lat.toFixed(6), lon: +p.lon.toFixed(6) }
+      setPos(v)
+      void lookup(v)
     } else s.notify(geoErrorText(useApp.getState().geoError), 'error')
   }
   const pick = async (f?: File) => {
@@ -53,7 +74,7 @@ export default function PlaceNewPage() {
     if (!validLatLon(pos.lat, pos.lon)) return setErr('座標不正確')
     setBusy(true)
     try {
-      const p = await addPlace({ name, lat: pos.lat, lon: pos.lon, kind, countryCode: country || undefined, countryName: COUNTRIES.find((c) => c[0] === country)?.[1], city: city.trim() || undefined, note, photo: photo?.dataUrl, photoWidth: photo?.width, photoHeight: photo?.height })
+      const p = await addPlace({ name, lat: pos.lat, lon: pos.lon, kind, countryCode: country || undefined, countryName: COUNTRIES.find((c) => c[0] === country)?.[1], address: address || undefined, city: city.trim() || undefined, note, photo: photo?.dataUrl, photoWidth: photo?.width, photoHeight: photo?.height })
       openAttraction(placeToAttraction(p))
       s.notify('已建立地標', 'ok')
       nav(plant ? '/plant?from=attraction' : '/attraction', { replace: true })
@@ -116,7 +137,16 @@ export default function PlaceNewPage() {
           </button>
         </div>
         <p className="mt-1 text-xs text-muted">拖動地圖，讓中央的十字對準地標。</p>
-        <PlacePicker value={pos} onChange={setPos} />
+        <PlacePicker value={pos} onChange={(v) => (setPos(v), setAddress(''))} />
+        <button className="btn btn-ghost mt-2 h-9 min-h-0 w-full text-sm" onClick={() => void lookup()} disabled={looking}>
+          {looking ? <Loader2 size={16} className="animate-spin" /> : <MapPin size={16} />} 依位置填入地址、國家與城市
+        </button>
+        {address && (
+          <p className="mt-2 text-sm text-ocean">
+            {address}
+            <span className="block text-[11px] text-muted">地址資料 {OSM_ATTRIBUTION}</span>
+          </p>
+        )}
       </section>
 
       <section className="card mt-3 p-4">

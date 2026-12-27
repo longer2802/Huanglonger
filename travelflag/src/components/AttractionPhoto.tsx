@@ -59,6 +59,7 @@ export default function AttractionPhoto({ a }: { a: Attraction }) {
           </>
         )}
         ・Wikimedia Commons
+        {photo.nearby && <span className="ml-1 font-semibold text-sunset">（附近拍攝的照片，不一定是這個景點）</span>}
       </figcaption>
     </figure>
   )
