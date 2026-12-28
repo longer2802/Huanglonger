@@ -115,6 +115,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'castles-5', title: '城堡收藏家', desc: '造訪 5 座城堡或宮殿', icon: 'Castle', progress: (s) => [Math.min(n(['castle'], s), 5), 5] },
   { id: 'museums-10', title: '博物館探索者', desc: '造訪 10 座博物館或美術館', icon: 'Building2', progress: (s) => [Math.min(n(['museum', 'gallery'], s), 10), 10] },
   { id: 'heritage-5', title: '世界遺產旅人', desc: '造訪 5 處世界遺產', icon: 'Sparkles', progress: (s) => [Math.min(n(['heritage'], s), 5), 5] },
+  { id: 'home-base', title: '我的基地', desc: '在自己的家插上旗子', icon: 'House', progress: (s) => [Math.min(n(['home'], s), 1), 1] },
   { id: 'nature-10', title: '山海之間', desc: '造訪 10 個自然景點', icon: 'Mountain', progress: (s) => [Math.min(n(['mountain', 'lake', 'coast', 'nature', 'park'], s), 10), 10] },
 ]
 

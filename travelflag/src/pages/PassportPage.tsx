@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Award, Building2, Castle, Crown, Earth, Flag, Globe, Landmark, Loader2, Map as MapIcon, MapPin, Mountain, Share2, Sparkles, type LucideIcon } from 'lucide-react'
+import { Award, Building2, Castle, Crown, Earth, Flag, Globe, House, Landmark, Loader2, Map as MapIcon, MapPin, Mountain, Share2, Sparkles, type LucideIcon } from 'lucide-react'
 
-const ICONS: Record<string, LucideIcon> = { Award, Building2, Castle, Crown, Earth, Flag, Globe, Landmark, Map: MapIcon, MapPin, Mountain, Sparkles }
+const ICONS: Record<string, LucideIcon> = { Award, Building2, Castle, Crown, Earth, Flag, Globe, House, Landmark, Map: MapIcon, MapPin, Mountain, Sparkles }
 import { useData } from '../hooks/useData'
 import FlagImage from '../components/FlagImage'
 import { ACHIEVEMENTS, CONTINENTS, computeStats } from '../stats/passport'

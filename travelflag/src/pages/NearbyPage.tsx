@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, Crosshair, Loader2, MapPinPlus, Navigation, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, Crosshair, House, Loader2, MapPinPlus, Navigation, RefreshCw, Search } from 'lucide-react'
 import { useApp } from '../store/app'
 import { locateOnce, refreshNearby, startGuide, stopGuide } from '../services/location'
 import { distance, formatDistance } from '../lib/geo'
@@ -143,9 +143,16 @@ export default function NearbyPage() {
       <section className="mt-6">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-ocean">我的地標</h2>
-          <button className="btn btn-ghost h-9 min-h-0 px-3 text-sm" onClick={() => nav('/place/new')}>
-            <MapPinPlus size={16} /> 建立自己的地標
-          </button>
+          <div className="flex gap-1">
+            {!mine.some((a) => a.kinds.includes('home')) && (
+              <button className="btn btn-ghost h-9 min-h-0 px-3 text-sm" onClick={() => nav('/place/new?home=1')}>
+                <House size={16} /> 設定我的家
+              </button>
+            )}
+            <button className="btn btn-ghost h-9 min-h-0 px-3 text-sm" onClick={() => nav('/place/new')}>
+              <MapPinPlus size={16} /> 建立地標
+            </button>
+          </div>
         </div>
         {mine.length === 0 ? (
           <p className="mt-1 text-xs text-muted">找不到想去的地方？可以自己建立地標、放上照片，再插上旗子。</p>
@@ -175,7 +182,7 @@ export default function NearbyPage() {
           {results.length === 0 && (
             <li className="text-sm text-muted">
               沒有找到有座標的條目。
-              <button className="ml-1 font-semibold text-forest underline" onClick={() => nav('/place/new')}>
+              <button className="ml-1 font-semibold text-forest underline" onClick={() => nav(`/place/new?name=${encodeURIComponent(q.trim())}`)}>
                 自己建立這個地標
               </button>
             </li>
@@ -194,12 +201,18 @@ function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
   return (
     <li>
       <button className="card flex w-full items-center gap-3 p-3 text-left" onClick={onOpen}>
-        <Thumb src={a.thumbnail} />
+        <Thumb src={a.thumbnail} home={a.kinds.includes('home')} />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-bold text-ocean">{a.title}</span>
           <span className="mt-0.5 flex flex-wrap gap-1">
-            {a.custom && <span className="chip bg-sunset/15 text-ocean">自建</span>}
-            {a.kinds.slice(0, 2).map((k) => (
+            {a.kinds.includes('home') ? (
+              <span className="chip !bg-sunset !text-white">
+                <House size={12} /> 我的家
+              </span>
+            ) : (
+              a.custom && <span className="chip bg-sunset/15 text-ocean">自建</span>
+            )}
+            {a.kinds.filter((k) => k !== 'home').slice(0, 2).map((k) => (
               <span key={k} className="chip">
                 {KIND_LABEL[k]}
               </span>
@@ -214,15 +227,15 @@ function AttractionRow({ a, onOpen }: { a: Attraction; onOpen: () => void }) {
 }
 
 /** 縮圖；沒有或載入失敗時顯示圖示（不留空白框） */
-function Thumb({ src: raw }: { src?: string }) {
+function Thumb({ src: raw, home }: { src?: string; home?: boolean }) {
   // 舊快取裡可能還是 Wikimedia 直連網址：改走照片中繼；自建地標的照片（data:）原樣使用
   const src = raw?.startsWith('data:') ? raw : commonsThumb(raw)
   const [bad, setBad] = useState(false)
   useEffect(() => setBad(false), [src])
   if (!src || bad)
     return (
-      <span className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-forest/10 text-forest">
-        <Navigation size={22} />
+      <span className={`grid h-16 w-16 shrink-0 place-items-center rounded-xl ${home ? 'bg-sunset/15 text-sunset' : 'bg-forest/10 text-forest'}`}>
+        {home ? <House size={24} /> : <Navigation size={22} />}
       </span>
     )
   return <img src={src} alt="" loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded-xl bg-forest/10 object-cover" onError={() => setBad(true)} />

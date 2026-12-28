@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { ArrowLeft, Camera, Crosshair, Loader2, MapPin, MapPinPlus, X } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { ArrowLeft, Camera, Crosshair, House, Loader2, MapPin, MapPinPlus, X } from 'lucide-react'
 import { useApp } from '../store/app'
 import PlacePicker from '../components/PlacePicker'
 import { processPhoto } from '../flags/image'
@@ -13,7 +13,7 @@ import { geoErrorText } from '../components/geoText'
 import { OSM_ATTRIBUTION, reverseGeocode } from '../services/osm'
 import type { AttractionKind } from '../lib/types'
 
-const KINDS: AttractionKind[] = ['landmark', 'temple', 'shrine', 'park', 'nature', 'mountain', 'coast', 'lake', 'historic', 'museum', 'building', 'district', 'other']
+const KINDS: AttractionKind[] = ['home', 'landmark', 'temple', 'shrine', 'park', 'nature', 'mountain', 'coast', 'lake', 'historic', 'museum', 'building', 'district', 'other']
 export const COUNTRIES: [string, string][] = [
   ['TW', '臺灣'], ['JP', '日本'], ['KR', '韓國'], ['CN', '中國'], ['HK', '香港'], ['MO', '澳門'], ['TH', '泰國'], ['VN', '越南'], ['SG', '新加坡'], ['MY', '馬來西亞'],
   ['PH', '菲律賓'], ['ID', '印尼'], ['US', '美國'], ['CA', '加拿大'], ['GB', '英國'], ['FR', '法國'], ['DE', '德國'], ['IT', '義大利'], ['ES', '西班牙'], ['CH', '瑞士'],
@@ -24,8 +24,20 @@ const DEFAULT = { lat: 25.033964, lon: 121.564468 }
 export default function PlaceNewPage() {
   const nav = useNavigate()
   const s = useApp()
-  const [name, setName] = useState('')
-  const [kind, setKind] = useState<AttractionKind>('landmark')
+  const [params] = useSearchParams()
+  const homeMode = params.get('home') === '1'
+  const [name, setName] = useState(() => (homeMode ? '我的家' : (params.get('name') ?? '').slice(0, 80)))
+  const [kind, setKind] = useState<AttractionKind>(homeMode ? 'home' : 'landmark')
+  const isHome = kind === 'home'
+  const toggleHome = () => {
+    if (isHome) {
+      setKind('landmark')
+      if (name === '我的家') setName('')
+    } else {
+      setKind('home')
+      if (!name.trim()) setName('我的家')
+    }
+  }
   const [country, setCountry] = useState('TW')
   const [city, setCity] = useState('')
   const [note, setNote] = useState('')
@@ -76,7 +88,7 @@ export default function PlaceNewPage() {
     try {
       const p = await addPlace({ name, lat: pos.lat, lon: pos.lon, kind, countryCode: country || undefined, countryName: COUNTRIES.find((c) => c[0] === country)?.[1], address: address || undefined, city: city.trim() || undefined, note, photo: photo?.dataUrl, photoWidth: photo?.width, photoHeight: photo?.height })
       openAttraction(placeToAttraction(p))
-      s.notify('已建立地標', 'ok')
+      s.notify(isHome ? '已設定我的家' : '已建立地標', 'ok')
       nav(plant ? '/plant?from=attraction' : '/attraction', { replace: true })
     } catch (e) {
       setErr('建立失敗：' + (e as Error).message)
@@ -91,14 +103,32 @@ export default function PlaceNewPage() {
         <ArrowLeft size={18} /> 返回
       </button>
       <h1 className="mt-2 flex items-center gap-2 text-2xl font-black text-ocean">
-        <MapPinPlus size={24} /> 建立自己的地標
+        {isHome ? <House size={24} /> : <MapPinPlus size={24} />} {isHome ? '設定我的家' : '建立自己的地標'}
       </h1>
       <p className="mt-1 text-sm text-muted">找不到的地方，可以自己建立：取個名字、對準位置、放上自己的照片，再插上旗子。地標只存在這台裝置，會包含在 JSON 備份中。</p>
+
+      <button type="button" role="switch" aria-checked={isHome} onClick={toggleHome} className={`card mt-4 flex w-full items-center gap-3 p-4 text-left ${isHome ? 'ring-2 ring-sunset' : ''}`}>
+        <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${isHome ? 'bg-sunset text-white' : 'bg-sunset/15 text-sunset'}`}>
+          <House size={22} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold text-ocean">這是我的家</span>
+          <span className="block text-xs text-muted">標示成「我的家」，在清單、景點頁和插旗清單用房子圖示顯示。</span>
+        </span>
+        <span className={`h-7 w-12 shrink-0 rounded-full p-0.5 transition ${isHome ? 'bg-sunset' : 'bg-black/15'}`}>
+          <span className={`block h-6 w-6 rounded-full bg-white shadow transition ${isHome ? 'translate-x-5' : ''}`} />
+        </span>
+      </button>
+      {isHome && (
+        <p className="mt-2 rounded-xl bg-ocean/[.05] p-3 text-xs leading-relaxed text-muted">
+          隱私：「我的家」這個地標和地址只存在這台裝置，不會上傳；分享卡只會出現名稱「{name.trim() || '我的家'}」，不會出現地址或座標。在家插旗的旅行紀錄會含位置，若你有登入雲端同步，只會同步到你自己的帳號。建議在家裡按「用目前位置」定位最準。
+        </p>
+      )}
 
       <section className="card mt-4 p-4">
         <label className="block text-sm font-bold text-ocean">
           地標名稱
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="例如：阿嬤家的老榕樹" className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-3 text-base font-normal text-ink" />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={isHome ? '例如：我的家、臺南老家' : '例如：阿嬤家的老榕樹'} className="mt-1 h-11 w-full rounded-xl border border-black/10 bg-white px-3 text-base font-normal text-ink" />
         </label>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <label className="text-sm font-bold text-ocean">

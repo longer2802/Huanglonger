@@ -213,7 +213,7 @@ export default function PlantPage() {
                     <button className="w-full py-2 text-left" onClick={() => (openAttraction(a), setTarget(a))}>
                       <span className="block font-semibold text-ocean">
                         {a.title}
-                        {a.custom && <span className="ml-1 text-xs text-sunset">（自建）</span>}
+                        {a.custom && <span className="ml-1 text-xs text-sunset">{a.kinds.includes('home') ? '（我的家）' : '（自建）'}</span>}
                       </span>
                       {a.description && <span className="block truncate text-xs text-muted">{a.description}</span>}
                     </button>

@@ -11,6 +11,8 @@ export const FUTURE_LANGS = ['fr-FR', 'es-ES', 'de-DE', 'it-IT'] as const
 export type AttractionKind =
   | 'heritage' | 'historic' | 'temple' | 'shrine' | 'church' | 'castle' | 'museum' | 'gallery' | 'building'
   | 'park' | 'mountain' | 'lake' | 'coast' | 'landmark' | 'nature' | 'district' | 'other'
+  /** 使用者自建：自己的家 */
+  | 'home'
 
 export interface Attraction {
   /** 有 Wikidata 時是 QID，否則是 wiki:<lang>:<pageid> */

@@ -60,14 +60,14 @@ const EXCLUDE_WORDS = /車站|駅|station|學校|学校|school|university|大學
 
 const KIND_WEIGHT: Record<AttractionKind, number> = {
   heritage: 30, castle: 22, temple: 20, shrine: 20, church: 18, historic: 18, museum: 16, gallery: 15, landmark: 18, building: 12,
-  mountain: 16, lake: 12, coast: 12, park: 12, nature: 12, district: 10, other: 0,
+  mountain: 16, lake: 12, coast: 12, park: 12, nature: 12, district: 10, other: 0, home: 0,
 }
 /** 大型景點允許比較大的抵達範圍（公尺） */
 const KIND_RADIUS: Partial<Record<AttractionKind, number>> = { park: 500, castle: 400, heritage: 400, mountain: 1500, lake: 800, coast: 600, nature: 800, district: 300, temple: 250, shrine: 250 }
 
 export const KIND_LABEL: Record<AttractionKind, string> = {
   heritage: '世界文化遺產', historic: '歷史古蹟', temple: '寺廟', shrine: '神社', church: '教堂', castle: '城堡', museum: '博物館', gallery: '美術館',
-  building: '知名建築', park: '公園', mountain: '山岳', lake: '湖泊', coast: '海岸', landmark: '地標', nature: '自然景觀', district: '特色街區', other: '其他',
+  building: '知名建築', park: '公園', mountain: '山岳', lake: '湖泊', coast: '海岸', landmark: '地標', nature: '自然景觀', district: '特色街區', other: '其他', home: '我的家',
 }
 
 interface GeoPage {

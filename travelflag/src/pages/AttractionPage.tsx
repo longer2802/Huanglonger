@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeft, ExternalLink, Flag, Heart, Loader2, Pause, Play, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react'
+import { ArrowLeft, ExternalLink, Flag, Heart, House, Loader2, Pause, Play, SkipBack, SkipForward, Square, Volume2 } from 'lucide-react'
 import { useApp } from '../store/app'
 import AttractionPhoto from '../components/AttractionPhoto'
 import PlaceInfo from '../components/PlaceInfo'
@@ -107,15 +107,21 @@ export default function AttractionPage() {
         a.thumbnail ? (
           <img src={a.thumbnail} alt={a.title} className="mt-3 max-h-80 w-full rounded-2xl object-cover" />
         ) : (
-          <div className="mt-3 flex h-28 items-center justify-center rounded-2xl bg-ocean/[.06] text-sm text-muted">這個自建地標還沒有照片</div>
+          <div className="mt-3 flex h-28 items-center justify-center rounded-2xl bg-ocean/[.06] text-sm text-muted">{a.kinds.includes('home') ? '我的家還沒有照片' : '這個自建地標還沒有照片'}</div>
         )
       ) : (
         <AttractionPhoto a={a} />
       )}
       <h1 className="mt-3 text-2xl font-black text-ocean">{a.title}</h1>
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-muted">
-        {a.custom && <span className="chip bg-sunset/15 text-ocean">自建地標</span>}
-        {a.kinds.map((k) => (
+        {a.kinds.includes('home') ? (
+          <span className="chip !bg-sunset !text-white">
+            <House size={12} /> 我的家
+          </span>
+        ) : (
+          a.custom && <span className="chip bg-sunset/15 text-ocean">自建地標</span>
+        )}
+        {a.kinds.filter((k) => k !== 'home').map((k) => (
           <span key={k} className="chip">
             {KIND_LABEL[k]}
           </span>
