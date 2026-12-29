@@ -183,3 +183,68 @@ describe('照片中繼 /api/photo（伺服器端，測試假資料）', () => {
     expect((await GET(new Request('https://t/api/photo?file=A.jpg&w=330'))).status).toBe(502)
   })
 })
+
+import { GET as entitiesGET, slim, validIds } from '../../api/entities'
+describe('Wikidata 精簡中繼 /api/entities（測試假資料）', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('只接受 Q 編號（最多 50 個）與固定欄位', async () => {
+    expect(validIds('Q1|Q2|Q1')).toEqual(['Q1', 'Q2'])
+    expect(validIds('Q1|P31')).toBeNull()
+    expect(validIds(Array.from({ length: 51 }, (_, i) => `Q${i + 1}`).join('|'))).toBeNull()
+    expect((await entitiesGET(new Request('https://t/api/entities?ids=Q1&props=aliases'))).status).toBe(400)
+  })
+  it('只留 App 用到的屬性與四個語言的 sitelinks，另附 sitelinks 總數', () => {
+    const big = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`w${i}wiki`, { title: 'x', badges: [] }]))
+    const s = slim({
+      id: 'Q243',
+      labels: { zh: { value: '艾菲爾鐵塔' } },
+      sitelinks: { ...big, zhwiki: { title: '艾菲爾鐵塔' }, enwiki: { title: 'Eiffel Tower' } },
+      claims: {
+        P625: [{ mainsnak: { datavalue: { value: { latitude: 48.85, longitude: 2.29 } } }, rank: 'normal' }],
+        P31: [{ mainsnak: { datavalue: { value: { id: 'Q1' } } }, rank: 'deprecated' }, { mainsnak: { datavalue: { value: { id: 'Q2' } } }, rank: 'normal' }, { mainsnak: { datavalue: { value: { id: 'Q3' } } }, rank: 'preferred' }],
+        P2048: [{ mainsnak: { datavalue: { value: '330 m' } } }],
+      },
+    }) as { n: number; sitelinks: Record<string, unknown>; claims: Record<string, { mainsnak: { datavalue: { value: { id?: string } } } }[]> }
+    expect(s.n).toBe(122)
+    expect(Object.keys(s.sitelinks).sort()).toEqual(['enwiki', 'zhwiki'])
+    expect(Object.keys(s.claims).sort()).toEqual(['P31', 'P625'])
+    expect(s.claims.P31.map((c) => c.mainsnak.datavalue.value.id)).toEqual(['Q3', 'Q2'])
+  })
+  it('伺服器以 App 名稱向 Wikidata 取資料並設定 CDN 快取；上游失敗回 502', async () => {
+    let seen = ''
+    vi.stubGlobal('fetch', async (u: string, init: RequestInit) => {
+      seen = `${u} ${new Headers(init.headers).get('User-Agent')}`
+      return new Response(JSON.stringify({ entities: { Q1: { id: 'Q1', labels: {}, claims: { P17: [{ mainsnak: { datavalue: { value: { id: 'Q17' } } } }], P9999: [] } }, Q2: { id: 'Q2', missing: '' } } }), { status: 200 })
+    })
+    const res = await entitiesGET(new Request('https://t/api/entities?ids=Q2|Q1&props=claims|labels'))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toContain('s-maxage=604800')
+    const j = (await res.json()) as { entities: Record<string, { claims: Record<string, unknown> }> }
+    expect(Object.keys(j.entities)).toEqual(['Q1'])
+    expect(Object.keys(j.entities.Q1.claims)).toEqual(['P17'])
+    expect(seen).toContain('ids=Q1%7CQ2')
+    expect(seen).toMatch(/TravelFlag\/0\.1 \(https:\/\/travelflag\.vercel\.app/)
+    vi.stubGlobal('fetch', async () => new Response('busy', { status: 429 }))
+    expect((await entitiesGET(new Request('https://t/api/entities?ids=Q1'))).status).toBe(502)
+  })
+  it('App 端：優先走中繼；中繼不能用時改直接向 Wikidata 取', async () => {
+    const { entities, _setEntityRelay } = await import('../../src/services/attractions')
+    const hits: string[] = []
+    vi.stubGlobal('fetch', async (u: string) => {
+      hits.push(u.startsWith('/api/') ? 'relay' : 'wikidata')
+      if (u.startsWith('/api/')) return new Response(JSON.stringify({ entities: { Q77001: { id: 'Q77001', n: 9 } } }), { status: 200 })
+      return new Response(JSON.stringify({ entities: { Q77002: { id: 'Q77002' } } }), { status: 200 })
+    })
+    _setEntityRelay(true)
+    expect(Object.keys(await entities(['Q77001']))).toEqual(['Q77001'])
+    vi.stubGlobal('fetch', async (u: string) => {
+      hits.push(u.startsWith('/api/') ? 'relay' : 'wikidata')
+      if (u.startsWith('/api/')) return new Response('<!doctype html>', { status: 200 })
+      return new Response(JSON.stringify({ entities: { Q77002: { id: 'Q77002' } } }), { status: 200 })
+    })
+    expect(Object.keys(await entities(['Q77002']))).toEqual(['Q77002'])
+    await entities(['Q77003']) // 已確認沒有中繼：直接向 Wikidata 取，不再試中繼
+    expect(hits).toEqual(['relay', 'relay', 'wikidata', 'wikidata'])
+    _setEntityRelay(false)
+  })
+})

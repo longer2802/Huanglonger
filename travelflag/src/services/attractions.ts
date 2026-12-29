@@ -1,6 +1,6 @@
 import { coarse, distance } from '../lib/geo'
 import type { Attraction, AttractionKind } from '../lib/types'
-import { getJSON, qs } from './http'
+import { HttpError, getJSON, qs } from './http'
 import { toTaiwanShort as toTaiwan } from './opencc'
 import { searchOsm } from './osm'
 
@@ -83,6 +83,8 @@ export interface Entity {
   labels?: Record<string, { value: string }>
   descriptions?: Record<string, { value: string }>
   sitelinks?: Record<string, { title: string }>
+  /** 精簡中繼回傳的 sitelinks 總數（sitelinks 只留 zh/en/ja/ko） */
+  n?: number
   claims?: Record<string, { mainsnak: { datavalue?: { value: unknown } } }[]>
 }
 
@@ -100,12 +102,35 @@ async function geosearch(w: Wiki, lat: number, lon: number, radius: number, sign
   return r.query?.pages ?? []
 }
 
+/** 知名度：sitelinks 總數（精簡中繼會給 n） */
+export const sitelinkCountOf = (e: Entity | undefined, fallback = 0) => e?.n ?? (e?.sitelinks ? Object.keys(e.sitelinks).length : fallback)
+
+/** 精簡中繼（/api/entities）不能用時（例如本機開發）就改直接向 Wikidata 下載，這次開啟 App 期間不再嘗試 */
+let relayOk = typeof location !== 'undefined' && !/^(localhost|127\.)/.test(location.hostname)
+export const _setEntityRelay = (on: boolean) => (relayOk = on)
+
+/**
+ * Wikidata 實體資料。優先走本 App 的精簡中繼：知名景點完整資料常有數百 KB～1MB，
+ * 中繼只回傳用得到的欄位（幾 KB），搜尋快很多；失敗時改直接下載完整資料。
+ */
 export async function entities(ids: string[], signal?: AbortSignal, props = 'claims|sitelinks|labels|descriptions'): Promise<Record<string, Entity>> {
   const out: Record<string, Entity> = {}
   const uniq = [...new Set(ids)].filter((x) => /^Q\d+$/.test(x)).sort()
   for (let i = 0; i < uniq.length; i += 50) {
-    const url = `https://www.wikidata.org/w/api.php?${qs({ action: 'wbgetentities', format: 'json', origin: '*', ids: uniq.slice(i, i + 50).join('|'), props, languages: 'zh-tw|zh-hant|zh|en|ja|ko' })}`
-    const r = await getJSON<{ entities?: Record<string, Entity> }>(url, { signal, cacheMs: 7 * DAY })
+    const chunk = uniq.slice(i, i + 50).join('|')
+    let r: { entities?: Record<string, Entity> } | undefined
+    if (relayOk) {
+      try {
+        r = await getJSON<{ entities?: Record<string, Entity> }>(`/api/entities?${qs({ ids: chunk, props })}`, { signal, cacheMs: 7 * DAY, retries: 0 })
+        if (!r || typeof r !== 'object' || !('entities' in r)) throw new Error('bad relay')
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') throw e
+        r = undefined
+        // 伺服器暫時錯誤只改走直連這一次；沒有中繼（回傳不是 JSON、404）就整段期間停用
+        if (!(e instanceof HttpError && (e.status === 0 || e.status >= 500))) relayOk = false
+      }
+    }
+    r ??= await getJSON<{ entities?: Record<string, Entity> }>(`https://www.wikidata.org/w/api.php?${qs({ action: 'wbgetentities', format: 'json', origin: '*', ids: chunk, props, languages: 'zh-tw|zh-hant|zh|en|ja|ko' })}`, { signal, cacheMs: 7 * DAY })
     Object.assign(out, r.entities ?? {})
   }
   return out
@@ -212,7 +237,7 @@ export async function nearby(lat: number, lon: number, radius: number, prefer: W
     const desc = main.p.description ?? e?.descriptions?.['zh-tw']?.value ?? e?.descriptions?.en?.value
     const text = [main.p.title, desc ?? '', ...Object.values(titles)].join(' ')
     const { kinds, excluded } = classify(claimIds(e, 'P31'), claimIds(e, 'P1435'), text)
-    const sitelinkCount = e?.sitelinks ? Object.keys(e.sitelinks).length : m.pages.length
+    const sitelinkCount = sitelinkCountOf(e, m.pages.length)
     if (excluded) continue
     // 沒有類型也不太知名的條目不當成景點（避免把附近所有條目都誤認）
     if (!kinds.length && sitelinkCount < 12) continue
@@ -345,7 +370,7 @@ export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSign
       order.set(qid, Math.min(order.get(qid) ?? 99, 3 + (p.index ?? 10)))
     } else if (p.coordinates?.length) loose.push({ w: wikiFor, p })
   }
-  const ents = await entities([...order.keys()].slice(0, 40), signal).catch(() => ({}) as Record<string, Entity>)
+  const ents = await entities([...order.keys()].slice(0, 30), signal).catch(() => ({}) as Record<string, Entity>)
   const norm = (s?: string) => (s ?? '').toLowerCase().replace(/[\s・·（）()]/g, '')
   const want = norm(text)
   const out: (Attraction & { _rank: number })[] = []
@@ -362,7 +387,7 @@ export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSign
     const labels = Object.values(e?.labels ?? {}).map((l) => l.value)
     const desc = e?.descriptions?.['zh-tw']?.value ?? e?.descriptions?.['zh-hant']?.value ?? e?.descriptions?.zh?.value ?? page?.description ?? e?.descriptions?.en?.value ?? e?.descriptions?.ja?.value
     const { kinds, excluded } = classify(claimIds(e, 'P31'), claimIds(e, 'P1435'), `${labels.join(' ')} ${desc ?? ''}`)
-    const sitelinkCount = e?.sitelinks ? Object.keys(e.sitelinks).length : 1
+    const sitelinkCount = sitelinkCountOf(e, 1)
     // 人物、公司、行政區等不是景點；但很有名又有座標的仍保留（例如城市地標）
     if (excluded && sitelinkCount < 30) continue
     const exact = [...labels, ...Object.values(titles)].some((t) => norm(t).replace(/\(.*\)$/, '') === want || norm(t) === want)
@@ -422,7 +447,7 @@ export async function searchByName(q: string, w: Wiki = 'zh', signal?: AbortSign
               titles,
               image,
               thumbnail: image ? filePathThumb(image) : undefined,
-              sitelinkCount: e.sitelinks ? Object.keys(e.sitelinks).length : 0,
+              sitelinkCount: sitelinkCountOf(e),
               countryQid: claimIds(e, 'P17')[0],
               adminQid: claimIds(e, 'P131')[0],
               source: srcWiki ? { lang: srcWiki, pageid: 0, url: pageURL(srcWiki, titles[srcWiki]!) } : a.source,

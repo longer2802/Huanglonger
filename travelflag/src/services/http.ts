@@ -27,7 +27,9 @@ const APP_AGENT = `TravelFlag/0.1 (${import.meta.env.VITE_CONTACT || 'https://gi
 const HOSTS: Record<string, { max: number; gap: number; agent: boolean }> = {
   'nominatim.openstreetmap.org': { max: 1, gap: 1100, agent: false },
 }
-const rule = (host: string) => HOSTS[host] ?? { max: 2, gap: 250, agent: true }
+const here = () => (typeof location !== 'undefined' ? location : undefined)
+/** 本 App 自己的伺服器（照片／資料中繼）：不需節流與識別標頭 */
+const rule = (host: string) => HOSTS[host] ?? (host === here()?.host ? { max: 4, gap: 0, agent: false } : { max: 2, gap: 250, agent: true })
 const inflight = new Map<string, Promise<unknown>>()
 const hostState = new Map<string, { active: number; last: number; queue: (() => void)[]; blockedUntil: number }>()
 
@@ -80,7 +82,7 @@ export async function getJSON<T>(url: string, opts: GetOpts = {}): Promise<T> {
 }
 
 async function doFetch<T>(url: string, { signal, timeoutMs = 12000, retries = 2 }: GetOpts): Promise<T> {
-  const host = new URL(url).host
+  const host = new URL(url, here()?.href ?? 'http://localhost/').host
   let attempt = 0
   for (;;) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
@@ -99,7 +101,12 @@ async function doFetch<T>(url: string, { signal, timeoutMs = 12000, retries = 2 
         continue
       }
       if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}`)
-      const json = (await res.json()) as T & { error?: { info?: string } }
+      let json: T & { error?: { info?: string } }
+      try {
+        json = (await res.json()) as T & { error?: { info?: string } }
+      } catch {
+        throw new HttpError(415, '回應格式不正確') // 例如拿到 HTML 網頁：不是網路問題，不重試
+      }
       if (json && typeof json === 'object' && 'error' in json && json.error) throw new HttpError(400, json.error.info || 'API 錯誤')
       return json
     } catch (e) {

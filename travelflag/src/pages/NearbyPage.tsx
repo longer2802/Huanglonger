@@ -177,8 +177,9 @@ export default function NearbyPage() {
         </div>
       </form>
       {searchErr && <p className="mt-2 text-sm text-red-700" role="alert">{searchErr}</p>}
+      {searching && <p className="mt-2 text-xs text-muted" aria-live="polite">搜尋中…（第一次搜尋某個地點比較久，之後會快取）</p>}
       {results && (
-        <ul className="mt-3 space-y-2">
+        <ul className={`mt-3 space-y-2 transition-opacity ${searching ? 'opacity-40' : ''}`} aria-busy={searching}>
           {results.length === 0 && (
             <li className="text-sm text-muted">
               沒有找到有座標的條目。
