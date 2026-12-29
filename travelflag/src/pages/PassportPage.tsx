@@ -1,11 +1,19 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Award, Building2, Castle, Crown, Earth, Flag, Globe, House, Landmark, Loader2, Map as MapIcon, MapPin, Mountain, Share2, Sparkles, type LucideIcon } from 'lucide-react'
+import {
+  Anchor, Award, Building, Building2, CalendarDays, Castle, Church, Compass, Crown, Earth, Flag, Flame, Footprints, Gem, Globe, Heart, House, Landmark, Loader2,
+  Map as MapIcon, MapPin, MapPinned, Medal, Moon, Mountain, NotebookPen, Palette, Plane, Repeat, Rocket, Route, Share2, Ship, Smile, Snowflake, Sparkle, Sparkles,
+  Star, Sun, Sunrise, Target, Tent, TreePalm, TreePine, Trophy, Waves, Zap, type LucideIcon,
+} from 'lucide-react'
 
-const ICONS: Record<string, LucideIcon> = { Award, Building2, Castle, Crown, Earth, Flag, Globe, House, Landmark, Map: MapIcon, MapPin, Mountain, Sparkles }
+const ICONS: Record<string, LucideIcon> = {
+  Anchor, Award, Building, Building2, CalendarDays, Castle, Church, Compass, Crown, Earth, Flag, Flame, Footprints, Gem, Globe, Heart, House, Landmark, Map: MapIcon,
+  MapPin, MapPinned, Medal, Moon, Mountain, NotebookPen, Palette, Plane, Repeat, Rocket, Route, Ship, Smile, Snowflake, Sparkle, Sparkles, Star, Sun, Sunrise,
+  Target, Tent, TreePalm, TreePine, Trophy, Waves, Zap,
+}
 import { useData } from '../hooks/useData'
 import FlagImage from '../components/FlagImage'
-import { ACHIEVEMENTS, CONTINENTS, computeStats } from '../stats/passport'
+import { ACHIEVEMENTS, CONTINENTS, GROUPS, computeStats, type AchievementGroup } from '../stats/passport'
 import { JP_PREFS, TW_COUNTIES, jpZh } from '../stats/regions'
 import { renderCard, shareOrDownload } from '../share/card'
 import { useApp } from '../store/app'
@@ -18,6 +26,15 @@ export default function PassportPage() {
   const s = useMemo(() => computeStats(visits), [visits])
   const [tab, setTab] = useState<Tab>('overview')
   const [busy, setBusy] = useState<string | null>(null)
+  const [group, setGroup] = useState<AchievementGroup | 'all' | 'done' | 'next'>('all')
+  const prog = useMemo(() => ACHIEVEMENTS.map((a) => ({ a, p: a.progress(s) })), [s])
+  const doneCount = prog.filter(({ p }) => p[0] >= p[1]).length
+  const shown = prog.filter(({ a, p }) => {
+    if (group === 'all') return true
+    if (group === 'done') return p[0] >= p[1]
+    if (group === 'next') return p[0] < p[1] && p[0] > 0
+    return a.group === group
+  })
   const nav = useNavigate()
   const notify = useApp((x) => x.notify)
   const flag = flags.find((f) => f.isDefault) ?? flags[0]
@@ -121,9 +138,37 @@ export default function PassportPage() {
               </>
             )}
           </section>
+          <section className="mt-4" aria-labelledby="ach-title">
+            <div className="flex items-end justify-between">
+              <h2 id="ach-title" className="text-lg font-black text-ocean">
+                成就里程碑
+              </h2>
+              <p className="text-sm font-bold text-forest" aria-label={`已解鎖 ${doneCount} 個，共 ${ACHIEVEMENTS.length} 個`}>
+                已解鎖 {doneCount} / {ACHIEVEMENTS.length}
+              </p>
+            </div>
+            <div className="mt-1 h-2 rounded-full bg-black/5">
+              <div className="h-full rounded-full bg-gold" style={{ width: `${(doneCount / ACHIEVEMENTS.length) * 100}%` }} />
+            </div>
+            <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 pb-1" role="tablist" aria-label="成就分類">
+              {(
+                [
+                  ['all', '全部'],
+                  ['done', '已解鎖'],
+                  ['next', '進行中'],
+                  ...GROUPS.map((g) => [g, g]),
+                ] as [typeof group, string][]
+              ).map(([k, label]) => (
+                <button key={k} aria-pressed={group === k} onClick={() => setGroup(k)} className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold ${group === k ? 'bg-ocean text-white' : 'bg-black/5 text-ink'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </section>
+          {!shown.length && <p className="card mt-3 p-4 text-sm text-muted">{group === 'done' ? '還沒有解鎖的成就，去插第一面旗吧！' : '目前沒有進行中的成就。'}</p>}
           <ul className="mt-3 grid grid-cols-2 gap-2">
-            {ACHIEVEMENTS.map((a) => {
-              const [x, y] = a.progress(s)
+            {shown.map(({ a, p }) => {
+              const [x, y] = p
               const done = x >= y
               const Icon = ICONS[a.icon] ?? Award
               return (

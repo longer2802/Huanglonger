@@ -293,7 +293,15 @@ test.describe('TravelFlag', () => {
     await row.click()
     await expect(page.locator('main').getByText('我的家', { exact: true }).nth(1)).toBeVisible()
     await nav(page, '旅遊成就')
+    await page.getByRole('button', { name: '我的旗與家', exact: true }).click()
     await expect(page.getByText('我的基地')).toBeVisible()
+    await page.getByRole('button', { name: '已解鎖', exact: true }).click()
+    // 資料載入完成後才讀數字：已解鎖清單裡要有「我的基地」
+    await expect(page.locator('main ul.grid').getByText('我的基地')).toBeVisible()
+    const done = Number((await page.getByText(/^已解鎖 \d+ \/ 100$/).textContent())!.match(/\d+/)![0])
+    expect(done).toBeGreaterThanOrEqual(2)
+    await expect(page.locator('main ul.grid > li')).toHaveCount(done)
+    await noHorizontalOverflow(page)
     // 關掉開關就是一般自建地標
     await page.goto('/place/new?home=1')
     await page.getByRole('switch', { name: /這是我的家/ }).click()

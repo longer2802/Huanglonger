@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACHIEVEMENTS, computeStats, unlocked } from '../../src/stats/passport'
+import { ACHIEVEMENTS, GROUPS, computeStats, unlocked } from '../../src/stats/passport'
 import { JP_PREFS, TW_COUNTIES, continentOf, matchJP, matchTW } from '../../src/stats/regions'
 import type { Visit } from '../../src/lib/types'
 
@@ -55,10 +55,57 @@ describe('統計與成就', () => {
   })
   it('成就解鎖', () => {
     const s = computeStats([v({ countryCode: 'TW' })])
-    expect(unlocked(s).map((a) => a.id)).toEqual(['first-flag'])
+    expect(unlocked(s).map((a) => a.id)).toEqual(['first-flag', 'gps-1', 'new-year'])
     const five = computeStats(['TW', 'FR', 'EG', 'US', 'AU'].map((c) => v({ countryCode: c, continent: continentOf(c) })))
     expect(unlocked(five).map((a) => a.id)).toContain('continents-5')
     expect(unlocked(five).map((a) => a.id)).toContain('countries-5')
     expect(ACHIEVEMENTS.length).toBeGreaterThanOrEqual(10)
+  })
+  it('剛好 100 個成就：編號不重複、每個都有分類與圖示、舊成就編號保留', () => {
+    expect(ACHIEVEMENTS).toHaveLength(100)
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(100)
+    for (const g of GROUPS) expect(ACHIEVEMENTS.some((a) => a.group === g)).toBe(true)
+    for (const id of ['first-flag', 'flags-10', 'flags-50', 'gps-10', 'tw-explorer', 'tw-complete', 'jp-explorer', 'jp-complete', 'countries-5', 'continents-5', 'temples-10', 'castles-5', 'museums-10', 'heritage-5', 'home-base', 'nature-10'])
+      expect(ACHIEVEMENTS.map((a) => a.id)).toContain(id)
+    // 沒有任何插旗時全部都還沒解鎖，進度都在 0..目標 之間
+    const empty = computeStats([])
+    expect(unlocked(empty)).toEqual([])
+    for (const a of ACHIEVEMENTS) {
+      const [x, y] = a.progress(empty)
+      expect(y).toBeGreaterThan(0)
+      expect(x).toBe(0)
+    }
+  })
+  it('新成就的統計：半球、緯度、同日次數、長途旅行、心得評分心情、自建地標與家、元旦', () => {
+    const s = computeStats([
+      v({ latitude: -33.86, longitude: 151.2, localDate: '2025-01-01', note: '雪梨歌劇院好美', rating: 5, mood: 'happy', flagId: 'f1' }),
+      v({ latitude: 40.7, longitude: -74, localDate: '2025-01-02', rating: 3, mood: 'amazed', flagId: 'f2' }),
+      v({ latitude: 64.1, longitude: -21.9, localDate: '2025-01-03', flagId: 'f3' }),
+      v({ latitude: 0.5, longitude: 32.5, localDate: '2025-01-03' }),
+      v({ latitude: 25, longitude: 121.5, localDate: '2025-01-03', attractionId: 'custom:home1', kinds: ['home'] }),
+      v({ latitude: -45, longitude: 170, localDate: '2025-01-05' }),
+      v({ latitude: -45, longitude: 170, localDate: '2025-01-07' }),
+    ])
+    expect(s.hemis.sort()).toEqual(['E', 'N', 'S', 'W'])
+    expect(s.equator && s.arctic && s.farSouth).toBe(true)
+    expect(s.maxPerDay).toBe(3)
+    expect(s.longestTripDays).toBe(7)
+    expect([s.notes, s.rated, s.fiveStars, s.moods.length]).toEqual([1, 2, 1, 2])
+    expect([s.custom, s.home, s.flagsUsed]).toEqual([1, 1, 4])
+    expect(s.newYear).toBe(true)
+    const ids = unlocked(s).map((a) => a.id)
+    for (const id of ['hemi-all', 'equator', 'arctic', 'far-south', 'day-3', 'long-trip-7', 'note-1', 'five-stars-5', 'home-base', 'custom-1', 'flags-used-3', 'new-year']) {
+      if (id === 'five-stars-5') expect(ids).not.toContain(id)
+      else expect(ids).toContain(id)
+    }
+  })
+  it('夜貓子／早起只算 GPS 插旗的當地時間', () => {
+    const at = (iso: string) => Date.parse(iso)
+    const s = computeStats([
+      v({ visitType: 'gps', visitedAt: at('2025-03-01T14:30:00Z'), timeZone: 'Asia/Taipei' }), // 台北 22:30
+      v({ visitType: 'gps', visitedAt: at('2025-03-01T21:30:00Z'), timeZone: 'Asia/Taipei' }), // 台北 05:30
+      v({ visitType: 'manual', visitedAt: at('2025-03-01T15:00:00Z'), timeZone: 'Asia/Taipei' }),
+    ])
+    expect([s.night, s.early]).toEqual([1, 1])
   })
 })
