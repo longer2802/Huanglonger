@@ -12,9 +12,10 @@ const TARGETS = [
   'https://download.geofabrik.de/asia/taiwan.html',
 ] as const
 
-export const dynamic = 'force-dynamic'
+import { connection } from 'next/server'
 
 export async function GET() {
+  await connection() // 每次請求都重新檢查，不快取
   const out = await Promise.all(
     TARGETS.map(async (url) => {
       const t0 = Date.now()
