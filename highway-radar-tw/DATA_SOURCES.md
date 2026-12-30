@@ -39,7 +39,8 @@ data.gov.tw 詮釋資料記載：LiveTraffic 每 1 分鐘更新，Section、CCTV
 | 地點搜尋 | Nominatim | ✅ 使用中 |
 | 歷史車流（連假預測、最佳出發時間） | TDCS M03A／M04A／M05A | ❌ 雲端連不上，第一版不提供 |
 | 省道快速公路（台61、台74、台78…）即時車速 | TDX 公路（Highway）資料 | ❌ 第一版未介接，以速限估算並標示 |
-| CCTV、事故、施工、封閉 | TDX | ❌ 第一版不提供 |
+| 監視器位置與影像網址 | TDX `v2/Road/Traffic/CCTV/Freeway` | ✅ 2026-12-30 實測 1,933 支；影像網址為 HTTPS MJPEG（cctvn／cctvn5／cctvc／cctvs.freeway.gov.tw），只接受這四個主機。影像由使用者瀏覽器直接讀取，開發環境與 Vercel 無法連線驗證播放 |
+| 事故、施工、封閉 | TDX | ❌ 尚未提供 |
 
 TDX 官方壅塞等級（CongestionLevel）的定義尚未以實際資料確認；確認前，地圖顏色只用「車速 ÷ 速限」計算。
 

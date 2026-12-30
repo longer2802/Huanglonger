@@ -2,6 +2,7 @@ import 'server-only'
 import { haversine } from '@/lib/graph/format'
 import type { Graph, SpeedProvider, SpeedSample } from '@/lib/graph/router'
 import { UA } from './fetchx'
+import { parseMile, safeStreamUrl, type Camera } from '@/lib/cctv'
 
 /**
  * 交通部 TDX 運輸資料流通服務（需免費會員 Client ID／Secret，放在 Vercel 環境變數）
@@ -80,6 +81,7 @@ export interface CctvRow {
   RoadDirection?: string
   LocationMile?: string
   SurveillanceDescription?: string
+  RoadSection?: { Start?: string; End?: string }
 }
 
 /** WKT LINESTRING / MULTILINESTRING → 座標陣列 */
@@ -308,4 +310,30 @@ export async function tdxCctvDiag() {
     }
   }
   return { keys: Object.keys(j), count: rows.length, hosts: Object.fromEntries(hosts), sample: rows.slice(0, 3), sample5: rows.filter((r) => `${r.RoadName}`.includes('5')).slice(0, 2) }
+}
+
+// ── 監視器清單（每天更新一次；只回傳安全的影像網址）──────────────────
+let cctvCache: { at: number; updateTime?: string; cameras: Camera[] } | undefined
+export async function tdxCctv() {
+  if (cctvCache && Date.now() - cctvCache.at < 24 * 3600_000) return cctvCache
+  const j = await tdxGet<{ UpdateTime?: string; CCTVs?: CctvRow[] }>(TDX_PATHS.cctv)
+  const cameras: Camera[] = []
+  for (const r of j.CCTVs ?? []) {
+    const url = safeStreamUrl(r.VideoStreamURL)
+    if (!url || !Number.isFinite(r.PositionLon) || !Number.isFinite(r.PositionLat)) continue
+    const sec = r.RoadSection as { Start?: string; End?: string } | undefined
+    cameras.push({
+      id: r.CCTVID,
+      lon: +r.PositionLon!.toFixed(6),
+      lat: +r.PositionLat!.toFixed(6),
+      road: r.RoadName ?? '',
+      dir: r.RoadDirection ?? '',
+      km: parseMile(r.LocationMile),
+      mile: r.LocationMile ?? '',
+      section: sec?.Start && sec?.End ? `${sec.Start}→${sec.End}` : (r.SurveillanceDescription ?? ''),
+      url,
+    })
+  }
+  cctvCache = { at: Date.now(), updateTime: j.UpdateTime, cameras }
+  return cctvCache
 }

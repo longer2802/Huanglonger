@@ -92,3 +92,45 @@ test('連假預測：誠實說明第一版尚未提供', async ({ page }) => {
   await expect(page.getByText('第一版尚未提供')).toBeVisible()
   await noOverflow(page)
 })
+
+test('監視器：點地圖上的監視器開啟即時影像，可切換前後一支', async ({ page }) => {
+  const url = (n: number) => `https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera=${n}`
+  const cams = [
+    { id: 'C1', lon: 121.5, lat: 25.0, road: '國道1號', dir: 'S', km: 10, mile: '10K+000', section: '甲交流道→乙交流道', url: url(1) },
+    { id: 'C2', lon: 121.49, lat: 24.99, road: '國道1號', dir: 'S', km: 11, mile: '11K+000', section: '甲交流道→乙交流道', url: url(2) },
+  ]
+  await page.route('**/api/cctv', (r) => r.fulfill({ json: { cameras: cams } }))
+  // 測試環境不連高公局：用一張 1x1 圖片代替串流
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+  await page.route('https://cctvn.freeway.gov.tw/**', (r) => r.fulfill({ body: png, contentType: 'image/png' }))
+  await page.goto('/map')
+  await page.getByRole('button', { name: '展開圖層與說明' }).click()
+  await expect(page.getByText(/監視器 2 支/)).toBeVisible()
+  await expect(page.getByRole('button', { name: '監視器' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: '收起圖層與說明' }).click()
+  const ok = await page
+    .waitForFunction(() => typeof (window as unknown as { __hrMap?: unknown }).__hrMap === 'object', null, { timeout: 30_000 })
+    .then(() => true)
+    .catch(() => false)
+  test.skip(!ok, '此瀏覽器沒有 WebGL，地圖無法互動')
+  await page.evaluate(() => {
+    const m = (window as unknown as { __hrMap: { jumpTo: (o: unknown) => void } }).__hrMap
+    m.jumpTo({ center: [121.5, 25.0], zoom: 14 })
+  })
+  await page.waitForTimeout(800)
+  const pt = await page.evaluate(() => {
+    const m = (window as unknown as { __hrMap: { project: (p: number[]) => { x: number; y: number }; getCanvas: () => HTMLCanvasElement } }).__hrMap
+    const r = m.getCanvas().getBoundingClientRect()
+    const p = m.project([121.5, 25.0])
+    return { x: r.left + p.x, y: r.top + p.y }
+  })
+  await page.mouse.click(pt.x, pt.y)
+  const viewer = page.getByRole('region', { name: /國道1號 南向 10K\+000 監視器影像/ })
+  await expect(viewer).toBeVisible()
+  await expect(viewer.getByRole('img', { name: /即時影像/ })).toHaveAttribute('src', /camera=1/)
+  await expect(viewer.getByText('● 即時')).toBeVisible()
+  await viewer.getByRole('button', { name: '同方向下一支監視器' }).click()
+  await expect(page.getByRole('region', { name: /11K\+000 監視器影像/ })).toBeVisible()
+  await page.getByRole('button', { name: '關閉監視器影像' }).click()
+  await expect(page.getByRole('img', { name: /即時影像/ })).toHaveCount(0)
+})

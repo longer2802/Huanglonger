@@ -77,3 +77,33 @@ describe('道路名稱與資料解析', () => {
     ])
   })
 })
+
+import { nearbyCameras, neighbor, parseMile, safeStreamUrl, type Camera } from '@/lib/cctv'
+describe('監視器', () => {
+  it('只接受高公局監視器主機的影像網址，http 自動升級為 https', () => {
+    expect(safeStreamUrl('https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera=10000')).toBe('https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera=10000')
+    expect(safeStreamUrl('http://cctvs.freeway.gov.tw/live-view/mjpg/video.cgi?camera=1')).toBe('https://cctvs.freeway.gov.tw/live-view/mjpg/video.cgi?camera=1')
+    expect(safeStreamUrl('https://evil.example.com/x.jpg')).toBeNull()
+    expect(safeStreamUrl('https://cctvn.freeway.gov.tw.evil.com/x')).toBeNull()
+    expect(safeStreamUrl('javascript:alert(1)')).toBeNull()
+    expect(safeStreamUrl(undefined)).toBeNull()
+  })
+  it('里程解析', () => {
+    expect(parseMile('12K+345')).toBeCloseTo(12.345)
+    expect(parseMile('0K+070')).toBeCloseTo(0.07)
+    expect(parseMile('')).toBeNaN()
+  })
+  const mk = (id: string, dir: string, km: number, lon: number): Camera => ({ id, lon, lat: 25, road: '國道1號', dir, km, mile: '', section: '', url: 'https://cctvn.freeway.gov.tw/a' })
+  const list = [mk('a', 'S', 1, 121.5), mk('b', 'S', 2, 121.51), mk('c', 'N', 1.5, 121.505), mk('d', 'S', 3, 121.52)]
+  it('前／後一支：同國道同方向依里程', () => {
+    expect(neighbor(list, list[1], 1)?.id).toBe('d')
+    expect(neighbor(list, list[1], -1)?.id).toBe('a')
+    expect(neighbor(list, list[0], -1)).toBeUndefined()
+  })
+  it('附近監視器：同國道、依距離排序、3 公里內', () => {
+    const r = nearbyCameras(list, [121.506, 25], '國道1號')
+    expect(r[0].c.id).toBe('c')
+    expect(nearbyCameras(list, [121.506, 25], '國道3號')).toHaveLength(0)
+    expect(nearbyCameras(list, [122.5, 25], '國道1號')).toHaveLength(0)
+  })
+})
