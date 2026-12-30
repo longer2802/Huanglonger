@@ -33,7 +33,10 @@ export const TDX_PATHS = {
   cctv: '/v2/Road/Traffic/CCTV/Freeway',
 } as const
 
-async function tdxGet<T>(path: (typeof TDX_PATHS)[keyof typeof TDX_PATHS]): Promise<T> {
+/** 診斷用：最新消息可能的路徑（固定清單） */
+export const NEWS_PROBE = ['/v2/Road/Traffic/Live/News/Freeway', '/v2/Road/Traffic/News/Freeway', '/v2/Road/Traffic/Live/News/Highway', '/v2/Road/Traffic/News/Highway', '/v2/Road/Traffic/Live/Event/Freeway'] as const
+
+async function tdxGet<T>(path: (typeof TDX_PATHS)[keyof typeof TDX_PATHS] | (typeof NEWS_PROBE)[number]): Promise<T> {
   for (let i = 0; i < 2; i++) {
     const r = await fetch(`${BASE}${path}?$format=JSON`, { headers: { authorization: `Bearer ${await getToken()}`, 'User-Agent': UA, 'Accept-Encoding': 'gzip' }, signal: AbortSignal.timeout(15000), cache: 'no-store' })
     if (r.status === 401) {
@@ -336,4 +339,19 @@ export async function tdxCctv() {
   }
   cctvCache = { at: Date.now(), updateTime: j.UpdateTime, cameras }
   return cctvCache
+}
+
+/** 診斷：最新消息端點（狀態、欄位、前幾筆標題） */
+export async function tdxNewsDiag() {
+  const out: Record<string, unknown> = {}
+  for (const p of NEWS_PROBE) {
+    try {
+      const j = await tdxGet<Record<string, unknown>>(p)
+      const arr = Object.values(j).find(Array.isArray) as Record<string, unknown>[] | undefined
+      out[p] = { ok: true, keys: Object.keys(j), count: arr?.length, fields: arr?.[0] ? Object.keys(arr[0]) : [], sample: arr?.slice(0, 3) }
+    } catch (e) {
+      out[p] = { ok: false, error: (e as Error).message }
+    }
+  }
+  return out
 }
