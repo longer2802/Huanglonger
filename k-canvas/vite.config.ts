@@ -9,7 +9,7 @@ function devApi(): Plugin {
     name: "k-canvas-dev-api",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith("/api/")) return next();
+        if (!/^\/api\/(bars|stocks)(\?|$)/.test(req.url ?? "")) return next();
         try {
           const mod = await server.ssrLoadModule("/api/_lib/sources.ts");
           const url = "http://localhost" + req.url;

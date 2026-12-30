@@ -135,3 +135,19 @@ select.kinput {
 .tabnum {
   font-variant-numeric: tabular-nums;
 }
+
+/* 只能左右滑動的工具列：鎖住上下捲動與 iOS 回彈，隱藏捲軸避免占高度 */
+.hscroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  touch-action: pan-x;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.hscroll::-webkit-scrollbar {
+  display: none;
+}
+.hscroll > * {
+  flex-shrink: 0;
+}

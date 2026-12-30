@@ -22,7 +22,7 @@ export function SecondBar() {
   const customFrom = useApp((s) => s.customFrom);
   const customTo = useApp((s) => s.customTo);
   return (
-    <div className="kscroll flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--line)] bg-[var(--bg)] px-2">
+    <div className="hscroll flex h-11 shrink-0 items-center gap-0.5 border-b border-[var(--line)] bg-[var(--bg)] px-2 [@media(pointer:coarse)]:h-[52px]">
       {(["D", "W", "M"] as const).map((k) => (
         <Btn key={k} label={k === "D" ? "日K" : k === "W" ? "週K" : "月K"} on={tf === k} onClick={() => switchTf(k)} data-testid={`tf-${k}`}>{k === "D" ? "日K" : k === "W" ? "週K" : "月K"}</Btn>
       ))}
@@ -163,7 +163,7 @@ export function BottomBar() {
   };
   const showPoly = ["polyline", "polygon", "bull", "bear", "range"].includes(tool);
   return (
-    <footer className="relative flex h-12 shrink-0 items-center gap-0.5 overflow-x-auto border-t border-[var(--line)] bg-[var(--panel)] px-2 kscroll">
+    <footer className="hscroll relative flex h-12 shrink-0 items-center gap-0.5 border-t border-[var(--line)] bg-[var(--panel)] px-2 [@media(pointer:coarse)]:h-[52px]">
       {guide && (
         <div className="pointer-events-none fixed bottom-14 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[var(--brand)] px-3 py-1.5 text-[12px] font-medium text-[#0B1220] shadow-lg" data-testid="guide">{guide}</div>
       )}
