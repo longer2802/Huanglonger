@@ -41,12 +41,21 @@ function confidence(c: Candidate, departAt: number, live: LiveStatus, accessSour
   const why: string[] = []
   const liveShare = c.ev.coverage.live + c.ev.coverage.recent
   const lead = (departAt - Date.now()) / 60000
+  const tripMin = (c.ev.arriveAt - departAt) / 60000
   if (live.state === 'not-configured' || live.state === 'error' || live.state === 'stale') why.push('沒有即時路況，只用速限估算')
-  else why.push(`即時資料涵蓋約 ${Math.round(c.ev.coverage.live * 100)}% 路程`)
+  else {
+    why.push(`約 ${Math.round(liveShare * 100)}% 路程有 TDX 即時車速（省道快速公路目前沒有即時資料，以速限估算）`)
+    if (tripMin > 60) why.push('即時車速只代表現在；越晚才會抵達的路段，越接近以速限估算')
+  }
   if (lead > 60) why.push('出發時間在 1 小時以後，第一版尚無歷史同期資料')
   if (accessSource !== 'osrm') why.push('一般道路接駁以直線距離粗估')
   else why.push('一般道路接駁使用 OSM 路網估算（不含市區即時路況）')
-  const level = live.state === 'live' && liveShare >= 0.7 && lead <= 30 ? 'high' : live.state !== 'not-configured' && liveShare >= 0.4 && lead <= 90 ? 'medium' : 'low'
+  const level =
+    live.state === 'live' && liveShare >= 0.7 && lead <= 30 && tripMin <= 90
+      ? 'high'
+      : live.state !== 'not-configured' && liveShare >= 0.4 && lead <= 90
+        ? 'medium'
+        : 'low'
   return { level, reasons: why }
 }
 

@@ -34,10 +34,11 @@ data.gov.tw 詮釋資料記載：LiveTraffic 每 1 分鐘更新，Section、CCTV
 | 用途 | 來源 | 狀態 |
 |---|---|---|
 | 國道／快速公路有向路網、交流道名稱、速限 | OpenStreetMap（Geofabrik 台灣），GitHub Actions 每次修改後重新產生 `data/graph.json` | ✅ 使用中（節點 12,327、路段 13,117、交流道 897） |
-| 即時車速 | TDX `v2/Road/Traffic/Live/Freeway` ＋ `Section/Freeway` ＋ `SectionShape/Freeway` | ⏳ 程式已寫好，等金鑰設定後實測欄位與路段對應，實測前不宣稱可用 |
+| 即時車速 | TDX `v2/Road/Traffic/Live/Freeway` ＋ `Section/Freeway` ＋ `SectionShape/Freeway` | ✅ 2026-12-30 於 Vercel 東京實測成功：464 個路段有資料，對應到 3,640 段路網；國1、國3 約 72% 里程有即時車速，國6 66%、國4 56%、國2 51%、國10 39%、國5 20%（國5 對應率偏低待改善）。車速範圍 21～113 km/h |
 | 一般道路接駁時間 | FOSSGIS OSRM（OSM 路網，不含市區即時路況）；失敗時直線距離 × 1.35 ÷ 35 km/h，並標示「粗估」 | ✅ 使用中 |
 | 地點搜尋 | Nominatim | ✅ 使用中 |
 | 歷史車流（連假預測、最佳出發時間） | TDCS M03A／M04A／M05A | ❌ 雲端連不上，第一版不提供 |
+| 省道快速公路（台61、台74、台78…）即時車速 | TDX 公路（Highway）資料 | ❌ 第一版未介接，以速限估算並標示 |
 | CCTV、事故、施工、封閉 | TDX | ❌ 第一版不提供 |
 
 TDX 官方壅塞等級（CongestionLevel）的定義尚未以實際資料確認；確認前，地圖顏色只用「車速 ÷ 速限」計算。
