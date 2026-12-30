@@ -5,6 +5,11 @@ const noOverflow = async (page: Page) => expect(await page.evaluate(() => docume
 test('首頁：品牌、資料狀態、示範行程；沒有水平捲動', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('國道先知')
+  await expect(page.locator('header img[src="/icon-192"]')).toBeVisible()
+  // 示範行程：高雄 → 台中、高雄 → 台北（不再有屏東九如）
+  await expect(page.getByRole('button', { name: '高雄 → 台中' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '高雄 → 台北' })).toBeVisible()
+  await expect(page.getByText('屏東九如')).toHaveCount(0)
   await expect(page.getByText('幾點出發？走哪一條？哪裡換國道？')).toBeVisible()
   // 尚未設定 TDX 金鑰：明確顯示「尚無即時資料」，不假裝有即時路況
   await expect(page.getByText('尚無即時資料')).toBeVisible()
@@ -13,9 +18,9 @@ test('首頁：品牌、資料狀態、示範行程；沒有水平捲動', async
   await noOverflow(page)
 })
 
-test('驗收：屏東九如 → 台北市政府，比較國1、國3與轉換方案，可交接 Google 地圖', async ({ page }) => {
+test('驗收：高雄 → 台北，比較國1、國3與轉換方案，可交接 Google 地圖', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: '屏東九如 → 台北市政府' }).click()
+  await page.getByRole('button', { name: '高雄 → 台北' }).click()
   await page.getByRole('button', { name: '立即分析最佳路線' }).click()
   await expect(page).toHaveURL(/\/routes$/, { timeout: 45_000 })
   await expect(page.getByText('最佳建議路線')).toBeVisible()
@@ -28,7 +33,8 @@ test('驗收：屏東九如 → 台北市政府，比較國1、國3與轉換方�
   const labels = await list.evaluateAll((els) => els.map((e) => Array.from(e.querySelectorAll('[data-road]')).map((b) => b.getAttribute('data-road')).join('>')))
   expect(labels.some((l) => l.includes('國道3號') && !l.includes('國道1號'))).toBe(true)
   expect(labels.some((l) => l.includes('國道1號'))).toBe(true)
-  expect(labels.some((l) => l.includes('國道1號') && l.includes('國道3號'))).toBe(true)
+  // 跨道路轉換方案（國10、國1、國3 之間）
+  expect(labels.some((l) => l.split('>').length >= 2)).toBe(true)
   expect(text).toMatch(/轉換 [1-9] 次/)
   const g = await page.getByRole('link', { name: /Google 導航/ }).getAttribute('href')
   const u = new URL(g!)
@@ -47,14 +53,14 @@ test('驗收：屏東九如 → 台北市政府，比較國1、國3與轉換方�
   await page.getByRole('button', { name: '儲存' }).click()
   await expect(page.getByText('已儲存到我的收藏')).toBeVisible()
   await page.getByRole('navigation', { name: '主要功能' }).getByRole('link', { name: '我的收藏' }).click()
-  await expect(page.getByText('屏東九如 → 台北市政府').first()).toBeVisible()
+  await expect(page.getByText('高雄車站 → 台北車站').first()).toBeVisible()
   page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: '清除所有個人資料' }).click()
   await expect(page.getByText('還沒有收藏。')).toBeVisible()
 })
 
 test('起點與終點相同：清楚說明，不會產生假路線', async ({ page }) => {
-  await page.goto('/?o=22.7397,120.4877&d=22.7398,120.4878&on=九如&dn=九如')
+  await page.goto('/?o=22.6394,120.3025&d=22.6395,120.3026&on=高雄&dn=高雄')
   await page.getByRole('button', { name: '立即分析最佳路線' }).click()
   await expect(page.getByRole('alert').filter({ hasText: '起點與終點太近' })).toBeVisible()
 })
@@ -171,7 +177,7 @@ test('路線分析：每段路況可看沿途監視器（同方向、依行進�
   // 測試用監視器：放在第一條路線第一段國道的沿線上（一支同方向、一支反方向）
   await page.route('**/api/cctv', (r) => {
     const fastest = [...plan!.routes].sort((x, y) => x.arriveAt - y.arriveAt)[0]
-    const seg = fastest.segments.find((s) => s.road.startsWith('國道') && (s.line?.length ?? 0) > 2)!
+    const seg = [...fastest.segments].filter((s) => s.road.startsWith('國道')).sort((a, b) => (b.line?.length ?? 0) - (a.line?.length ?? 0))[0]
     const L = seg.line!
     const [a, b] = [L[0], L.at(-1)!]
     const dy = b[1] - a[1]
@@ -180,12 +186,12 @@ test('路線分析：每段路況可看沿途監視器（同方向、依行進�
     const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir]!
     const p = L[Math.floor(L.length / 2)]
     const cam = (id: string, d: string, q: [number, number], mile: string) => ({ id, lon: q[0], lat: q[1], road: seg.road, dir: d, km: 1, mile, section: '測試區間', url: `https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera=${id}` })
-    return r.fulfill({ json: { cameras: [cam('T2', dir, p, '200K+000'), cam('T1', dir, L[1], '100K+000'), cam('X', opp, p, '999K+000')] } })
+    return r.fulfill({ json: { cameras: [cam('T2', dir, L[L.length - 2], '200K+000'), cam('T1', dir, L[1], '100K+000'), cam('X', opp, p, '999K+000')] } })
   })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
   await page.route('https://cctvn.freeway.gov.tw/**', (r) => r.fulfill({ body: png, contentType: 'image/png' }))
   await page.goto('/')
-  await page.getByRole('button', { name: '屏東九如 → 台北市政府' }).click()
+  await page.getByRole('button', { name: '高雄 → 台北' }).click()
   await page.getByRole('button', { name: '立即分析最佳路線' }).click()
   await expect(page).toHaveURL(/\/routes$/, { timeout: 45_000 })
   await page.getByRole('button', { name: '最快抵達' }).click()

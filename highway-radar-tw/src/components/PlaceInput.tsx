@@ -10,7 +10,7 @@ interface Hit {
   lon: number
 }
 
-/** 地點輸入：打字搜尋（OpenStreetMap）或使用目前 GPS 位置 */
+/** 地點輸入：打字搜尋（OpenStreetMap；開頭加縣市可縮小範圍，例如「高雄瓦城」）或使用目前 GPS 位置 */
 export default function PlaceInput({ label, value, onChange, allowGps }: { label: string; value: NamedPlace | null; onChange: (p: NamedPlace | null) => void; allowGps?: boolean }) {
   const id = useId()
   const [text, setText] = useState(value?.name ?? '')
@@ -32,7 +32,7 @@ export default function PlaceInput({ label, value, onChange, allowGps }: { label
         if (!r.ok) throw new Error(j.error)
         setHits(j.places)
         setOpen(true)
-        if (!j.places.length) setMsg('找不到這個地點，換個說法試試（例如：九如鄉公所、台北市政府）')
+        if (!j.places.length) setMsg('找不到這個地點，換個說法試試（例如：高雄瓦城、台中車站、台北市政府）')
       } catch (e) {
         setMsg((e as Error).message || '地址搜尋暫時無法使用')
       } finally {
@@ -70,7 +70,7 @@ export default function PlaceInput({ label, value, onChange, allowGps }: { label
             id={id}
             className="field pl-10"
             value={value ? value.name : text}
-            placeholder="輸入地址、地標或鄉鎮"
+            placeholder="地址、地標或店名（例：高雄瓦城）"
             autoComplete="off"
             role="combobox"
             aria-expanded={open && hits.length > 0}

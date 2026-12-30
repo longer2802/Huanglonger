@@ -191,3 +191,28 @@ describe('最新消息', () => {
     expect(mergeNews([[a, { ...a, id: 'b', title: 'X連假高速公路交通疏導新聞稿18時', summary: '措施乙', at: 1 }]]).map((i) => i.id)).toEqual(['a'])
   })
 })
+
+import { inBox, mergePlaces, splitCity, twAddress } from '@/lib/placeSearch'
+describe('地點搜尋', () => {
+  it('拆出開頭的縣市', () => {
+    expect(splitCity('高雄瓦城')).toMatchObject({ rest: '瓦城', city: { label: '高雄市' } })
+    expect(splitCity('臺北市 市政府')).toMatchObject({ rest: '市政府', city: { label: '臺北市' } })
+    expect(splitCity('台中車站').city?.label).toBe('臺中市')
+    expect(splitCity('瓦城').city).toBeUndefined()
+    expect(splitCity('高雄').city).toBeUndefined()
+    expect(splitCity('高雄市').city).toBeUndefined()
+  })
+  it('台灣式地址', () => {
+    expect(twAddress({ city: '高雄市', suburb: '左營區', road: '明誠二路', house_number: '357-1' })).toBe('高雄市左營區明誠二路357-1號')
+    expect(twAddress({ 'addr:city': '高雄市', 'addr:district': '苓雅區', 'addr:street': '三多四路', 'addr:housenumber': '21號' })).toBe('高雄市苓雅區三多四路21號')
+    expect(twAddress({})).toBe('')
+  })
+  it('合併去重、縣市內優先', () => {
+    const box: [number, number, number, number] = [120.17, 22.46, 121.05, 23.48]
+    const a = { name: '瓦城泰式料理', detail: '', lat: 22.666, lon: 120.305 }
+    const tp = { name: '瓦城', detail: '', lat: 25.05, lon: 121.52 }
+    const r = mergePlaces([[tp, a], [{ ...a, lat: 22.6661 }, { name: '瓦城泰國料理', detail: '', lat: 22.62, lon: 120.31 }]], box)
+    expect(r.map((x) => x.name)).toEqual(['瓦城泰式料理', '瓦城泰國料理', '瓦城'])
+    expect(inBox(a, box)).toBe(true)
+  })
+})

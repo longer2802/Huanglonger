@@ -70,7 +70,9 @@ export default function Home() {
   return (
     <main className="page">
       <header className="flex items-start justify-between gap-3">
-        <div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icon-192" alt="" width={48} height={48} className="mt-0.5 h-12 w-12 shrink-0 rounded-xl shadow-sm" />
+        <div className="min-w-0 flex-1">
           <h1 className="text-[26px] font-black leading-tight text-navy dark:text-white">
             國道先知 <span className="text-base font-bold sub">Highway Radar</span>
           </h1>
