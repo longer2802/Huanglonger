@@ -9,11 +9,12 @@ function devApi(): Plugin {
     name: "k-canvas-dev-api",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!/^\/api\/(bars|stocks)(\?|$)/.test(req.url ?? "")) return next();
+        const u = req.url ?? "";
+        if (!/^\/api\/(bars|stocks)(\?|$)/.test(u)) return next();
         try {
           const mod = await server.ssrLoadModule("/api/_lib/sources.ts");
-          const url = "http://localhost" + req.url;
-          const r: Response = req.url.startsWith("/api/bars") ? await mod.handleBars(new Request(url), process.env) : req.url.startsWith("/api/stocks") ? await mod.handleStocks() : new Response("{}", { status: 404 });
+          const url = "http://localhost" + u;
+          const r: Response = u.startsWith("/api/bars") ? await mod.handleBars(new Request(url), process.env) : u.startsWith("/api/stocks") ? await mod.handleStocks() : new Response("{}", { status: 404 });
           res.statusCode = r.status;
           r.headers.forEach((v, k) => res.setHeader(k, v));
           res.end(await r.text());
