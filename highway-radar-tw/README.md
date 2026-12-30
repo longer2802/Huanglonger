@@ -37,7 +37,7 @@
 
 ## 免費／付費
 
-全部使用免費服務：Vercel Hobby、GitHub Actions（公開 repo）、TDX 免費會員、OpenStreetMap／Geofabrik、FOSSGIS OSRM、Nominatim、OpenFreeMap。沒有需要信用卡的服務。
+全部使用免費服務：Vercel Hobby、GitHub Actions（公開 repo）、TDX 免費會員、OpenStreetMap／Geofabrik、FOSSGIS OSRM、Nominatim、Photon（komoot）、OpenFreeMap。沒有需要信用卡的服務。
 
 ## 開發
 

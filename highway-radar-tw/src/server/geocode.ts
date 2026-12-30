@@ -1,5 +1,5 @@
 import 'server-only'
-import { UA, fetchJSON, memo } from './fetchx'
+import { fetchJSON, memo } from './fetchx'
 import { mergePlaces, splitCity, twAddress, type Place } from '@/lib/placeSearch'
 
 export type { Place }
@@ -7,7 +7,7 @@ export type { Place }
 /**
  * 地址／地標搜尋（免費、免金鑰，都是 OpenStreetMap 資料）：
  * 1. Nominatim：地址、地標（官方政策每秒最多 1 次、需標明 App）
- * 2. Overpass：用「名稱包含」找店家與地標（例如「瓦城」也找得到「瓦城泰國料理」各分店）
+ * 2. Photon（komoot）：名稱開頭比對，例如「瓦城」也找得到「瓦城泰國料理」各分店
  * 輸入開頭有縣市（高雄瓦城）時，只在該縣市範圍內找。伺服器端快取 1 天。
  */
 const cache = memo<Place[]>(24 * 3600 * 1000)
@@ -30,32 +30,20 @@ async function nominatim(q: string, box?: [number, number, number, number]): Pro
   })
 }
 
-/** Overpass 名稱查詢只接受安全字元（中英文、數字、空白），避免查詢語法被改寫 */
-const safeName = (s: string) => s.replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 30)
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'] as const
-
-type OvRow = { lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }
-async function overpass(name: string, box: [number, number, number, number]): Promise<Place[]> {
-  const n = safeName(name)
-  if (n.length < 2) return []
-  const [w, s, e, nn] = box
-  const query = `[out:json][timeout:8];nwr["name"~"${n}"](${s},${w},${nn},${e});out center tags 30;`
-  for (const url of OVERPASS) {
-    try {
-      const r = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(9000), cache: 'no-store' })
-      if (!r.ok) continue
-      const j = (await r.json()) as { elements?: OvRow[] }
-      return (j.elements ?? []).flatMap((x) => {
-        const lat = x.lat ?? x.center?.lat
-        const lon = x.lon ?? x.center?.lon
-        const t = x.tags ?? {}
-        if (lat === undefined || lon === undefined || !t.name) return []
-        const branch = t.branch && !t.name.includes(t.branch) ? ` ${t.branch}` : ''
-        return [{ name: `${t.name}${branch}`, detail: twAddress(t) || '', lat, lon }]
-      })
-    } catch {}
-  }
-  return []
+/** 台灣外框，Photon 只在這個範圍內找 */
+const TW: [number, number, number, number] = [118.1, 21.8, 122.1, 26.4]
+type PhotonFeat = { geometry: { coordinates: [number, number] }; properties: Record<string, string | undefined> }
+/** Photon（komoot，OSM 資料、免金鑰）：支援名稱開頭比對，「瓦城」也找得到「瓦城泰國料理」各分店 */
+async function photon(q: string, box?: [number, number, number, number]): Promise<Place[]> {
+  const b = box ?? TW
+  const p = new URLSearchParams({ q, limit: '15', bbox: b.join(','), lat: String((b[1] + b[3]) / 2), lon: String((b[0] + b[2]) / 2) })
+  const r = await fetchJSON<{ features?: PhotonFeat[] }>(`https://photon.komoot.io/api/?${p}`, { timeoutMs: 8000 })
+  return (r.features ?? []).flatMap((f) => {
+    const t = f.properties
+    if (!t.name || (t.countrycode && t.countrycode !== 'TW')) return []
+    const [lon, lat] = f.geometry.coordinates
+    return [{ name: t.name, detail: twAddress({ city: t.city ?? t.county ?? t.state, suburb: t.district, road: t.street, house_number: t.housenumber }), lat, lon }]
+  })
 }
 
 export async function geocode(q: string): Promise<Place[]> {
@@ -63,32 +51,14 @@ export async function geocode(q: string): Promise<Place[]> {
   return cache(key, async () => {
     const { city, rest } = splitCity(q)
     const box = city?.box
-    const [nom, ov] = await Promise.allSettled([
+    const [nom, ph] = await Promise.allSettled([
       // 有縣市：先在縣市範圍內找其餘字；找不到再用原字串全台找
       box ? nominatim(rest, box).then(async (r) => (r.length ? r : nominatim(q))) : nominatim(q),
-      // 名稱包含查詢只在指定縣市內做（全台查太慢）
-      box ? overpass(rest, box) : Promise.resolve([]),
+      photon(rest, box),
     ])
-    if (nom.status === 'rejected' && (ov.status === 'rejected' || !ov.value.length)) throw nom.reason
-    const places = mergePlaces([nom.status === 'fulfilled' ? nom.value : [], ov.status === 'fulfilled' ? ov.value : []], box)
+    if (nom.status === 'rejected' && ph.status === 'rejected') throw nom.reason
+    const places = mergePlaces([nom.status === 'fulfilled' ? nom.value : [], ph.status === 'fulfilled' ? ph.value : []], box)
     // 沒有地址的店家，補上縣市名稱
     return places.map((p) => ({ ...p, detail: p.detail || city?.label || '' }))
   })
-}
-
-
-/** 診斷（只在預覽環境使用）：Photon 回應 */
-export async function overpassDiag() {
-  const out: Record<string, unknown> = {}
-  for (const q of ['瓦城', '高雄瓦城']) {
-    const t = Date.now()
-    try {
-      const r = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: '20', lat: '22.63', lon: '120.30', bbox: '120.17,22.46,121.05,23.48' })}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(9000), cache: 'no-store' })
-      const j = await r.json().catch(() => null)
-      out[q] = { status: r.status, ms: Date.now() - t, n: j?.features?.length, names: j?.features?.map((f: { properties: Record<string, string> }) => [f.properties.name, f.properties.district ?? f.properties.city, f.properties.street, f.properties.housenumber].join('|')) }
-    } catch (e) {
-      out[q] = { error: String((e as Error).message), ms: Date.now() - t }
-    }
-  }
-  return out
 }
