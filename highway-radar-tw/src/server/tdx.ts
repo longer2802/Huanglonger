@@ -290,3 +290,22 @@ export async function tdxDiag(G: Graph, road?: string) {
     roads: Object.fromEntries([...groups].map(([k, g]) => [k, { ...g, km: Math.round(g.km), liveKm: Math.round(g.liveKm) }])),
   }
 }
+
+/** 診斷：監視器資料格式（筆數、影像網址主機與協定統計、範例） */
+export async function tdxCctvDiag() {
+  const j = await tdxGet<{ CCTVs?: CctvRow[] }>(TDX_PATHS.cctv)
+  const rows = j.CCTVs ?? []
+  const hosts = new Map<string, number>()
+  for (const r of rows) {
+    for (const u of [r.VideoStreamURL, r.VideoImageURL]) {
+      if (!u) continue
+      let k = 'invalid'
+      try {
+        const x = new URL(u)
+        k = `${x.protocol}//${x.host}${x.pathname.replace(/[^/]+$/, '')}`
+      } catch {}
+      hosts.set(k, (hosts.get(k) ?? 0) + 1)
+    }
+  }
+  return { keys: Object.keys(j), count: rows.length, hosts: Object.fromEntries(hosts), sample: rows.slice(0, 3), sample5: rows.filter((r) => `${r.RoadName}`.includes('5')).slice(0, 2) }
+}
