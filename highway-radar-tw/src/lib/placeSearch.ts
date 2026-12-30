@@ -61,14 +61,33 @@ function dist(a: Place, b: Place) {
   return Math.sqrt(x * x + y * y) * R
 }
 
-/** 合併多個來源：同名且 150 公尺內視為同一點；有指定縣市時，縣市內的排前面 */
-export function mergePlaces(lists: Place[][], box?: [number, number, number, number], limit = 15): Place[] {
+const norm = (s: string) => s.replace(/臺/g, '台').replace(/\s+/g, '').toLowerCase()
+/** 名稱和查詢字的相符程度：0 完全相同、1 開頭相同、2 包含、3 都不是 */
+export function relevance(name: string, q: string) {
+  const n = norm(name)
+  const k = norm(q)
+  if (!k) return 3
+  return n === k ? 0 : n.startsWith(k) ? 1 : n.includes(k) ? 2 : 3
+}
+
+/** 合併多個來源：同名且 150 公尺內視為同一點；名稱越相符越前面，再來是縣市內的優先 */
+export function mergePlaces(lists: Place[][], box?: [number, number, number, number], limit = 15, q: string | string[] = ''): Place[] {
   const out: Place[] = []
   for (const p of lists.flat()) {
     if (!Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue
     if (out.some((q) => q.name === p.name && dist(p, q) < 150)) continue
     out.push(p)
   }
-  if (box) out.sort((a, b) => Number(inBox(b, box)) - Number(inBox(a, box)))
+  const inside = (p: Place) => (box && !inBox(p, box) ? 1 : 0)
+  const qs = Array.isArray(q) ? q : [q]
+  // 依序比較：先看和完整查詢字的相符程度，同分再看拆掉縣市後的字
+  const cmp = (a: Place, b: Place) => {
+    for (const k of qs) {
+      const d = relevance(a.name, k) - relevance(b.name, k)
+      if (d) return d
+    }
+    return 0
+  }
+  out.sort((a, b) => cmp(a, b) || inside(a) - inside(b))
   return out.slice(0, limit)
 }

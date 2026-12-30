@@ -192,7 +192,7 @@ describe('最新消息', () => {
   })
 })
 
-import { inBox, mergePlaces, splitCity, twAddress } from '@/lib/placeSearch'
+import { inBox, mergePlaces, relevance, splitCity, twAddress } from '@/lib/placeSearch'
 describe('地點搜尋', () => {
   it('拆出開頭的縣市', () => {
     expect(splitCity('高雄瓦城')).toMatchObject({ rest: '瓦城', city: { label: '高雄市' } })
@@ -214,5 +214,14 @@ describe('地點搜尋', () => {
     const r = mergePlaces([[tp, a], [{ ...a, lat: 22.6661 }, { name: '瓦城泰國料理', detail: '', lat: 22.62, lon: 120.31 }]], box)
     expect(r.map((x) => x.name)).toEqual(['瓦城泰式料理', '瓦城泰國料理', '瓦城'])
     expect(inBox(a, box)).toBe(true)
+  })
+  it('名稱相符的排前面（台／臺視為相同）', () => {
+    expect(relevance('臺中車站', '台中車站')).toBe(0)
+    expect(relevance('瓦城泰國料理', '瓦城')).toBe(1)
+    expect(relevance('追分車站', '台中車站')).toBe(3)
+    const r = mergePlaces([[{ name: '追分車站', detail: '', lat: 24.12, lon: 120.57 }, { name: '臺中車站', detail: '', lat: 24.137, lon: 120.687 }]], undefined, 15, ['台中車站', '車站'])
+    expect(r[0].name).toBe('臺中車站')
+    const w = mergePlaces([[{ name: '高雄小城', detail: '', lat: 22.8, lon: 120.26 }, { name: '瓦城泰國料理', detail: '', lat: 22.61, lon: 120.3 }]], undefined, 15, ['高雄瓦城', '瓦城'])
+    expect(w[0].name).toBe('瓦城泰國料理')
   })
 })

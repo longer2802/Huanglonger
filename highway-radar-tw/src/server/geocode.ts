@@ -57,7 +57,7 @@ export async function geocode(q: string): Promise<Place[]> {
       photon(rest, box),
     ])
     if (nom.status === 'rejected' && ph.status === 'rejected') throw nom.reason
-    const places = mergePlaces([nom.status === 'fulfilled' ? nom.value : [], ph.status === 'fulfilled' ? ph.value : []], box)
+    const places = mergePlaces([nom.status === 'fulfilled' ? nom.value : [], ph.status === 'fulfilled' ? ph.value : []], box, 15, [q, rest])
     // 沒有地址的店家，補上縣市名稱
     return places.map((p) => ({ ...p, detail: p.detail || city?.label || '' }))
   })
