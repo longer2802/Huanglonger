@@ -24,23 +24,24 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install osmium==4.*
-      - name: 下載台灣 OSM 圖資
-        run: curl -fsSL -A "HighwayRadar/0.1 (github.com/longer2802/Huanglonger)" -o /tmp/taiwan.osm.pbf https://download.geofabrik.de/asia/taiwan-latest.osm.pbf && ls -la /tmp/taiwan.osm.pbf
-      - name: 抽出國道與快速公路
+      - name: 下載台灣 OSM 圖資並抽出國道（失敗也記錄原因）
         run: |
           mkdir -p highway-radar-tw/data/osm
-          python highway-radar-tw/scripts/osm/extract_freeways.py /tmp/taiwan.osm.pbf highway-radar-tw/data/osm/freeway-ways.json.gz | tee /tmp/extract.txt
-      - name: 順便測試官方資料能否從 GitHub 伺服器連線
-        run: |
-          {
-            echo "checked_at=$(date -u +%FT%TZ) runner=github-actions"
-            cat /tmp/extract.txt
-            curl -sI -m 20 https://download.geofabrik.de/asia/taiwan-latest.osm.pbf | grep -i '^last-modified' || true
-            for u in https://tisvcloud.freeway.gov.tw/history/motc20/ https://tisvcloud.freeway.gov.tw/history/motc20/Section.xml https://1968.freeway.gov.tw/ https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/Live/Freeway; do
-              echo "$u $(curl -s -o /dev/null -w '%{http_code} %{size_download}B %{time_total}s' -m 25 "$u" || echo fail)"
-            done
-          } > highway-radar-tw/data/osm/run-info.txt
-          cat highway-radar-tw/data/osm/run-info.txt
+          LOG=highway-radar-tw/data/osm/run-info.txt
+          echo "checked_at=$(date -u +%FT%TZ) runner=github-actions" > $LOG
+          ok=0
+          for u in https://download.geofabrik.de/asia/taiwan-latest.osm.pbf https://download.openstreetmap.fr/extracts/asia/taiwan-latest.osm.pbf https://download.bbbike.org/osm/bbbike/Taipei/Taipei.osm.pbf; do
+            r=$(curl -sSL --retry 3 --retry-delay 5 -A "HighwayRadar/0.1 (github.com/longer2802/Huanglonger)" -o /tmp/taiwan.osm.pbf -w '%{http_code} %{size_download}B %{time_total}s' "$u" 2>&1) && ok=1
+            echo "download $u -> $r" >> $LOG
+            [ $ok = 1 ] && [ $(stat -c %s /tmp/taiwan.osm.pbf) -gt 50000000 ] && break || ok=0
+          done
+          if [ $ok = 1 ]; then
+            python highway-radar-tw/scripts/osm/extract_freeways.py /tmp/taiwan.osm.pbf highway-radar-tw/data/osm/freeway-ways.json.gz >> $LOG 2>&1 || echo "extract failed" >> $LOG
+          fi
+          for u in https://tisvcloud.freeway.gov.tw/history/motc20/ https://tisvcloud.freeway.gov.tw/history/motc20/Section.xml https://1968.freeway.gov.tw/ https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/Live/Freeway https://routing.openstreetmap.de/ https://overpass-api.de/api/status; do
+            echo "probe $u $(curl -s -o /dev/null -w '%{http_code} %{size_download}B %{time_total}s' -m 25 "$u" 2>&1)" >> $LOG
+          done
+          cat $LOG
       - name: 存回 repo
         run: |
           git config user.name "github-actions[bot]"
