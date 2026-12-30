@@ -1,0 +1,70 @@
+# 英文：最後一欄為 en-US 朗讀內容
+C|1|英文字母|1|大寫 A 的小寫是哪一個？|a|e|o|d|A 的小寫是 a。|字母大小寫|A
+C|1|英文字母|1|大寫 B 的小寫是哪一個？|b|d|p|q|B 的小寫是 b，注意和 d 方向相反。|字母大小寫|B
+C|1|英文字母|1|大寫 G 的小寫是哪一個？|g|q|j|y|G 的小寫是 g。|字母大小寫|G
+C|2|英文字母|1|英文字母 C 的下一個字母是？|D|B|E|G|字母順序 A B C D。|字母順序|C
+C|2|英文字母|1|英文字母 M 的下一個字母是？|N|L|O|W|字母順序 L M N O。|字母順序|M
+C|2|英文字母|2|英文字母 R 的前一個字母是？|Q|S|P|T|字母順序 P Q R S。|字母順序|R
+C|2|英文字母|2|英文字母一共有幾個？|26|24|25|28|英文字母共有 26 個。|字母|alphabet
+C|2|顏色|1|red 是什麼顏色？|紅色|藍色|黃色|綠色|red 是紅色。|顏色|red
+C|2|顏色|1|blue 是什麼顏色？|藍色|紅色|黑色|白色|blue 是藍色。|顏色|blue
+C|2|顏色|1|「綠色」的英文是？|green|yellow|brown|pink|綠色是 green。|顏色|green
+C|2|顏色|1|「黃色」的英文是？|yellow|purple|orange|black|黃色是 yellow。|顏色|yellow
+C|2|顏色|2|white 是什麼顏色？|白色|黑色|灰色|紫色|white 是白色。|顏色|white
+C|3|顏色|2|「紫色」的英文是？|purple|pink|orange|brown|紫色是 purple，粉紅色是 pink。|顏色|purple
+C|2|數字|1|one 是數字幾？|1|2|3|10|one 是 1。|數字|one
+C|2|數字|1|three 是數字幾？|3|2|8|13|three 是 3。|數字|three
+C|2|數字|1|數字 5 的英文是？|five|four|nine|six|5 是 five。|數字|five
+C|2|數字|2|數字 8 的英文是？|eight|seven|eleven|three|8 是 eight。|數字|eight
+C|3|數字|2|ten 是數字幾？|10|2|12|20|ten 是 10。|數字|ten
+C|3|數字|2|數字 12 的英文是？|twelve|twenty|eleven|two|12 是 twelve，20 是 twenty。|數字|twelve
+C|4|數字|3|fifteen 是數字幾？|15|50|5|14|fifteen 是 15，fifty 是 50。|數字|fifteen
+C|2|動物|1|cat 是什麼動物？|貓|狗|豬|鳥|cat 是貓。|動物|cat
+C|2|動物|1|dog 是什麼動物？|狗|貓|牛|魚|dog 是狗。|動物|dog
+C|2|動物|1|「魚」的英文是？|fish|bird|frog|duck|魚是 fish。|動物|fish
+C|2|動物|1|「鳥」的英文是？|bird|bear|bee|pig|鳥是 bird。|動物|bird
+C|3|動物|2|elephant 是什麼動物？|大象|老虎|獅子|猴子|elephant 是大象。|動物|elephant
+C|3|動物|2|「猴子」的英文是？|monkey|mouse|tiger|rabbit|猴子是 monkey，老鼠是 mouse。|動物|monkey
+C|3|動物|2|rabbit 是什麼動物？|兔子|烏龜|青蛙|鴨子|rabbit 是兔子。|動物|rabbit
+C|3|動物|2|「老虎」的英文是？|tiger|lion|bear|zebra|老虎是 tiger，獅子是 lion。|動物|tiger
+C|2|水果|1|apple 是什麼水果？|蘋果|香蕉|葡萄|西瓜|apple 是蘋果。|水果|apple
+C|2|水果|1|banana 是什麼水果？|香蕉|蘋果|橘子|芒果|banana 是香蕉。|水果|banana
+C|3|水果|2|「葡萄」的英文是？|grape|orange|lemon|peach|葡萄是 grape。|水果|grape
+C|3|水果|2|watermelon 是什麼水果？|西瓜|草莓|鳳梨|檸檬|watermelon 是西瓜。|水果|watermelon
+C|3|水果|2|「草莓」的英文是？|strawberry|cherry|pineapple|papaya|草莓是 strawberry。|水果|strawberry
+C|3|家庭|1|mother 是誰？|媽媽|爸爸|姊姊|奶奶|mother 是媽媽。|家庭成員|mother
+C|3|家庭|1|father 是誰？|爸爸|媽媽|哥哥|爺爺|father 是爸爸。|家庭成員|father
+C|3|家庭|2|「姊姊／妹妹」的英文是？|sister|brother|aunt|uncle|sister 是姊妹，brother 是兄弟。|家庭成員|sister
+C|3|家庭|2|grandmother 是誰？|奶奶／外婆|阿姨|媽媽|姊姊|grandmother 是祖母或外祖母。|家庭成員|grandmother
+C|3|日常生活|1|「早安」的英文是？|Good morning.|Good night.|Goodbye.|Thank you.|早上見面說 Good morning。|問候語|Good morning
+C|3|日常生活|1|Thank you. 是什麼意思？|謝謝你|對不起|再見|你好|Thank you 是謝謝你。|禮貌用語|Thank you
+C|3|日常生活|1|「對不起」的英文是？|I'm sorry.|Thank you.|Hello.|Excuse me.|道歉時說 I'm sorry。|禮貌用語|I'm sorry
+C|3|日常生活|2|Good night. 是在什麼時候說的？|睡覺前|起床時|吃午餐時|上學時|Good night 是晚安，睡前說。|問候語|Good night
+C|4|日常生活|2|別人說 How are you? 時，可以怎麼回答？|I'm fine, thank you.|I'm ten.|I'm a cat.|Goodbye.|How are you? 是問你好嗎，可以回答 I'm fine。|對話|How are you?
+C|4|日常生活|2|What's your name? 是在問什麼？|你叫什麼名字|你幾歲|你住哪裡|你喜歡什麼|What's your name? 是問名字。|對話|What's your name?
+C|4|日常生活|2|How old are you? 是在問什麼？|你幾歲|你好嗎|你叫什麼名字|現在幾點|How old are you? 是問年齡。|對話|How old are you?
+C|4|日常生活|2|「書包」的英文是？|schoolbag|notebook|pencil|eraser|書包是 schoolbag。|文具|schoolbag
+C|4|日常生活|2|pencil 是什麼？|鉛筆|橡皮擦|尺|剪刀|pencil 是鉛筆。|文具|pencil
+C|4|日常生活|2|eraser 是什麼？|橡皮擦|鉛筆盒|膠水|書|eraser 是橡皮擦。|文具|eraser
+C|4|身體|1|eye 是身體的哪個部位？|眼睛|耳朵|鼻子|嘴巴|eye 是眼睛。|身體部位|eye
+C|4|身體|1|「手」的英文是？|hand|head|foot|leg|手是 hand，腳是 foot。|身體部位|hand
+C|4|身體|2|nose 是身體的哪個部位？|鼻子|嘴巴|頭髮|脖子|nose 是鼻子。|身體部位|nose
+C|4|身體|2|「耳朵」的英文是？|ear|eye|arm|mouth|耳朵是 ear。|身體部位|ear
+C|5|星期|2|Monday 是星期幾？|星期一|星期二|星期日|星期五|Monday 是星期一。|星期|Monday
+C|5|星期|2|「星期日」的英文是？|Sunday|Saturday|Monday|Friday|星期日是 Sunday，星期六是 Saturday。|星期|Sunday
+C|5|星期|3|Friday 是星期幾？|星期五|星期四|星期六|星期三|Friday 是星期五。|星期|Friday
+C|5|英文聽力|2|請聽發音，選出聽到的單字。|book|look|cook|boot|仔細聽開頭的音 b。|聽力辨音|book
+C|5|英文聽力|2|請聽發音，選出聽到的單字。|ship|sheep|shop|chip|ship 是短母音 i，sheep 是長母音 ee。|聽力辨音|ship
+C|5|英文聽力|3|請聽發音，選出聽到的單字。|bed|bad|bud|bid|bed 的母音是 e。|聽力辨音|bed
+C|5|簡易文法|2|I ＿＿ a student.|am|is|are|be|主詞 I 搭配 am。|be 動詞|I am a student
+C|5|簡易文法|2|She ＿＿ my sister.|is|am|are|be|She 是第三人稱單數，搭配 is。|be 動詞|She is my sister
+C|5|簡易文法|2|They ＿＿ my friends.|are|is|am|be|They 是複數，搭配 are。|be 動詞|They are my friends
+C|6|簡易文法|3|He ＿＿ to school every day.|goes|go|going|gone|第三人稱單數現在式，動詞加 es：goes。|現在式|He goes to school every day
+C|6|簡易文法|3|I ＿＿ TV last night.|watched|watch|watches|watching|last night 是過去，用過去式 watched。|過去式|I watched TV last night
+C|6|簡易文法|3|There ＿＿ two cats on the bed.|are|is|am|be|two cats 是複數，用 There are。|There is / are|There are two cats on the bed
+C|6|簡易文法|3|一本書的英文是？|a book|an book|a books|an books|book 是子音開頭，用 a。|冠詞|a book
+C|6|簡易文法|3|一顆蘋果的英文是？|an apple|a apple|an apples|a apples|apple 是母音開頭，用 an。|冠詞|an apple
+T|2|顏色|1|red 是紅色。|對|red 就是紅色。|顏色|red
+T|3|動物|1|dog 是貓。|錯|dog 是狗，cat 才是貓。|動物|dog
+T|4|日常生活|1|早上見面可以說 Good morning.|對|Good morning 是早安。|問候語|Good morning
+T|5|簡易文法|2|「I is happy.」是正確的句子。|錯|I 要搭配 am：I am happy.|be 動詞|I is happy

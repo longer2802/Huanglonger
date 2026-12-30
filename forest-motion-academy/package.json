@@ -1,0 +1,44 @@
+{
+  "name": "forest-motion-academy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "森友體感學堂 Forest Motion Academy：動動身體，動動腦，全家一起來搶答！",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/copy-vision-assets.mjs && tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "lint": "oxlint src tests e2e scripts",
+    "test": "vitest run",
+    "validate:questions": "tsx scripts/validate-questions.ts",
+    "e2e": "playwright test",
+    "preview": "vite preview --port 4330"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "1.5.0",
+    "dexie": "4.4.7",
+    "fflate": "0.8.4",
+    "lucide-react": "1.96.0",
+    "motion": "15.0.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.5",
+    "zustand": "5.1.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "fake-indexeddb": "6.2.9",
+    "oxlint": "1.99.0",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.18",
+    "typescript": "7.0.2",
+    "vite": "8.4.6",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2"
+  }
+}

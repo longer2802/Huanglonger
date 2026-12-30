@@ -1,0 +1,10 @@
+node_modules
+dist
+test-results
+playwright-report
+/public/wasm/
+/public/models/*.task
+*.local
+.env*
+!.env.example
+/dist-e2e/
