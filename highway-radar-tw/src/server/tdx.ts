@@ -113,31 +113,45 @@ export function matchSections(G: Graph, shapes: ShapeRow[]): Map<number, string>
     }
   }
   const e = G.g.edges
+  const c = G.g.coords
   const out = new Map<number, string>()
-  for (let ed = 0; ed < G.m; ed++) {
-    if (e.cls[ed] !== 0) continue // 只對應國道主線
-    const c = G.g.coords
-    const s0 = e.g0[ed]
-    const s1 = e.g1[ed] - 1
-    const p0: [number, number] = [c[s0 * 2], c[s0 * 2 + 1]]
-    const p1: [number, number] = [c[s1 * 2], c[s1 * 2 + 1]]
-    const mid: [number, number] = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2]
-    const br = bearing(p0, p1)
+  /** 找 p 附近、方向一致（45 度內）、80 公尺內最近的 TDX 路段 */
+  const near = (p: [number, number], br: number) => {
     let best = 80
     let id: string | undefined
-    const cx = Math.floor(mid[0] / cell)
-    const cy = Math.floor(mid[1] / cell)
+    const cx = Math.floor(p[0] / cell)
+    const cy = Math.floor(p[1] / cell)
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++)
         for (const seg of grid.get(`${cx + dx},${cy + dy}`) ?? []) {
           if (angleDiff(bearing(seg.a, seg.b), br) > 45) continue
-          const d = pointSegM(mid, seg.a, seg.b)
+          const d = pointSegM(p, seg.a, seg.b)
           if (d < best) {
             best = d
             id = seg.id
           }
         }
-    if (id) out.set(ed, id)
+    return id
+  }
+  for (let ed = 0; ed < G.m; ed++) {
+    if (e.cls[ed] !== 0) continue // 只對應國道主線
+    // 沿著實際道路形狀取樣（不是兩端點連線的中點：彎道、山區、長隧道的連線中點會偏離道路），
+    // 每個取樣點用所在小段的行進方位比對，最後多數決
+    const g0 = e.g0[ed]
+    const n = e.g1[ed] - g0
+    const votes = new Map<string, number>()
+    const samples = Math.min(n - 1, 7)
+    for (let k = 0; k < samples; k++) {
+      const i = g0 + Math.floor(((k + 0.5) * (n - 1)) / samples)
+      const a: [number, number] = [c[i * 2], c[i * 2 + 1]]
+      const b: [number, number] = [c[i * 2 + 2], c[i * 2 + 3]]
+      const id = near([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], bearing(a, b))
+      if (id) votes.set(id, (votes.get(id) ?? 0) + 1)
+    }
+    let top: string | undefined
+    let topV = 0
+    for (const [id, v] of votes) if (v > topV) [top, topV] = [id, v]
+    if (top) out.set(ed, top)
   }
   return out
 }
@@ -255,7 +269,19 @@ export async function tdxDiag(G: Graph, road?: string) {
       g.unmatched.push({ id: s.SectionID, name: s.SectionName, km, shapePts: pts.length, live: lv?.TravelSpeed ?? null, nearest: mid ? nearest(mid, br) : null })
     }
   }
+  const osm = new Map<string, [number, number]>()
+  for (let ed = 0; ed < G.m; ed++) {
+    if (e.cls[ed] !== 0) continue
+    const r = G.g.refs[e.ref[ed]]
+    const v = osm.get(r) ?? [0, 0]
+    v[0] += e.len[ed]
+    const sid = matched.get(ed)
+    if (sid && validSpeed(live?.rows.get(sid)?.TravelSpeed)) v[1] += e.len[ed]
+    osm.set(r, v)
+  }
+  const osmCoverage = Object.fromEntries([...osm].filter(([r]) => r.startsWith('國道')).map(([r, [t, l]]) => [r, `${Math.round(t / 1000)} km，${Math.round((100 * l) / t)}%`]))
   return {
+    osmCoverage,
     sections: sec.Sections?.length ?? 0,
     shapes: shapes.length,
     liveRows: live?.rows.size ?? 0,
