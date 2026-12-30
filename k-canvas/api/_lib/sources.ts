@@ -4,7 +4,7 @@
 //  - TPEx 證券櫃檯買賣中心「上櫃股票個股日成交資訊」 https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock
 //  - TWSE／TPEx OpenAPI 股票清單
 //  - FinMind 免費資料（未帶 token 時有每小時請求上限）
-import { parseTwseStockDay, parseTpexTradingStock, parseFinMind, normalizeBars } from "../../src/data/parse";
+import { parseTwseStockDay, parseTpexTradingStock, parseFinMind, normalizeBars } from "./parse.js";
 
 const UA = "K-Canvas/0.1 (+chart analysis tool)";
 
