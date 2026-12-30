@@ -107,3 +107,11 @@ describe('監視器', () => {
     expect(nearbyCameras(list, [122.5, 25], '國道1號')).toHaveLength(0)
   })
 })
+describe('監視器道路名稱比對', () => {
+  const c = (road: string): Camera => ({ id: road, lon: 121.5, lat: 25, road, dir: 'N', km: 1, mile: '', section: '', url: 'https://cctvn.freeway.gov.tw/a' })
+  it('國道1號包含高架道路，但不包含國道10號', () => {
+    const r = nearbyCameras([c('國道1號'), c('國道1號五股楊梅高架道路'), c('國道10號')], [121.5, 25], '國道1號').map((x) => x.c.id)
+    expect(r).toContain('國道1號五股楊梅高架道路')
+    expect(r).not.toContain('國道10號')
+  })
+})

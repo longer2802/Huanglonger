@@ -44,7 +44,8 @@ export function distM(a: [number, number], b: [number, number]) {
 /** 點選路段時：同一條國道、3 公里內最近的監視器（兩個方向都列，方向寫在標籤上） */
 export function nearbyCameras(list: Camera[], p: [number, number], road?: string, maxM = 3000, k = 6) {
   return list
-    .filter((c) => !road || c.road === road)
+    // 高架道路的監視器道路名稱是「國道1號五股楊梅高架道路」等，用開頭比對
+    .filter((c) => !road || c.road === road || (c.road.startsWith(road) && !/^\d/.test(c.road.slice(road.length))))
     .map((c) => ({ c, m: distM(p, [c.lon, c.lat]) }))
     .filter((x) => x.m <= maxM)
     .sort((a, b) => a.m - b.m)
