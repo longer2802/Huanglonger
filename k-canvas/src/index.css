@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg: #0b1220;
+  --panel: #111c2e;
+  --line: #263447;
+  --text: #e8edf5;
+  --sub: #94a3b8;
+  --brand: #38bdf8;
+  --up: #ef5350;
+  --down: #26a69a;
+  --sel: #fbbf24;
+  --hover: #1a2a42;
+  --input: #0e1a2b;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --bg: #ffffff;
+  --panel: #f4f6fa;
+  --line: #dce2ea;
+  --text: #0f172a;
+  --sub: #64748b;
+  --hover: #e6ebf3;
+  --input: #ffffff;
+  color-scheme: light;
+}
+[data-color="us"] {
+  --up: #26a69a;
+  --down: #ef5350;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+  font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+@layer components {
+.kbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.12s, transform 0.06s;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.kbtn:hover {
+  background: var(--hover);
+}
+.kbtn:active {
+  transform: scale(0.96);
+}
+.kbtn[aria-pressed="true"],
+.kbtn.on {
+  background: color-mix(in srgb, var(--brand) 20%, transparent);
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+.kbtn:disabled {
+  opacity: 0.35;
+  pointer-events: none;
+}
+.kbtn.icon {
+  padding: 0;
+}
+@media (pointer: coarse) {
+  .kbtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.kinput {
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 9px;
+  color: var(--text);
+  font-size: 13px;
+  min-height: 34px;
+  width: 100%;
+}
+select.kinput {
+  padding-right: 4px;
+}
+.kinput:focus {
+  outline: 2px solid color-mix(in srgb, var(--brand) 60%, transparent);
+  outline-offset: -1px;
+}
+.ksep {
+  width: 1px;
+  align-self: stretch;
+  background: var(--line);
+  margin: 6px 4px;
+}
+.klabel {
+  font-size: 12px;
+  color: var(--sub);
+}
+.kcard {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+}
+
+.kscroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.kscroll::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border-radius: 4px;
+}
+.tabnum {
+  font-variant-numeric: tabular-nums;
+}

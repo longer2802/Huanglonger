@@ -1,0 +1,9 @@
+K-Canvas K線手繪板 — AI 數位森林
+
+This product includes TradingView Lightweight Charts™
+Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
+Licensed under the Apache License, Version 2.0 (see LICENSE-lightweight-charts.txt).
+The TradingView attribution logo is kept enabled on the chart (layout.attributionLogo = true).
+
+Icons: Lucide (ISC License) https://lucide.dev
+Other dependencies: React (MIT), Zustand (MIT), Dexie (Apache-2.0), jsPDF (MIT), Tailwind CSS (MIT), Vite (MIT).
