@@ -87,9 +87,34 @@ test('即時地圖：圖例、圖層開關、沒有即時資料時以灰色標�
   await expect(page.getByRole('button', { name: '交流道' })).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('連假預測：誠實說明第一版尚未提供', async ({ page }) => {
-  await page.goto('/holiday')
-  await expect(page.getByText('第一版尚未提供')).toBeVisible()
+test('最新消息：依分類篩選高乘載、匝道管制，顯示官方來源連結', async ({ page }) => {
+  const now = Date.now()
+  await page.route('**/api/news', (r) =>
+    r.fulfill({
+      json: {
+        fetchedAt: now,
+        sources: [{ name: '高公局最新消息', ok: true }, { name: '公路局消息（TDX）', ok: false, error: 'x' }],
+        items: [
+          { id: 'a', source: '高速公路局', title: '測試連假交通疏導新聞稿', summary: '13-18時國5頭城北向入口高乘載管制；匝道儀控', tags: ['hov', 'ramp'], at: now, url: 'https://www.freeway.gov.tw/Publish.aspx?cnid=193&p=1' },
+          { id: 'b', source: '高速公路局', title: '測試交流道・匝道封閉', summary: '施工日期：測試', tags: ['ramp'], at: now - 86400000, until: now + 86400000 },
+          { id: 'c', source: '高速公路局', title: '測試主線・全線封閉', summary: '施工日期：測試', tags: ['closure'], at: now - 2 * 86400000 },
+        ],
+      },
+    }),
+  )
+  await page.goto('/news')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('最新消息')
+  await expect(page.getByRole('navigation', { name: '主要功能' }).getByRole('link', { name: '最新消息' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: '測試連假交通疏導新聞稿' })).toBeVisible()
+  await expect(page.getByText(/部分來源暫時無法取得：公路局消息（TDX）/)).toBeVisible()
+  await page.getByRole('button', { name: /^高乘載/ }).click()
+  await expect(page.locator('main li.card')).toHaveCount(1)
+  await page.getByRole('button', { name: /^匝道管制/ }).click()
+  await expect(page.locator('main li.card')).toHaveCount(2)
+  await page.getByRole('button', { name: /^封閉施工/ }).click()
+  await expect(page.getByRole('heading', { name: '測試主線・全線封閉' })).toBeVisible()
+  await page.getByRole('button', { name: /^全部/ }).click()
+  await expect(page.getByRole('link', { name: /看官方公告/ }).first()).toHaveAttribute('href', /freeway\.gov\.tw/)
   await noOverflow(page)
 })
 

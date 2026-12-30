@@ -1,7 +1,7 @@
 // 國道先知 Service Worker：只快取 App 外殼與靜態檔；/api/ 一律走網路，避免把舊路況當成即時資料
-const CACHE = 'hr-shell-v1'
+const CACHE = 'hr-shell-v2'
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/map', '/routes', '/holiday', '/saved'])).then(() => self.skipWaiting()))
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/map', '/routes', '/news', '/saved'])).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()))

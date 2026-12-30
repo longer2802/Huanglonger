@@ -1,13 +1,13 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { CalendarDays, House, Map, Route, Star } from 'lucide-react'
+import { House, Map, Megaphone, Route, Star } from 'lucide-react'
 
 const TABS = [
   { href: '/', label: '首頁', Icon: House },
   { href: '/map', label: '即時地圖', Icon: Map },
   { href: '/routes', label: '路線分析', Icon: Route },
-  { href: '/holiday', label: '連假預測', Icon: CalendarDays },
+  { href: '/news', label: '最新消息', Icon: Megaphone },
   { href: '/saved', label: '我的收藏', Icon: Star },
 ]
 

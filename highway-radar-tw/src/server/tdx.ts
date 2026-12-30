@@ -31,6 +31,7 @@ export const TDX_PATHS = {
   section: '/v2/Road/Traffic/Section/Freeway',
   shape: '/v2/Road/Traffic/SectionShape/Freeway',
   cctv: '/v2/Road/Traffic/CCTV/Freeway',
+  highwayNews: '/v2/Road/Traffic/Live/News/Highway',
 } as const
 
 /** 診斷用：最新消息可能的路徑（固定清單） */
@@ -354,4 +355,10 @@ export async function tdxNewsDiag() {
     }
   }
   return out
+}
+
+/** 公路局（省道、快速公路）最新消息 */
+export async function tdxHighwayNews() {
+  const j = await tdxGet<{ Newses?: { NewsID?: string; Title?: string; Description?: string; PublishTime?: string }[] }>(TDX_PATHS.highwayNews)
+  return j.Newses ?? []
 }

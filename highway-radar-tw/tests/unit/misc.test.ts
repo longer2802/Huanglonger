@@ -139,3 +139,47 @@ describe('沿途監視器', () => {
     expect(camerasAlong([cam('n1', 'N', 120.501, 23.9)], undefined, '國道1號')).toEqual([])
   })
 })
+
+import { endDate, excerpt, fromFreewayClosures, fromFreewayNews, fromHighwayNews, mergeNews, parseRss, plain, safeLink, tagsOf } from '@/lib/news'
+describe('最新消息', () => {
+  const now = Date.parse('2026-12-30T22:00:00+08:00')
+  const rss = (items: string) => `<rss><channel>${items}</channel></rss>`
+  const item = (t: string, d: string, link: string, date = 'Sat, 26 Dec 2026 16:00:00 GMT') => `<item><title>${t}</title><link>${link}</link><description><![CDATA[${d}]]></description><pubDate>${date}</pubDate></item>`
+  it('解碼重複編碼與 HTML', () => {
+    expect(plain('匝道儀控&amp;hellip;等<br>下一行')).toBe('匝道儀控…等 下一行')
+  })
+  it('分類：高乘載、匝道管制、封閉施工', () => {
+    expect(tagsOf('國5頭城北向入口高乘載管制')).toEqual(['hov'])
+    expect(tagsOf('封閉國1虎尾北向入口匝道')).toEqual(['ramp'])
+    expect(tagsOf('匝道儀控')).toEqual(['ramp'])
+    expect(tagsOf('國3中和至土城南向主線全線封閉')).toEqual(['closure'])
+    expect(tagsOf('安全帶繫妥再出發')).toEqual([])
+  })
+  it('節錄疏導措施句子', () => {
+    expect(excerpt('目前路況正常，今日相關疏導措施包括：13-18時國5頭城北向入口高乘載管制、匝道儀控等(如附圖1)。 預判今日')).toBe('13-18時國5頭城北向入口高乘載管制、匝道儀控等')
+  })
+  it('結束日期', () => {
+    expect(new Date(endDate('施工日期：2027/01/04(一)～2027/01/08(五)')!).toISOString()).toBe('2027-01-08T15:59:59.000Z')
+    expect(endDate('沒有日期')).toBeUndefined()
+  })
+  it('高公局最新消息：只留管制相關、14 天內，連結只接受高公局官網', () => {
+    const x = parseRss(rss(item('連假交通疏導新聞稿', '今日相關疏導措施包括：國5頭城北向入口高乘載管制(如附圖1)', 'https://www.Freeway.gov.tw/Publish.aspx?cnid=193&amp;p=9') + item('安全帶宣導', '請繫安全帶', 'https://www.freeway.gov.tw/a') + item('舊的匝道封閉', '封閉匝道', 'https://www.freeway.gov.tw/b', 'Mon, 01 Jun 2026 16:00:00 GMT')))
+    const r = fromFreewayNews(x, now)
+    expect(r).toHaveLength(1)
+    expect(r[0].tags).toEqual(['hov'])
+    expect(r[0].url).toBe('https://www.freeway.gov.tw/Publish.aspx?cnid=193&p=9')
+    expect(safeLink('https://evil.example.com/x')).toBeUndefined()
+  })
+  it('施工封閉：已結束的不列', () => {
+    const x = parseRss(rss(item('國道一號北向交流道：台北交流道。車道封閉數：匝道封閉-封閉時間[x]', '施工日期：2027/01/04(一)～2027/01/08(五)<br>車道封閉數：匝道封閉', 'https://www.freeway.gov.tw/Road.aspx?RID=1') + item('舊施工', '施工日期：2026/12/01(二)～2026/12/02(三) 全線封閉', 'https://www.freeway.gov.tw/Road.aspx?RID=2')))
+    const r = fromFreewayClosures(x, now)
+    expect(r.map((i) => i.title)).toEqual(['國道一號北向交流道：台北交流道・匝道封閉'])
+    expect(r[0].tags).toEqual(['ramp'])
+  })
+  it('公路局消息只留高乘載與匝道；同一連假的疏導新聞稿只留最新', () => {
+    const h = fromHighwayNews([{ NewsID: '1', Title: '台14甲線高乘載管制', Description: '週六日實施高乘載管制', PublishTime: '2026-11-28T12:11:00+08:00' }, { NewsID: '2', Title: '邊坡施工', Description: '每整點放行', PublishTime: '2026-11-28T12:11:00+08:00' }], now)
+    expect(h.map((i) => i.id)).toEqual(['thb-1'])
+    const a = { id: 'a', source: '高速公路局' as const, title: 'X連假高速公路交通疏導新聞稿8時', summary: '措施甲', tags: ['hov' as const], at: 2 }
+    expect(mergeNews([[a, { ...a, id: 'b', title: 'X連假高速公路交通疏導新聞稿18時', summary: '措施乙', at: 1 }]]).map((i) => i.id)).toEqual(['a'])
+  })
+})
