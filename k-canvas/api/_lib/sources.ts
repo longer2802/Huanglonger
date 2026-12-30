@@ -19,7 +19,7 @@ async function getJson(url: string, timeoutMs = 15000): Promise<any> {
   const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: ctl.signal });
-    if (r.status === 429 || r.status === 403) throw new UpstreamError(429, "資料來源暫時限制請求次數，請稍後再試");
+    if (r.status === 429 || r.status === 403 || r.status === 402) throw new UpstreamError(429, "資料來源暫時限制請求次數，請稍後再試");
     if (!r.ok) throw new UpstreamError(502, `資料來源回應 ${r.status}`);
     const txt = await r.text();
     try {
@@ -81,16 +81,16 @@ export async function stockList(): Promise<{ items: ListItem[]; errors: string[]
   const errors: string[] = [];
   const items: ListItem[] = [];
   const [a, b] = await Promise.allSettled([
-    getJson("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"),
-    getJson("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"),
+    getJson("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", 25000),
+    getJson("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes", 25000),
   ]);
   if (a.status === "fulfilled" && Array.isArray(a.value)) {
-    for (const r of a.value) if (r.Code && r.Name) items.push({ market: "TWSE", code: String(r.Code).trim(), name: String(r.Name).trim() });
+    for (const r of a.value) if (r.Code && r.Name && isStockCode(String(r.Code).trim())) items.push({ market: "TWSE", code: String(r.Code).trim(), name: String(r.Name).trim() });
   } else errors.push("上市清單暫時無法取得");
   if (b.status === "fulfilled" && Array.isArray(b.value)) {
     for (const r of b.value) {
       const code = String(r.SecuritiesCompanyCode ?? "").trim();
-      if (code && r.CompanyName) items.push({ market: "TPEX", code, name: String(r.CompanyName).trim() });
+      if (code && r.CompanyName && isStockCode(code)) items.push({ market: "TPEX", code, name: String(r.CompanyName).trim() });
     }
   } else errors.push("上櫃清單暫時無法取得");
   return { items, errors };
@@ -112,6 +112,9 @@ function thisMonthTaipei() {
 }
 
 /** GET /api/bars?source=twse|tpex&code=2330&month=2026-12  或  ?source=finmind&code=2330&from=…&to=… */
+/** 只保留股票與 ETF（排除權證等 6 碼數字代號） */
+export const isStockCode = (c: string) => /^\d{4}$/.test(c) || /^00\d{2,4}[A-Z]?$/.test(c);
+
 export async function handleBars(req: Request, env: Record<string, string | undefined>): Promise<Response> {
   const q = new URL(req.url).searchParams;
   const source = q.get("source") ?? "";
