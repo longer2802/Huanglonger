@@ -1,0 +1,50 @@
+name: 國道先知 OSM 國道路網預處理
+# 免費 GitHub Actions（公開 repo）：下載台灣 OSM 圖資，抽出國道與快速公路，存回 highway-radar-tw/data/osm/
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/boss-radar-v2]
+    paths:
+      - highway-radar-tw/scripts/osm/**
+      - .github/workflows/highway-radar-osm.yml
+permissions:
+  contents: write
+concurrency:
+  group: highway-radar-osm
+  cancel-in-progress: false
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install osmium==4.*
+      - name: 下載台灣 OSM 圖資
+        run: curl -fsSL -A "HighwayRadar/0.1 (github.com/longer2802/Huanglonger)" -o /tmp/taiwan.osm.pbf https://download.geofabrik.de/asia/taiwan-latest.osm.pbf && ls -la /tmp/taiwan.osm.pbf
+      - name: 抽出國道與快速公路
+        run: |
+          mkdir -p highway-radar-tw/data/osm
+          python highway-radar-tw/scripts/osm/extract_freeways.py /tmp/taiwan.osm.pbf highway-radar-tw/data/osm/freeway-ways.json.gz | tee /tmp/extract.txt
+      - name: 順便測試官方資料能否從 GitHub 伺服器連線
+        run: |
+          {
+            echo "checked_at=$(date -u +%FT%TZ) runner=github-actions"
+            cat /tmp/extract.txt
+            curl -sI -m 20 https://download.geofabrik.de/asia/taiwan-latest.osm.pbf | grep -i '^last-modified' || true
+            for u in https://tisvcloud.freeway.gov.tw/history/motc20/ https://tisvcloud.freeway.gov.tw/history/motc20/Section.xml https://1968.freeway.gov.tw/ https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/Live/Freeway; do
+              echo "$u $(curl -s -o /dev/null -w '%{http_code} %{size_download}B %{time_total}s' -m 25 "$u" || echo fail)"
+            done
+          } > highway-radar-tw/data/osm/run-info.txt
+          cat highway-radar-tw/data/osm/run-info.txt
+      - name: 存回 repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add highway-radar-tw/data/osm
+          git commit -m "國道先知：更新 OSM 國道路網預處理資料 [skip ci]" || exit 0
+          for i in 1 2 3; do git pull --rebase origin "${GITHUB_REF_NAME}" && git push origin HEAD:"${GITHUB_REF_NAME}" && break; sleep 5; done
