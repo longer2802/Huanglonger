@@ -69,7 +69,9 @@ export function safeLink(u: string): string | undefined {
 export function tagsOf(text: string): NewsTag[] {
   const t: NewsTag[] = []
   if (/高乘載/.test(text)) t.push('hov')
-  if (/匝道/.test(text) && /封閉|儀控|管制/.test(text)) t.push('ramp')
+  // 「封閉…匝道」「匝道…封閉」或儀控才算匝道管制；「封閉主線，建議改下某某匝道」只是改道建議
+  const near = [...text.matchAll(/封閉([^，。；,]{0,14})匝道/g)].some((m) => !/建議|改|提前|由/.test(m[1]))
+  if (near || /匝道[^，。；,]{0,8}(?:封閉|管制)|儀控/.test(text)) t.push('ramp')
   if (/封閉/.test(text) && !t.includes('ramp')) t.push('closure')
   return t
 }
@@ -84,11 +86,21 @@ export function excerpt(text: string, max = 220): string {
 }
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** 「施工日期：2027/01/04(一)～2027/01/08(五)」→ 結束日當天 23:59（台灣時間） */
+const dayEnd = (y: number, m: number, d: number) => Date.parse(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T23:59:59+08:00`)
+/**
+ * 結束日（當天 23:59，台灣時間）：
+ * 「施工日期：2027/01/04(一)～2027/01/08(五)」取後面的日期；
+ * 民國年「115年12月23日…至116年01月10日」取文中最晚的日期。
+ */
 export function endDate(text: string): number | undefined {
   const m = text.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})\D{0,6}[～~至－-]\s*(\d{4})\/(\d{1,2})\/(\d{1,2})/)
-  if (!m) return undefined
-  return Date.parse(`${m[4]}-${m[5].padStart(2, '0')}-${m[6].padStart(2, '0')}T23:59:59+08:00`)
+  if (m) return dayEnd(+m[4], +m[5], +m[6])
+  let max: number | undefined
+  for (const r of text.matchAll(/(1\d{2})年(\d{1,2})月(\d{1,2})日/g)) {
+    const t = dayEnd(+r[1] + 1911, +r[2], +r[3])
+    if (Number.isFinite(t) && (max === undefined || t > max)) max = t
+  }
+  return max
 }
 
 const KEY = /高乘載|匝道|儀控|封閉/
@@ -100,6 +112,8 @@ export function fromFreewayNews(items: RssItem[], now: number): NewsItem[] {
   for (const it of items) {
     const at = Date.parse(it.pubDate)
     if (!Number.isFinite(at) || now - at > 14 * DAY) continue
+    // 連假交通疏導新聞稿是當天的措施，三天前的不再列出
+    if (/疏導新聞稿/.test(it.title) && now - at > 3 * DAY) continue
     const text = `${it.title} ${it.description}`
     if (!KEY.test(text)) continue
     const summary = excerpt(it.description)
@@ -118,8 +132,9 @@ export function fromFreewayClosures(items: RssItem[], now: number): NewsItem[] {
     const until = endDate(it.description) ?? endDate(it.title)
     if (until !== undefined && until < now) continue
     const title = it.title.replace(/-封閉時間\[.*$/, '').replace(/。車道封閉數：/, '・')
-    const tags = tagsOf(it.description)
-    out.push({ id: `fwc-${it.link.match(/RID=(\d+)/i)?.[1] ?? it.title}`, source: '高速公路局', title, summary: clip(it.description, 220), tags: tags.length ? tags : ['closure'], at: Number.isFinite(at) ? at : now, until, url: safeLink(it.link) })
+    // 這份 RSS 有固定欄位「車道封閉數」：寫「匝道封閉」才算匝道管制，其餘是主線封閉
+    const tags: NewsTag[] = /車道封閉數：\s*匝道/.test(it.description) ? ['ramp'] : ['closure']
+    out.push({ id: `fwc-${it.link.match(/RID=(\d+)/i)?.[1] ?? it.title}`, source: '高速公路局', title, summary: clip(it.description, 220), tags, at: Number.isFinite(at) ? at : now, until, url: safeLink(it.link) })
   }
   return out
 }
@@ -130,7 +145,9 @@ export function fromHighwayNews(rows: { NewsID?: string; Title?: string; Descrip
   for (const r of rows) {
     const title = plain(r.Title ?? '')
     const desc = plain(r.Description ?? '')
-    const tags = tagsOf(`${title} ${desc}`).filter((t) => t !== 'closure')
+    // 省道只列快速公路（台61～台88）的封閉；一般省道只列高乘載與匝道管制
+    const expressway = /台(6[1-8]|7[2-8]|8[2-8])線/.test(title)
+    const tags = tagsOf(`${title} ${desc}`).filter((t) => t !== 'closure' || expressway)
     if (!tags.length) continue
     const until = endDate(desc)
     if (until !== undefined && until < now) continue

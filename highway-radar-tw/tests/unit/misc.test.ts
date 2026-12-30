@@ -154,6 +154,9 @@ describe('最新消息', () => {
     expect(tagsOf('匝道儀控')).toEqual(['ramp'])
     expect(tagsOf('國3中和至土城南向主線全線封閉')).toEqual(['closure'])
     expect(tagsOf('安全帶繫妥再出發')).toEqual([])
+    // 封閉主線、建議改下匝道 → 封閉施工，不是匝道管制
+    expect(tagsOf('封閉全車道進行瀝青混凝土刨除重鋪施工作業，施工封閉期間建議下林厝匝道改縣道148號')).toEqual(['closure'])
+    expect(tagsOf('台74線西向26K太平入口匝道，封閉上匝道進行隔音牆施工')).toEqual(['ramp'])
   })
   it('節錄疏導措施句子', () => {
     expect(excerpt('目前路況正常，今日相關疏導措施包括：13-18時國5頭城北向入口高乘載管制、匝道儀控等(如附圖1)。 預判今日')).toBe('13-18時國5頭城北向入口高乘載管制、匝道儀控等')
@@ -161,9 +164,10 @@ describe('最新消息', () => {
   it('結束日期', () => {
     expect(new Date(endDate('施工日期：2027/01/04(一)～2027/01/08(五)')!).toISOString()).toBe('2027-01-08T15:59:59.000Z')
     expect(endDate('沒有日期')).toBeUndefined()
+    expect(new Date(endDate('115年12月23日(三)至116年01月10日(日)每日23時')!).toISOString()).toBe('2027-01-10T15:59:59.000Z')
   })
   it('高公局最新消息：只留管制相關、14 天內，連結只接受高公局官網', () => {
-    const x = parseRss(rss(item('連假交通疏導新聞稿', '今日相關疏導措施包括：國5頭城北向入口高乘載管制(如附圖1)', 'https://www.Freeway.gov.tw/Publish.aspx?cnid=193&amp;p=9') + item('安全帶宣導', '請繫安全帶', 'https://www.freeway.gov.tw/a') + item('舊的匝道封閉', '封閉匝道', 'https://www.freeway.gov.tw/b', 'Mon, 01 Jun 2026 16:00:00 GMT')))
+    const x = parseRss(rss(item('連假交通疏導新聞稿', '今日相關疏導措施包括：國5頭城北向入口高乘載管制(如附圖1)', 'https://www.Freeway.gov.tw/Publish.aspx?cnid=193&amp;p=9', 'Mon, 28 Dec 2026 16:00:00 GMT') + item('安全帶宣導', '請繫安全帶', 'https://www.freeway.gov.tw/a') + item('舊的匝道封閉', '封閉匝道', 'https://www.freeway.gov.tw/b', 'Mon, 01 Jun 2026 16:00:00 GMT')))
     const r = fromFreewayNews(x, now)
     expect(r).toHaveLength(1)
     expect(r[0].tags).toEqual(['hov'])
@@ -179,6 +183,10 @@ describe('最新消息', () => {
   it('公路局消息只留高乘載與匝道；同一連假的疏導新聞稿只留最新', () => {
     const h = fromHighwayNews([{ NewsID: '1', Title: '台14甲線高乘載管制', Description: '週六日實施高乘載管制', PublishTime: '2026-11-28T12:11:00+08:00' }, { NewsID: '2', Title: '邊坡施工', Description: '每整點放行', PublishTime: '2026-11-28T12:11:00+08:00' }], now)
     expect(h.map((i) => i.id)).toEqual(['thb-1'])
+    const old = fromHighwayNews([{ NewsID: '3', Title: '台61線匝道封閉', Description: '自115年12月1日起至115年12月20日止封閉出口匝道', PublishTime: '2026-11-28T12:11:00+08:00' }], now)
+    expect(old).toEqual([])
+    const ex = fromHighwayNews([{ NewsID: '4', Title: '台76線東向八卦山隧道封閉全車道', Description: '自116年1月4日起封閉全車道', PublishTime: '2026-12-30T12:11:00+08:00' }, { NewsID: '5', Title: '台1丙線封閉車道', Description: '自116年1月4日起封閉車道', PublishTime: '2026-12-30T12:11:00+08:00' }], now)
+    expect(ex.map((i) => [i.id, i.tags])).toEqual([['thb-4', ['closure']]])
     const a = { id: 'a', source: '高速公路局' as const, title: 'X連假高速公路交通疏導新聞稿8時', summary: '措施甲', tags: ['hov' as const], at: 2 }
     expect(mergeNews([[a, { ...a, id: 'b', title: 'X連假高速公路交通疏導新聞稿18時', summary: '措施乙', at: 1 }]]).map((i) => i.id)).toEqual(['a'])
   })
