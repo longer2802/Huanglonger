@@ -77,25 +77,18 @@ export async function geocode(q: string): Promise<Place[]> {
 }
 
 
-/** 診斷（只在預覽環境使用）：Overpass 各伺服器、各請求方式的回應狀態 */
+/** 診斷（只在預覽環境使用）：Photon 回應 */
 export async function overpassDiag() {
-  const query = '[out:json][timeout:8];nwr["name"~"瓦城"](22.46,120.17,23.48,121.05);out center tags 30;'
-  const hosts = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
   const out: Record<string, unknown> = {}
-  await Promise.all(
-    hosts.flatMap((url) =>
-      (['get', 'post'] as const).map(async (m) => {
-        const t = Date.now()
-        try {
-          const headers = { 'User-Agent': UA, Accept: 'application/json,*/*' }
-          const r = m === 'get' ? await fetch(`${url}?data=${encodeURIComponent(query)}`, { headers, signal: AbortSignal.timeout(9000), cache: 'no-store' }) : await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), headers, signal: AbortSignal.timeout(9000), cache: 'no-store' })
-          const text = await r.text()
-          out[`${m} ${url}`] = { status: r.status, ms: Date.now() - t, head: text.slice(0, 160) }
-        } catch (e) {
-          out[`${m} ${url}`] = { error: String((e as Error).message), ms: Date.now() - t }
-        }
-      }),
-    ),
-  )
+  for (const q of ['瓦城', '高雄瓦城']) {
+    const t = Date.now()
+    try {
+      const r = await fetch(`https://photon.komoot.io/api/?${new URLSearchParams({ q, limit: '20', lat: '22.63', lon: '120.30', bbox: '120.17,22.46,121.05,23.48' })}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(9000), cache: 'no-store' })
+      const j = await r.json().catch(() => null)
+      out[q] = { status: r.status, ms: Date.now() - t, n: j?.features?.length, names: j?.features?.map((f: { properties: Record<string, string> }) => [f.properties.name, f.properties.district ?? f.properties.city, f.properties.street, f.properties.housenumber].join('|')) }
+    } catch (e) {
+      out[q] = { error: String((e as Error).message), ms: Date.now() - t }
+    }
+  }
   return out
 }
