@@ -70,7 +70,7 @@ export default function PlaceInput({ label, value, onChange, allowGps }: { label
             id={id}
             className="field pl-10"
             value={value ? value.name : text}
-            placeholder="地址、地標或店名（例：高雄瓦城）"
+            placeholder="地址、地標或店名"
             autoComplete="off"
             role="combobox"
             aria-expanded={open && hits.length > 0}
