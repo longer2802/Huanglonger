@@ -339,7 +339,7 @@ export function SettingsPanel() {
         <p className="mt-2 text-[11px] text-[var(--sub)]">本工具不需註冊、不上傳任何分析資料、不蒐集持股。資料只存在這台裝置。雲端同步：開發中（目前沒有）。</p>
       </Section>
       <Section title="關於">
-        <p className="text-[12px]">K-Canvas K線手繪板・AI 數位森林</p>
+        <p className="text-[12px]">股市K線手繪版・AI 數位森林</p>
         <p className="text-[11px] text-[var(--sub)]">把你的投資想法，畫在每一張K線圖上。</p>
         <p className="mt-2 text-[11px] text-[var(--sub)]">圖表使用 TradingView Lightweight Charts™（Apache License 2.0）。Copyright © TradingView, Inc. https://www.tradingview.com/</p>
         <p className="mt-1 text-[11px] text-[var(--sub)]">本工具只用於個人技術分析記錄，不提供投資建議、不提供下單功能。型態目標價只是計算結果，不代表保證獲利。</p>

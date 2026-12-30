@@ -36,8 +36,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
       manifest: {
-        name: "K-Canvas K線手繪板",
-        short_name: "K-Canvas",
+        name: "股市K線手繪版",
+        short_name: "股市K線手繪版",
         description: "把你的投資想法，畫在每一張K線圖上。",
         lang: "zh-Hant-TW",
         theme_color: "#0B1220",

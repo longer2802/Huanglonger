@@ -60,10 +60,10 @@ export default function TopBar() {
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-[var(--line)] bg-[var(--panel)] px-2">
-      <div className="mr-1 flex items-center gap-1.5" title="K-Canvas K線手繪板｜AI 數位森林">
-        <img src="/icon.svg" alt="K-Canvas" className="h-7 w-7 shrink-0" />
+      <div className="mr-1 flex items-center gap-1.5" title="股市K線手繪版｜AI 數位森林">
+        <img src="/icon.svg" alt="股市K線手繪版" className="h-7 w-7 shrink-0" />
         <div className="hidden leading-tight lg:block">
-          <div className="text-[13px] font-bold tracking-wide">K-Canvas</div>
+          <div className="text-[13px] font-bold tracking-wide">股市K線手繪版</div>
           <div className="text-[10px] text-[var(--sub)]">AI 數位森林</div>
         </div>
       </div>

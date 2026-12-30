@@ -52,7 +52,7 @@ export async function exportPdf() {
   g.fillText(`${s.stock?.code} ${s.stock?.name}｜${s.title}`, 10, 36);
   g.font = "20px system-ui, sans-serif";
   g.fillStyle = "#444";
-  g.fillText(`資料來源：${s.meta?.source ?? "—"}（${s.meta?.adjust === "raw" ? "未還原價格" : "還原價格"}）｜K-Canvas K線手繪板｜僅供個人分析記錄，不構成投資建議`, 10, 72);
+  g.fillText(`資料來源：${s.meta?.source ?? "—"}（${s.meta?.adjust === "raw" ? "未還原價格" : "還原價格"}）｜股市K線手繪版｜僅供個人分析記錄，不構成投資建議`, 10, 72);
   g.fillText((s.note || "").replace(/\n/g, " ").slice(0, 90), 10, 104);
   pdf.addImage(meta.toDataURL("image/png"), "PNG", 20, ph - 64, pw - 40, (pw - 40) * (120 / 1400));
   pdf.save(`${fname()}.pdf`);
@@ -143,7 +143,7 @@ export async function importJsonFile(f: File): Promise<string> {
   } catch {
     throw new Error("不是有效的 JSON 檔案");
   }
-  if (j?.app !== "k-canvas") throw new Error("這不是 K-Canvas 匯出的檔案");
+  if (j?.app !== "k-canvas") throw new Error("這不是股市K線手繪版匯出的檔案");
   if (j.kind === "analysis") {
     const d = cleanDoc(j.data);
     d.id = uid();
