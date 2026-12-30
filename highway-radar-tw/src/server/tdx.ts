@@ -348,7 +348,7 @@ export async function tdxNewsDiag() {
     try {
       const j = await tdxGet<Record<string, unknown>>(p)
       const arr = Object.values(j).find(Array.isArray) as Record<string, unknown>[] | undefined
-      out[p] = { ok: true, keys: Object.keys(j), count: arr?.length, fields: arr?.[0] ? Object.keys(arr[0]) : [], sample: arr?.slice(0, 3) }
+      out[p] = { ok: true, count: arr?.length, fields: [...new Set((arr ?? []).flatMap((x) => Object.keys(x)))], items: p.endsWith('Freeway') ? arr?.map((x) => ({ t: x.Title, c: x.NewsCategory, d: typeof x.Description === 'string' ? x.Description.slice(0, 160) : undefined, u: x.NewsURL, at: x.PublishTime, s: x.StartTime, e: x.EndTime })) : arr?.filter((x) => /高乘載|匝道/.test(`${x.Title}${x.Description}`)).slice(0, 3) }
     } catch (e) {
       out[p] = { ok: false, error: (e as Error).message }
     }
