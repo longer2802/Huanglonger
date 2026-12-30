@@ -2,12 +2,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { ChevronDown, Copy, ExternalLink, Gauge, Info, Navigation, Repeat2, Share2, ShieldAlert, Star, TriangleAlert } from 'lucide-react'
+import { Cctv, ChevronDown, Copy, ExternalLink, Gauge, Info, Navigation, Repeat2, Share2, ShieldAlert, Star, TriangleAlert } from 'lucide-react'
 import RoadBadge from '@/components/RoadBadge'
 import { LivePill } from '@/components/LiveBadge'
 import { loadPlan, saveTrip } from '@/lib/store'
 import type { PlanResult, RouteOut } from '@/lib/types'
 import { arriveLabel, dur, hm, mdhm } from '@/lib/time'
+import CameraViewer from '@/components/CameraViewer'
+import { camerasAlong, DIR_LABEL, type Camera } from '@/lib/cctv'
 
 const RouteMap = dynamic(() => import('@/components/RouteMap'), { ssr: false, loading: () => <div className="h-64 animate-pulse rounded-2xl bg-black/5" /> })
 
@@ -29,6 +31,25 @@ export default function RoutesPage() {
   const [open, setOpen] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [openedAt] = useState(() => Date.now())
+  // 沿途監視器：第一次展開路段時才下載清單
+  const [cams, setCams] = useState<Camera[] | null>(null)
+  const [camErr, setCamErr] = useState<string | null>(null)
+  const [cam, setCam] = useState<Camera | null>(null)
+  useEffect(() => {
+    if (!open || cams) return
+    let alive = true
+    fetch('/api/cctv')
+      .then((r) => r.json())
+      .then((j: { cameras?: Camera[]; error?: string }) => {
+        if (!alive) return
+        setCams(j.cameras ?? [])
+        if (j.error) setCamErr(j.error)
+      })
+      .catch(() => alive && (setCams([]), setCamErr('監視器清單暫時無法取得')))
+    return () => {
+      alive = false
+    }
+  }, [open, cams])
 
   useEffect(() => {
     loadPlan().then((p) => {
@@ -191,7 +212,7 @@ export default function RoutesPage() {
                 {open === r.id ? '收起路段' : '查看每段路況'}
                 <ChevronDown size={18} className={open === r.id ? 'rotate-180' : ''} aria-hidden />
               </button>
-              {open === r.id && <Segments r={r} />}
+              {open === r.id && <Segments r={r} cams={cams} camErr={camErr} onCam={setCam} />}
             </li>
           ))}
         </ul>
@@ -209,6 +230,13 @@ export default function RoutesPage() {
           <li>外部導航（Google 地圖、Apple 地圖）會自行重新規劃，路線可能與本 App 推薦不同。Apple 地圖不支援途經點，只能帶入起終點。</li>
         </ul>
       </section>
+      {cam && cams && (
+        <div className="fixed inset-0 z-50 bg-black/40" onClick={(e) => e.target === e.currentTarget && setCam(null)}>
+          <div className="absolute inset-x-0 bottom-0 mx-auto h-full max-w-xl">
+            <CameraViewer cam={cam} all={cams} onPick={setCam} onClose={() => setCam(null)} />
+          </div>
+        </div>
+      )}
       {toast && (
         <p className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-sm rounded-xl bg-navy px-4 py-3 text-center font-bold text-white shadow-lg" role="status">
           {toast}
@@ -243,7 +271,7 @@ function NavButtons({ r, onCopy, onShare, onSave }: { r: RouteOut; onCopy: () =>
   )
 }
 
-function Segments({ r }: { r: RouteOut }) {
+function Segments({ r, cams, camErr, onCam }: { r: RouteOut; cams: Camera[] | null; camErr: string | null; onCam: (c: Camera) => void }) {
   return (
     <ol className="space-y-0 border-t border-[var(--line)] px-3 py-2 text-[15px]">
       <li className="flex items-center gap-2 py-1.5 sub">
@@ -271,6 +299,7 @@ function Segments({ r }: { r: RouteOut }) {
                   平均 {Math.round(s.avgKmh)} km/h・<span className={s.source === 'live' ? 'font-bold text-ok' : 'sub'}>{SRC[s.source]}</span>
                   {slow && <span className="font-bold text-jam">・有壅塞</span>}
                 </p>
+                <SegmentCams s={s} cams={cams} camErr={camErr} onCam={onCam} />
               </div>
             </li>
           )
@@ -280,5 +309,45 @@ function Segments({ r }: { r: RouteOut }) {
         {r.accessSource !== 'osrm' && '（粗估）'}
       </li>
     </ol>
+  )
+}
+
+/** 這一段沿途的監視器（依行進順序），點一下看即時影像 */
+function SegmentCams({ s, cams, camErr, onCam }: { s: RouteOut['segments'][number]; cams: Camera[] | null; camErr: string | null; onCam: (c: Camera) => void }) {
+  const [show, setShow] = useState(false)
+  const list = useMemo(() => (cams ? camerasAlong(cams, s.line, s.road) : []), [cams, s.line, s.road])
+  if (!s.line) return <p className="mt-1 text-[13px] sub">重新分析路線後，可以查看這段的沿途監視器。</p>
+  if (!cams) return <p className="mt-1 text-[13px] sub">載入沿途監視器…</p>
+  if (!list.length) {
+    if (s.road.startsWith('國道')) return <p className="mt-1 text-[13px] sub">{camErr ?? '這段沒有監視器'}</p>
+    // 快速公路（台61、台86 等）的監視器不在國道資料內，誠實說明；一般道路不顯示
+    return /^台\d/.test(s.road) ? <p className="mt-1 text-[13px] sub">快速公路的監視器尚未提供，目前只有國道監視器影像</p> : null
+  }
+  return (
+    <div className="mt-1.5">
+      <button type="button" className="flex items-center gap-1 rounded-full bg-[#7C3AED]/10 px-3 py-1.5 text-sm font-bold text-[#6D28D9] dark:text-[#C4B5FD]" aria-expanded={show} onClick={() => setShow(!show)}>
+        <Cctv size={16} aria-hidden /> 沿途監視器 {list.length} 支
+        <ChevronDown size={16} className={show ? 'rotate-180' : ''} aria-hidden />
+      </button>
+      {show && (
+        <ul className="-mx-1 mt-1.5 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          {list.map(({ c }) => (
+            <li key={c.id} className="shrink-0">
+              <button type="button" className="card flex flex-col items-start px-3 py-2 text-left" onClick={() => onCam(c)} aria-label={`${c.road} ${DIR_LABEL[c.dir] ?? c.dir} ${c.mile} 即時影像`}>
+                <span className="flex items-center gap-1 text-sm font-black">
+                  <Cctv size={15} className="text-[#7C3AED]" aria-hidden />
+                  {c.mile}
+                </span>
+                <span className="text-xs sub">
+                  {DIR_LABEL[c.dir] ?? c.dir}
+                  {c.road !== s.road ? `・${c.road.replace(s.road, '')}` : ''}
+                </span>
+                {c.section && <span className="max-w-[11rem] truncate text-xs sub">{c.section}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }

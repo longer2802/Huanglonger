@@ -115,3 +115,27 @@ describe('監視器道路名稱比對', () => {
     expect(r).not.toContain('國道10號')
   })
 })
+
+import { camerasAlong, travelDir } from '@/lib/cctv'
+describe('沿途監視器', () => {
+  const cam = (id: string, dir: string, lon: number, lat: number, road = '國道1號'): Camera => ({ id, lon, lat, road, dir, km: 0, mile: '', section: '', url: 'https://cctvn.freeway.gov.tw/a' })
+  // 往南的一段路（緯度遞減）
+  const south: [number, number][] = [
+    [120.5, 24.0],
+    [120.5, 23.9],
+    [120.5, 23.8],
+  ]
+  it('判斷行進方向', () => {
+    expect(travelDir(south)).toBe('S')
+    expect(travelDir([...south].reverse())).toBe('N')
+    expect(travelDir([[120, 24], [120.2, 24.01]])).toBe('E')
+  })
+  it('只列同方向、路線附近、同國道，依行進順序', () => {
+    const list = [cam('s2', 'S', 120.501, 23.82), cam('s1', 'S', 120.501, 23.98), cam('n1', 'N', 120.501, 23.9), cam('far', 'S', 120.6, 23.9), cam('g3', 'S', 120.5, 23.9, '國道3號')]
+    expect(camerasAlong(list, south, '國道1號').map((x) => x.c.id)).toEqual(['s1', 's2'])
+  })
+  it('沒有同方向的監視器時列出全部；沒有路線座標時回傳空', () => {
+    expect(camerasAlong([cam('n1', 'N', 120.501, 23.9)], south, '國道1號').map((x) => x.c.id)).toEqual(['n1'])
+    expect(camerasAlong([cam('n1', 'N', 120.501, 23.9)], undefined, '國道1號')).toEqual([])
+  })
+})

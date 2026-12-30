@@ -25,6 +25,8 @@ export interface SegmentOut {
   slowestKmh: number
   enterAt: number
   source: SpeedSource
+  /** 這一段的路線座標（依行進方向，[經度, 緯度]），用來找沿途監視器 */
+  line?: [number, number][]
 }
 export interface RouteOut {
   id: string

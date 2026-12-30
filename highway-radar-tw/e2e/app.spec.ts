@@ -134,3 +134,54 @@ test('監視器：點地圖上的監視器開啟即時影像，可切換前後�
   await page.getByRole('button', { name: '關閉監視器影像' }).click()
   await expect(page.getByRole('img', { name: /即時影像/ })).toHaveCount(0)
 })
+
+test('路線分析：每段路況可看沿途監視器（同方向、依行進順序），點開即時影像', async ({ page }) => {
+  type Seg = { road: string; isRamp: boolean; line?: [number, number][] }
+  let plan: { routes: { arriveAt: number; segments: Seg[] }[] } | null = null
+  await page.route('**/api/route', async (r) => {
+    const res = await r.fetch()
+    plan = await res.json()
+    await r.fulfill({ response: res, json: plan })
+  })
+  // 測試用監視器：放在第一條路線第一段國道的沿線上（一支同方向、一支反方向）
+  await page.route('**/api/cctv', (r) => {
+    const fastest = [...plan!.routes].sort((x, y) => x.arriveAt - y.arriveAt)[0]
+    const seg = fastest.segments.find((s) => s.road.startsWith('國道') && (s.line?.length ?? 0) > 2)!
+    const L = seg.line!
+    const [a, b] = [L[0], L.at(-1)!]
+    const dy = b[1] - a[1]
+    const dx = (b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180)
+    const dir = Math.abs(dy) >= Math.abs(dx) ? (dy > 0 ? 'N' : 'S') : dx > 0 ? 'E' : 'W'
+    const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir]!
+    const p = L[Math.floor(L.length / 2)]
+    const cam = (id: string, d: string, q: [number, number], mile: string) => ({ id, lon: q[0], lat: q[1], road: seg.road, dir: d, km: 1, mile, section: '測試區間', url: `https://cctvn.freeway.gov.tw/abs2mjpg/bmjpg?camera=${id}` })
+    return r.fulfill({ json: { cameras: [cam('T2', dir, p, '200K+000'), cam('T1', dir, L[1], '100K+000'), cam('X', opp, p, '999K+000')] } })
+  })
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+  await page.route('https://cctvn.freeway.gov.tw/**', (r) => r.fulfill({ body: png, contentType: 'image/png' }))
+  await page.goto('/')
+  await page.getByRole('button', { name: '屏東九如 → 台北市政府' }).click()
+  await page.getByRole('button', { name: '立即分析最佳路線' }).click()
+  await expect(page).toHaveURL(/\/routes$/, { timeout: 45_000 })
+  await page.getByRole('button', { name: '最快抵達' }).click()
+  const list = page.locator('section[aria-labelledby="all"] > ul > li')
+  // 「最快抵達」排第一的路線（測試監視器放在它身上）
+  const first = list.first()
+  await first.getByRole('button', { name: '查看每段路況' }).click()
+  const btn = first.getByRole('button', { name: /沿途監視器 2 支/ })
+  await expect(btn.first()).toBeVisible({ timeout: 15_000 })
+  await btn.first().click()
+  const chips = first.getByRole('button', { name: /即時影像$/ })
+  await expect(chips).toHaveCount(2)
+  // 依行進順序：靠近起點的 100K 在前；反方向的 999K 不列出
+  await expect(chips.nth(0)).toContainText('100K+000')
+  await expect(chips.nth(1)).toContainText('200K+000')
+  await expect(first.getByText('999K+000')).toHaveCount(0)
+  await chips.nth(1).click()
+  const viewer = page.getByRole('region', { name: /200K\+000 監視器影像/ })
+  await expect(viewer).toBeVisible()
+  await expect(viewer.getByRole('img', { name: /即時影像/ })).toHaveAttribute('src', /camera=T2/)
+  await viewer.getByRole('button', { name: '關閉監視器影像' }).click()
+  await expect(viewer).toHaveCount(0)
+  await noOverflow(page)
+})

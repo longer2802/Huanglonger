@@ -150,6 +150,10 @@ export async function plan(origin: LatLon, dest: LatLon, departAt: number): Prom
           avgKmh: s.avgKmh,
           slowestKmh: s.slowestKmh,
           enterAt: s.enterAt,
+          line: simplify(
+            s.edges.flatMap((ed) => edgeLine(G, ed)),
+            0.0003,
+          ).map(([x, y]) => [+x.toFixed(5), +y.toFixed(5)] as [number, number]),
           source: (Object.entries(s.sources).sort((a, b) => b[1] - a[1])[0][0] ?? 'limit') as SpeedSource,
         })),
       coverage: c.ev.coverage,
