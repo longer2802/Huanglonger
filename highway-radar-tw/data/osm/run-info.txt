@@ -1,9 +1,9 @@
-checked_at=2026-12-30T00:48:51Z runner=github-actions
-download https://download.geofabrik.de/asia/taiwan-latest.osm.pbf -> 200 340708970B 20.425757s
+checked_at=2026-12-30T01:15:24Z runner=github-actions
+download https://download.geofabrik.de/asia/taiwan-latest.osm.pbf -> 200 340708970B 53.745275s
 ways=11982 junctions=934
-probe https://tisvcloud.freeway.gov.tw/history/motc20/ 000 0B 25.001213s
-probe https://tisvcloud.freeway.gov.tw/history/motc20/Section.xml 000 0B 25.000750s
-probe https://1968.freeway.gov.tw/ 000 0B 25.001049s
-probe https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/Live/Freeway 401 22B 0.721660s
-probe https://routing.openstreetmap.de/ 200 7096B 0.698611s
-probe https://overpass-api.de/api/status 406 156B 0.556766s
+probe https://tisvcloud.freeway.gov.tw/history/motc20/ 000 0B 25.002274s
+probe https://tisvcloud.freeway.gov.tw/history/motc20/Section.xml 000 0B 25.001393s
+probe https://1968.freeway.gov.tw/ 000 0B 25.000687s
+probe https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/Live/Freeway 401 22B 1.260464s
+probe https://routing.openstreetmap.de/ 200 7096B 0.456946s
+probe https://overpass-api.de/api/status 406 156B 0.491620s
