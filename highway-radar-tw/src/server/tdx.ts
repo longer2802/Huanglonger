@@ -196,3 +196,71 @@ export function liveProvider(G: Graph, edgeSection: Map<number, string>, live: M
     return { kmh: w * row.TravelSpeed! + (1 - w) * limit, source: 'recent', at: dataAt }
   }
 }
+
+/**
+ * 診斷（只回傳統計，不含金鑰）：每條國道每個方向的 TDX 路段數、有形狀、有有效即時車速、成功對應到路網的數量，
+ * 以及未對應路段的距離與方位差，用來找出對應率偏低的原因。
+ */
+export async function tdxDiag(G: Graph, road?: string) {
+  const [sec, shp, live] = await Promise.all([
+    tdxGet<{ Sections?: SectionRow[] }>(TDX_PATHS.section),
+    tdxGet<{ SectionShapes?: ShapeRow[] }>(TDX_PATHS.shape),
+    tdxLive(),
+  ])
+  const shapes = shp.SectionShapes ?? []
+  const shapeOf = new Map(shapes.map((s) => [s.SectionID, parseWkt(s.Geometry)]))
+  const matched = matchSections(G, shapes)
+  const edgesPer = new Map<string, number>()
+  for (const id of matched.values()) edgesPer.set(id, (edgesPer.get(id) ?? 0) + 1)
+  const e = G.g.edges
+  const c = G.g.coords
+  /** 某點附近最近的國道主線邊：距離、方位差、所屬道路 */
+  const nearest = (p: [number, number], br: number) => {
+    let best = { m: Infinity, dAng: 0, ref: '', cls: -1 }
+    for (let ed = 0; ed < G.m; ed++) {
+      if (e.cls[ed] !== 0 && e.cls[ed] !== 1) continue
+      const s0 = e.g0[ed]
+      const s1 = e.g1[ed] - 1
+      const a: [number, number] = [c[s0 * 2], c[s0 * 2 + 1]]
+      const b: [number, number] = [c[s1 * 2], c[s1 * 2 + 1]]
+      if (Math.abs(a[1] - p[1]) > 0.05 || Math.abs(a[0] - p[0]) > 0.05) continue
+      const m = pointSegM(p, a, b)
+      if (m < best.m) best = { m: Math.round(m), dAng: Math.round(angleDiff(bearing(a, b), br)), ref: G.g.refs[e.ref[ed]], cls: e.cls[ed] }
+    }
+    return best
+  }
+  const groups = new Map<string, { sections: number; withShape: number; withLive: number; matched: number; liveAndMatched: number; km: number; liveKm: number; unmatched: unknown[] }>()
+  for (const s of sec.Sections ?? []) {
+    const k = `${s.RoadName ?? s.RoadID}｜${s.RoadDirection ?? ''}`
+    if (road && !k.includes(road)) continue
+    const g = groups.get(k) ?? { sections: 0, withShape: 0, withLive: 0, matched: 0, liveAndMatched: 0, km: 0, liveKm: 0, unmatched: [] }
+    groups.set(k, g)
+    const pts = shapeOf.get(s.SectionID) ?? []
+    const lv = live?.rows.get(s.SectionID)
+    const hasLive = validSpeed(lv?.TravelSpeed)
+    const km = s.SectionLength ?? 0
+    g.sections++
+    g.km += km
+    if (pts.length >= 2) g.withShape++
+    if (hasLive) {
+      g.withLive++
+      g.liveKm += km
+    }
+    if (edgesPer.has(s.SectionID)) {
+      g.matched++
+      if (hasLive) g.liveAndMatched++
+    } else if (road && g.unmatched.length < 12) {
+      const mid = pts[Math.floor(pts.length / 2)]
+      const br = pts.length >= 2 ? bearing(pts[0], pts.at(-1)!) : 0
+      g.unmatched.push({ id: s.SectionID, name: s.SectionName, km, shapePts: pts.length, live: lv?.TravelSpeed ?? null, nearest: mid ? nearest(mid, br) : null })
+    }
+  }
+  return {
+    sections: sec.Sections?.length ?? 0,
+    shapes: shapes.length,
+    liveRows: live?.rows.size ?? 0,
+    sampleLive: road ? [...(live?.rows.values() ?? [])].slice(0, 2) : undefined,
+    sampleSection: road ? (sec.Sections ?? []).find((s) => `${s.RoadName}`.includes(road)) : undefined,
+    roads: Object.fromEntries([...groups].map(([k, g]) => [k, { ...g, km: Math.round(g.km), liveKm: Math.round(g.liveKm) }])),
+  }
+}

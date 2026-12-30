@@ -1,0 +1,12 @@
+import { connection } from 'next/server'
+import { graph } from '@/server/graph'
+import { tdxConfigured, tdxDiag } from '@/server/tdx'
+
+/** TDX 路段對應診斷：只在預覽環境開放（正式網站回 404），只回統計數字 */
+export async function GET(req: Request) {
+  await connection()
+  if (process.env.VERCEL_ENV === 'production') return new Response('Not found', { status: 404 })
+  if (!tdxConfigured()) return Response.json({ error: 'TDX 未設定' }, { status: 503 })
+  const road = new URL(req.url).searchParams.get('road')?.slice(0, 20) || undefined
+  return Response.json(await tdxDiag(graph(), road), { headers: { 'cache-control': 'no-store' } })
+}
