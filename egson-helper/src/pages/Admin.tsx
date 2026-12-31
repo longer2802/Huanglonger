@@ -1,17 +1,18 @@
 import { useEffect, useState, useCallback, type ReactNode } from "react";
-import { Check, X, Plus, Download, MapPin, Pencil, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Check, X, Plus, Download, MapPin, Pencil, Trash2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Image as ImageIcon } from "lucide-react";
 import type { Me } from "../App";
 import { api, getPosition } from "../api";
-import { Page, Spinner, ErrorBox, LEAVE_STATUS, FLAG, span, md, wd, thisMonth, shiftMonth, useToast } from "../ui";
+import { Page, Spinner, ErrorBox, LEAVE_STATUS, FLAG, span, md, wd, thisMonth, shiftMonth, useToast, NumInput, numOk } from "../ui";
 import { CAT } from "./Articles";
+import { prepareImage } from "../image";
 
 type Emp = { id: string; name: string; phone: string; line_name: string; role: string; status: string; store_id: string | null; shift_id: string | null; store_name: string | null; shift_name: string | null };
-type Shift = { id: string; store_id: string; name: string; start_time: string; end_time: string; grace_min: number; active: boolean };
-type Store = { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number; active: boolean; shifts: Shift[] };
+type Shift = { id: string; store_id: string; name: string; start_time: string; end_time: string; grace_min: number | null; active: boolean };
+type Store = { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number | null; active: boolean; shifts: Shift[] };
 type Lv = { id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string };
 
 const TABS = [
-  ["leaves", "假單"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "制度・獎勵"], ["settings", "設定"],
+  ["leaves", "假單"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const ROLE = { owner: "老闆", manager: "店長", staff: "員工" } as Record<string, string>;
@@ -443,9 +444,9 @@ function Stores() {
               <p className="mt-1 text-xs text-[var(--mute)]">Google 地圖長按店面位置，可看到「緯度, 經度」。</p>
             </details>
           </div>
-          <div><label className="label">打卡範圍（公尺，建議 50–150）</label><input type="number" className="input" min={20} max={1000} value={s.radius_m ?? 100} onChange={(e) => setS({ ...s, radius_m: Number(e.target.value) })} /></div>
+          <div><label className="label">打卡範圍（公尺，建議 50–150）</label><NumInput min={20} max={1000} unit="公尺" value={s.radius_m} onChange={(v) => setS({ ...s, radius_m: v })} /></div>
           {s.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={s.active !== false} onChange={(e) => setS({ ...s, active: e.target.checked })} />營業中（取消勾選＝停用）</label>}
-          <button className="btn-primary w-full" disabled={busy || !s.name?.trim()} onClick={saveStore}>儲存店面</button>
+          <button className="btn-primary w-full" disabled={busy || !s.name?.trim() || !numOk(s.radius_m, 20, 1000)} onClick={saveStore}>儲存店面</button>
         </Modal>
       )}
       {h && (
@@ -455,29 +456,94 @@ function Stores() {
             <div><label className="label">上班</label><input type="time" className="input" value={h.start_time} onChange={(e) => setH({ ...h, start_time: e.target.value })} /></div>
             <div><label className="label">下班</label><input type="time" className="input" value={h.end_time} onChange={(e) => setH({ ...h, end_time: e.target.value })} /></div>
           </div>
-          <div><label className="label">遲到寬限（分鐘）</label><input type="number" className="input" min={0} max={120} value={h.grace_min} onChange={(e) => setH({ ...h, grace_min: Number(e.target.value) })} /></div>
+          <div><label className="label">遲到寬限（分鐘）</label><NumInput min={0} max={120} unit="分鐘" value={h.grace_min} onChange={(v) => setH({ ...h, grace_min: v })} /></div>
           {h.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={h.active !== false} onChange={(e) => setH({ ...h, active: e.target.checked })} />使用中</label>}
-          <button className="btn-primary w-full" disabled={busy || !h.name?.trim()} onClick={saveShift}>儲存班別</button>
+          <button className="btn-primary w-full" disabled={busy || !h.name?.trim() || !numOk(h.grace_min, 0, 120)} onClick={saveShift}>儲存班別</button>
         </Modal>
       )}
     </>
   );
 }
 
-// ---------------- 制度・獎勵文章 ----------------
-type Art = { id?: string; category: "rules" | "rewards"; title: string; body: string; pinned: boolean; published: boolean };
+// ---------------- 艾格森の小約定・獎勵活動 ----------------
+type Img = { id: string; w: number; h: number; url: string };
+type Art = { id?: string; category: "rules" | "rewards"; title: string; body: string; pinned: boolean; published: boolean; images?: Img[] };
+/** 編輯中的圖片：已上傳的有 id，新選的帶著壓縮好的資料 */
+type EditImg = { key: string; id?: string; src: string; w: number; h: number; data?: string };
 function ArticlesAdmin() {
   const toast = useToast();
   const [cat, setCat] = useState<"rules" | "rewards">("rules");
   const list = useLoad(() => api<(Art & { id: string })[]>("listArticles", { category: cat, all: true }), [cat]);
   const [a, setA] = useState<Art | null>(null);
+  const [imgs, setImgs] = useState<EditImg[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
+  const open = (x: Art) => {
+    setA(x);
+    setImgs((x.images ?? []).map((i) => ({ key: i.id, id: i.id, src: i.url, w: i.w, h: i.h })));
+    setRemoved([]);
+  };
+  const pick = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const room = 20 - imgs.length;
+    if (room <= 0) return toast("每篇最多 20 張圖片", "err");
+    setProgress("處理圖片中…");
+    const add: EditImg[] = [];
+    for (const f of Array.from(files).slice(0, room)) {
+      try {
+        const p = await prepareImage(f);
+        add.push({ key: crypto.randomUUID(), src: p.preview, w: p.w, h: p.h, data: p.data });
+      } catch (e) { toast((e as Error).message, "err"); }
+    }
+    if (files.length > room) toast(`每篇最多 20 張，只加入前 ${room} 張`, "err");
+    setImgs((l) => [...l, ...add]);
+    setProgress("");
+  };
+  const move = (i: number, d: -1 | 1) => setImgs((l) => {
+    const j = i + d;
+    if (j < 0 || j >= l.length) return l;
+    const n = [...l]; [n[i], n[j]] = [n[j], n[i]]; return n;
+  });
+  const drop = (i: number) => setImgs((l) => {
+    const x = l[i];
+    if (x.id) setRemoved((r) => [...r, x.id!]);
+    return l.filter((_, k) => k !== i);
+  });
   const save = async () => {
     setBusy(true);
-    try { await api("saveArticle", a!); toast("已儲存"); setA(null); list.load(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+    try {
+      const { images: _ignore, ...fields } = a!;
+      const saved = await api<{ id: string }>("saveArticle", fields);
+      // 記住已完成的步驟：中途失敗再按儲存，不會重複建立文章或重複上傳
+      setA((cur) => cur && { ...cur, id: saved.id });
+      for (const id of removed) await api("deleteArticleImage", { id });
+      setRemoved([]);
+      const ids: string[] = [];
+      const fresh = imgs.filter((x) => !x.id).length;
+      let done = 0;
+      for (const x of imgs) {
+        if (x.id) { ids.push(x.id); continue; }
+        setProgress(`上傳圖片 ${++done}/${fresh}…`);
+        const r = await api<Img>("uploadArticleImage", { article_id: saved.id, data: x.data, w: x.w, h: x.h });
+        ids.push(r.id);
+        setImgs((l) => l.map((y) => (y.key === x.key ? { ...y, id: r.id, data: undefined } : y)));
+      }
+      if (ids.length) await api("saveArticle", { ...fields, id: saved.id, image_order: ids });
+      toast("已儲存"); setA(null); list.load();
+    } catch (e) {
+      toast((e as Error).message, "err");
+      list.load();
+    } finally { setBusy(false); setProgress(""); }
+  };
+  const reorder = async (i: number, d: -1 | 1) => {
+    const l = [...list.data!]; const j = i + d;
+    [l[i], l[j]] = [l[j], l[i]];
+    setBusy(true);
+    try { await api("reorderArticles", { ids: l.map((x) => x.id) }); list.load(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
   };
   const del = async () => {
-    if (!a?.id || !confirm(`確定刪除「${a.title}」？`)) return;
+    if (!a?.id || !confirm(`確定刪除「${a.title}」？圖片也會一起刪除。`)) return;
     try { await api("deleteArticle", { id: a.id }); toast("已刪除"); setA(null); list.load(); } catch (e) { toast((e as Error).message, "err"); }
   };
   return (
@@ -485,26 +551,57 @@ function ArticlesAdmin() {
       <div className="grid grid-cols-2 gap-2">{(["rules", "rewards"] as const).map((k) => (
         <button key={k} className={cat === k ? "btn-primary" : "btn-ghost"} onClick={() => setCat(k)}>{CAT[k]}</button>
       ))}</div>
-      <button className="btn-ghost w-full" onClick={() => setA({ category: cat, title: "", body: "", pinned: false, published: true })}><Plus size={18} />新增{CAT[cat]}</button>
+      <button className="btn-ghost w-full" onClick={() => open({ category: cat, title: "", body: "", pinned: false, published: true })}><Plus size={18} />新增{CAT[cat]}</button>
+      {cat === "rules" && <p className="text-xs leading-relaxed text-[var(--mute)]">每一篇（例如：艾格森文化、上班規範、產品 SOP、開店流程）就是一頁卡片。夥伴點選單「艾格森の小約定」時，聊天室會跳出可以左右滑的多頁訊息，第一張圖當封面、備註第一行當說明。用左邊的箭頭調整順序；置頂的會排最前面。</p>}
       {list.err && <ErrorBox text={list.err} retry={list.load} />}
       {!list.data ? !list.err && <Spinner /> : list.data.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有內容</div> : (
         <div className="card divide-y divide-[var(--line)] p-0">
-          {list.data.map((x) => (
-            <button key={x.id} className="flex w-full items-center gap-2 px-4 py-3 text-left" onClick={() => setA({ ...x })}>
-              <span className="flex-1 font-semibold">{x.pinned && "📌 "}{x.title}</span>
-              {!x.published && <span className="chip bg-gray-200 text-gray-600">草稿</span>}<Pencil size={14} className="text-[var(--mute)]" />
+          {list.data.map((x, i) => (
+            <div key={x.id} className="flex items-center">
+            <div className="flex shrink-0 flex-col pl-1">
+              <button className="flex h-8 w-8 items-center justify-center text-[var(--mute)] disabled:opacity-20" disabled={busy || i === 0} onClick={() => reorder(i, -1)} aria-label="往上"><ChevronUp size={18} /></button>
+              <button className="flex h-8 w-8 items-center justify-center text-[var(--mute)] disabled:opacity-20" disabled={busy || i === list.data!.length - 1} onClick={() => reorder(i, 1)} aria-label="往下"><ChevronDown size={18} /></button>
+            </div>
+            <button className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-1 pr-4 text-left" onClick={() => open({ ...x })}>
+              {x.images?.[0] ? <img src={x.images[0].url} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" /> : <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[var(--bg)] text-[var(--mute)]"><ImageIcon size={20} /></div>}
+              <span className="min-w-0 flex-1 font-semibold">{x.pinned && "📌 "}{x.title}<span className="block text-xs font-normal text-[var(--mute)]">{x.images?.length ? `${x.images.length} 張圖片` : "沒有圖片"}</span></span>
+              {!x.published && <span className="chip bg-gray-200 text-gray-600">草稿</span>}<Pencil size={14} className="shrink-0 text-[var(--mute)]" />
             </button>
+            </div>
           ))}
         </div>
       )}
       {a && (
-        <Modal title={a.id ? "編輯" : `新增${CAT[a.category]}`} onClose={() => setA(null)}>
-          <input className="input" placeholder="標題，例如：請假規定、本月業績獎金" maxLength={60} value={a.title} onChange={(e) => setA({ ...a, title: e.target.value })} />
-          <textarea className="input min-h-64 py-2 leading-relaxed" placeholder="內容（純文字，換行會保留）" maxLength={5000} value={a.body} onChange={(e) => setA({ ...a, body: e.target.value })} />
+        <Modal title={a.id ? "編輯" : `新增${CAT[a.category]}`} onClose={() => !busy && setA(null)}>
+          <div><label className="label">標題</label><input className="input" placeholder={a.category === "rules" ? "例如：艾格森文化、上班規範、產品 SOP" : "例如：本月業績獎金"} maxLength={60} value={a.title} onChange={(e) => setA({ ...a, title: e.target.value })} /></div>
+          <div>
+            <label className="label">圖片（最多 20 張，依順序顯示）</label>
+            {imgs.length > 0 && (
+              <div className="mb-2 grid grid-cols-3 gap-2">
+                {imgs.map((x, i) => (
+                  <div key={x.key} className="relative overflow-hidden rounded-xl border border-[var(--line)] bg-[var(--bg)]">
+                    <img src={x.src} alt="" className="aspect-[3/4] w-full object-cover" />
+                    <span className="absolute left-1 top-1 rounded-full bg-black/60 px-2 text-xs text-white">{i + 1}</span>
+                    <button className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white" disabled={busy} onClick={() => drop(i)} aria-label="移除圖片"><X size={14} /></button>
+                    <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/40">
+                      <button className="flex h-8 w-10 items-center justify-center text-white disabled:opacity-30" disabled={busy || i === 0} onClick={() => move(i, -1)} aria-label="往前"><ChevronLeft size={16} /></button>
+                      <button className="flex h-8 w-10 items-center justify-center text-white disabled:opacity-30" disabled={busy || i === imgs.length - 1} onClick={() => move(i, 1)} aria-label="往後"><ChevronRight size={16} /></button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <label className={`btn-ghost w-full ${busy || imgs.length >= 20 ? "pointer-events-none opacity-50" : ""}`}>
+              <ImageIcon size={18} />{progress || "從相簿選擇圖片"}
+              <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
+            </label>
+            <p className="mt-1 text-xs text-[var(--mute)]">可以一次選多張。圖片會先在手機上壓縮再上傳，只有小幫手的員工看得到。</p>
+          </div>
+          <div><label className="label">備註（選填）</label><textarea className="input min-h-28 py-2 leading-relaxed" placeholder="補充說明，會顯示在圖片下方" maxLength={5000} value={a.body} onChange={(e) => setA({ ...a, body: e.target.value })} /></div>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={a.pinned} onChange={(e) => setA({ ...a, pinned: e.target.checked })} />置頂</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={a.published} onChange={(e) => setA({ ...a, published: e.target.checked })} />發布給員工看（不勾＝草稿）</label>
-          <button className="btn-primary w-full" disabled={busy || !a.title.trim()} onClick={save}>儲存</button>
-          {a.id && <button className="btn w-full text-red-600" onClick={del}><Trash2 size={16} />刪除</button>}
+          <button className="btn-primary w-full" disabled={busy || !a.title.trim() || progress === "處理圖片中…"} onClick={save}>{busy ? progress || "儲存中…" : "儲存"}</button>
+          {a.id && <button className="btn w-full text-red-600" disabled={busy} onClick={del}><Trash2 size={16} />刪除</button>}
         </Modal>
       )}
     </>
@@ -515,7 +612,7 @@ function ArticlesAdmin() {
 function Settings({ me, reload }: { me: Me; reload: () => void }) {
   const toast = useToast();
   const isOwner = me.employee!.role === "owner";
-  const [days, setDays] = useState(me.notice);
+  const [days, setDays] = useState<number | null>(me.notice);
   const [newType, setNewType] = useState("");
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<unknown>, ok: string) => {
@@ -542,14 +639,14 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
         <>
           <div className="card space-y-3">
             <div className="font-bold">請假需提前幾天</div>
-            <div className="flex gap-2">
-              <input type="number" className="input" min={0} max={60} value={days} onChange={(e) => setDays(Number(e.target.value))} />
-              <button className="btn-primary shrink-0" disabled={busy} onClick={() => run(() => api("saveSettings", { leave_notice_days: days }), "已更新")}>儲存</button>
+            <div className="flex items-start gap-2">
+              <div className="flex-1"><NumInput min={0} max={60} unit="天" value={days} onChange={setDays} /></div>
+              <button className="btn-primary shrink-0" disabled={busy || !numOk(days, 0, 60)} onClick={() => run(() => api("saveSettings", { leave_notice_days: days }), "已更新")}>儲存</button>
             </div>
           </div>
           <div className="card space-y-3">
             <div className="font-bold">LINE 圖文選單</div>
-            <p className="text-sm text-[var(--mute)]">建立官方帳號下方的 6 格選單（打卡、請假、我的紀錄、制度規範、獎勵活動、更多功能）。會取代官方帳號後台設定的選單；改用小幫手選單後，請不要再到官方帳號後台建立「圖文選單」。</p>
+            <p className="text-sm text-[var(--mute)]">建立官方帳號下方的 6 格選單（打卡、請假、我的紀錄、艾格森の小約定、獎勵活動、更多功能）。會取代官方帳號後台設定的選單；改用小幫手選單後，請不要再到官方帳號後台建立「圖文選單」。</p>
             <button className="btn-primary w-full" disabled={busy} onClick={() => confirm("要建立並套用小幫手的圖文選單嗎？") && run(() => api("setupRichMenu"), "圖文選單已套用，關掉聊天室再打開就會看到")}>建立／更新圖文選單</button>
           </div>
         </>

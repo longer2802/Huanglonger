@@ -1,4 +1,5 @@
 import { db, AppError } from "./db.js";
+import { imageUrl, sniffImage } from "./img.js";
 import { push, liffUrl, type LineUser } from "./line.js";
 import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
 
@@ -435,14 +436,23 @@ async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
   return rec;
 }
 
-// ---------- 制度規範、獎勵活動 ----------
+// ---------- 艾格森の小約定（rules）、獎勵活動（rewards） ----------
 async function listArticles(ctx: Ctx, input: Record<string, unknown>) {
   const me = guard(ctx, "active");
   const cat = input.category === "rewards" ? "rewards" : "rules";
   const all = input.all === true && isMgr(me);
-  return all
-    ? db()`select * from egson_articles where category = ${cat} order by pinned desc, updated_at desc`
-    : db()`select * from egson_articles where category = ${cat} and published order by pinned desc, updated_at desc`;
+  const sql = db();
+  const list = all
+    ? await sql`select * from egson_articles where category = ${cat} order by pinned desc, sort, created_at`
+    : await sql`select * from egson_articles where category = ${cat} and published order by pinned desc, sort, created_at`;
+  const ids = list.map((a) => a.id as string);
+  const imgs = ids.length
+    ? await sql`select id, article_id, width, height from egson_article_images where article_id in ${sql(ids)} order by sort, created_at`
+    : [];
+  return list.map((a) => ({
+    ...a,
+    images: imgs.filter((i) => i.article_id === a.id).map((i) => ({ id: i.id, w: i.width, h: i.height, url: imageUrl(i.id as string, ctx.now) })),
+  }));
 }
 
 async function saveArticle(ctx: Ctx, input: Record<string, unknown>) {
@@ -450,7 +460,7 @@ async function saveArticle(ctx: Ctx, input: Record<string, unknown>) {
   const v = {
     category: input.category === "rewards" ? "rewards" : "rules",
     title: str(input.title, "標題", 60, true),
-    body: str(input.body, "內容", 5000),
+    body: str(input.body, "備註", 5000),
     pinned: input.pinned === true,
     published: input.published !== false,
     updated_at: ctx.now.toISOString(),
@@ -459,10 +469,52 @@ async function saveArticle(ctx: Ctx, input: Record<string, unknown>) {
   if (input.id) {
     const [a] = await sql`update egson_articles set ${sql(v)} where id = ${uuid(input.id)} returning *`;
     if (!a) throw new AppError("找不到這篇文章", 404);
+    // 圖片排序：依前端傳來的順序更新
+    if (Array.isArray(input.image_order)) {
+      const order = input.image_order.slice(0, MAX_IMAGES).map((x) => uuid(x, "圖片"));
+      for (const [i, id] of order.entries()) await sql`update egson_article_images set sort = ${i} where id = ${id} and article_id = ${a.id}`;
+    }
     return a;
   }
-  const [a] = await sql`insert into egson_articles ${sql(v)} returning *`;
+  const [{ mx }] = await sql`select coalesce(max(sort), -1)::int as mx from egson_articles where category = ${v.category}`;
+  const [a] = await sql`insert into egson_articles ${sql({ ...v, sort: mx + 1 })} returning *`;
   return a;
+}
+
+/** 調整文章順序（多頁訊息卡片也照這個順序） */
+async function reorderArticles(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  if (!Array.isArray(input.ids) || input.ids.length > 200) throw new AppError("順序資料不正確");
+  const ids = input.ids.map((x) => uuid(x, "文章"));
+  const sql = db();
+  for (const [i, id] of ids.entries()) await sql`update egson_articles set sort = ${i} where id = ${id}`;
+  return { ok: true };
+}
+
+const MAX_IMAGES = 20;
+async function uploadArticleImage(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const articleId = uuid(input.article_id, "文章");
+  if (typeof input.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.data)) throw new AppError("圖片資料不正確");
+  const buf = Buffer.from(input.data, "base64");
+  if (buf.length > 1024 * 1024) throw new AppError("圖片太大（壓縮後要小於 1 MB）", 413);
+  const mime = sniffImage(buf);
+  if (!mime) throw new AppError("只支援 JPG、PNG、WebP 圖片");
+  const w = Math.round(num(input.w, "圖片寬度", 1, 10000)), h = Math.round(num(input.h, "圖片高度", 1, 20000));
+  const sql = db();
+  const [art] = await sql`select id from egson_articles where id = ${articleId}`;
+  if (!art) throw new AppError("找不到這篇文章", 404);
+  const [{ n, mx }] = await sql`select count(*)::int as n, coalesce(max(sort), -1)::int as mx from egson_article_images where article_id = ${articleId}`;
+  if (n >= MAX_IMAGES) throw new AppError(`每篇最多 ${MAX_IMAGES} 張圖片`);
+  const [img] = await sql`insert into egson_article_images ${sql({ article_id: articleId, sort: mx + 1, mime, data: buf, width: w, height: h })} returning id, width, height`;
+  await sql`update egson_articles set updated_at = ${ctx.now.toISOString()} where id = ${articleId}`;
+  return { id: img.id, w: img.width, h: img.height, url: imageUrl(img.id as string, ctx.now) };
+}
+
+async function deleteArticleImage(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  await db()`delete from egson_article_images where id = ${uuid(input.id, "圖片")}`;
+  return { ok: true };
 }
 
 async function deleteArticle(ctx: Ctx, input: Record<string, unknown>) {
@@ -512,7 +564,7 @@ async function me(ctx: Ctx) {
 export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
-  report, addManualAttendance, saveArticle, deleteArticle, saveLeaveType, saveSettings,
+  report, addManualAttendance, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
 };
 
 export async function loadEmployee(lineUserId: string) {

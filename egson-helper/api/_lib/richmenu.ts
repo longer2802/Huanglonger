@@ -1,11 +1,11 @@
 import { lineApi, liffUrl } from "./line.js";
 
 /** 品牌橫幅（0–560，點了開首頁）＋ 6 格按鈕（兩排各 563 高），圖片在 public/richmenu.jpg（2500×1686、需小於 1 MB；換圖時維持同樣版面） */
-const CELLS = [
+const CELLS: { label: string; path: string; postback?: string }[] = [
   { label: "打卡", path: "/checkin" },
   { label: "請假", path: "/leave" },
   { label: "我的紀錄", path: "/records" },
-  { label: "制度規範", path: "/rules" },
+  { label: "艾格森の小約定", path: "/rules", postback: "menu=rules" },
   { label: "獎勵活動", path: "/rewards" },
   { label: "更多功能", path: "/more" },
 ];
@@ -24,7 +24,10 @@ export function richMenuBody() {
       { bounds: { x: 0, y: 0, width: 2500, height: BANNER }, action: { type: "uri", label: "首頁", uri: liffUrl("/") } },
       ...CELLS.map((c, i) => ({
         bounds: { x: xs[i % 3], y: i < 3 ? BANNER : BANNER + ROW, width: ws[i % 3], height: ROW },
-        action: { type: "uri", label: c.label, uri: liffUrl(c.path) },
+        // 小約定：在聊天室回覆多頁訊息讓夥伴挑；其他格直接開小幫手頁面
+        action: c.postback
+          ? { type: "postback", label: c.label, data: c.postback, displayText: c.label }
+          : { type: "uri", label: c.label, uri: liffUrl(c.path) },
       })),
     ],
   };

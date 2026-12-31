@@ -13,5 +13,5 @@
       ]
     }
   ],
-  "functions": { "api/app.ts": { "maxDuration": 15 }, "api/webhook.ts": { "maxDuration": 15 } }
+  "functions": { "api/app.ts": { "maxDuration": 15 }, "api/webhook.ts": { "maxDuration": 15 }, "api/img.ts": { "maxDuration": 10 } }
 }

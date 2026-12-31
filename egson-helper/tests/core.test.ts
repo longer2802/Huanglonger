@@ -201,6 +201,82 @@ describe("報表、制度文章、webhook 其他事件", () => {
     expect(list.map((a: any) => a.title)).toEqual(["請假規定"]);
     expect((await call("Ustaff", "saveArticle", { category: "rules", title: "x" })).ok).toBe(false);
   });
+  it("文章圖片：店長上傳、排序、刪除；員工用限時簽名網址看圖；擋假圖與超大檔", async () => {
+    const { handleImg } = await import("../api/_lib/img");
+    const art = (await call("Umgr", "saveArticle", { category: "rewards", title: "本月獎金", body: "", published: true })).data;
+    // 最小的合法 JPEG 開頭（伺服器只檢查檔頭格式）
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(50, 1)]);
+    const up = (user: string, data: Buffer | string, extra = {}) =>
+      call(user, "uploadArticleImage", { article_id: art.id, data: typeof data === "string" ? data : data.toString("base64"), w: 1440, h: 2000, ...extra });
+    expect((await up("Ustaff", jpg)).ok).toBe(false); // 員工不能上傳
+    expect((await up("Umgr", Buffer.from("<html><script>alert(1)</script></html>"))).error).toContain("只支援");
+    expect((await up("Umgr", "不是base64")).ok).toBe(false);
+    expect((await up("Umgr", Buffer.concat([jpg, Buffer.alloc(1024 * 1024)]))).ok).toBe(false); // 超過 1 MB
+    const i1 = (await up("Umgr", jpg)).data, i2 = (await up("Umgr", png, { w: 800, h: 600 })).data;
+    expect(i1.url).toMatch(/^\/api\/img\?id=.+&e=\d+&s=.{32}$/);
+    // 員工看到的順序 = 上傳順序；店長調換後順序跟著變
+    let list = (await call("Ustaff", "listArticles", { category: "rewards" })).data;
+    expect(list[0].images.map((i: any) => i.id)).toEqual([i1.id, i2.id]);
+    await call("Umgr", "saveArticle", { id: art.id, category: "rewards", title: "本月獎金", body: "備註文字", published: true, image_order: [i2.id, i1.id] });
+    list = (await call("Ustaff", "listArticles", { category: "rewards" })).data;
+    expect(list[0].images.map((i: any) => i.id)).toEqual([i2.id, i1.id]);
+    expect(list[0].images[0]).toMatchObject({ w: 800, h: 600 });
+    expect(list[0].body).toBe("備註文字");
+    // 簽名網址：正確可讀、格式由伺服器判斷；竄改或過期會被擋
+    const ok = await handleImg(new Request("http://localhost" + list[0].images[1].url));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("image/jpeg");
+    expect(Buffer.from(await ok.arrayBuffer()).equals(jpg)).toBe(true);
+    const forged = list[0].images[1].url.replace(/s=.{4}/, "s=AAAA");
+    expect((await handleImg(new Request("http://localhost" + forged))).status).toBe(403);
+    const other = list[0].images[1].url.replace(i1.id, i2.id);
+    expect((await handleImg(new Request("http://localhost" + other))).status).toBe(403);
+    const expired = `/api/img?id=${i1.id}&e=1000&s=${"A".repeat(32)}`;
+    expect((await handleImg(new Request("http://localhost" + expired))).status).toBe(403);
+    // 一般操作仍限制 64 KB，上傳圖片才放寬
+    expect((await call("Umgr", "saveArticle", { category: "rules", title: "x", body: "x".repeat(70000) })).ok).toBe(false);
+    // 刪圖片、刪文章會連圖片一起刪
+    expect((await call("Umgr", "deleteArticleImage", { id: i2.id })).ok).toBe(true);
+    list = (await call("Ustaff", "listArticles", { category: "rewards" })).data;
+    expect(list[0].images.length).toBe(1);
+    await call("Umgr", "deleteArticle", { id: art.id });
+    expect((await handleImg(new Request("http://localhost" + list[0].images[0].url))).status).toBe(404);
+  });
+  it("艾格森の小約定：選單回多頁訊息（每篇一頁、第一張圖當封面），只給已開通的夥伴；可調整順序", async () => {
+    const { richMenuBody } = await import("../api/_lib/richmenu");
+    const cell = richMenuBody().areas.find((a: any) => a.action.label === "艾格森の小約定")!;
+    expect(cell.action).toMatchObject({ type: "postback", data: "menu=rules", displayText: "艾格森の小約定" });
+    const sop = (await call("Umgr", "saveArticle", { category: "rules", title: "產品 SOP", body: "\n蛋餅煎法與出餐順序\n第二行", published: true })).data;
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 3)]);
+    const img = (await call("Umgr", "uploadArticleImage", { article_id: sop.id, data: jpg.toString("base64"), w: 1440, h: 1080 })).data;
+    const list0 = (await call("Umgr", "listArticles", { category: "rules", all: true })).data;
+    // 把 SOP 移到第一個
+    const ids = [sop.id, ...list0.filter((a: any) => a.id !== sop.id).map((a: any) => a.id)];
+    expect((await call("Ustaff", "reorderArticles", { ids })).ok).toBe(false);
+    expect((await call("Umgr", "reorderArticles", { ids })).ok).toBe(true);
+    outbox.length = 0;
+    await webhook([{ type: "postback", replyToken: "rp", source: { userId: "Ustaff" }, postback: { data: "menu=rules" } }]);
+    const msg = outbox[0].messages[0];
+    expect(msg.type).toBe("flex");
+    const pages = msg.contents.contents;
+    expect(pages.map((b: any) => b.body.contents[1].text)).toEqual(["產品 SOP", "請假規定"]); // 草稿不出現
+    expect(pages[0].hero.url).toContain(`/api/img?id=${img.id}`);
+    expect(pages[0].body.contents[2].text).toBe("蛋餅煎法與出餐順序"); // 備註第一行當說明
+    expect(pages[0].footer.contents[0].action.uri).toBe(`https://liff.line.me/2000000000-abcdefgh/rules?id=${sop.id}`);
+    expect(pages[1].hero.type).toBe("box"); // 沒圖的用品牌色封面
+    // 封面網址 LINE 抓得到（簽名有效）
+    const { handleImg } = await import("../api/_lib/img");
+    expect((await handleImg(new Request(pages[0].hero.url))).status).toBe(200);
+    // 打字也可以；沒開通的人只會收到綁定提示
+    outbox.length = 0;
+    await webhook([{ type: "message", replyToken: "rq", source: { userId: "Ustaff" }, message: { type: "text", text: "小約定" } }]);
+    expect(outbox[0].messages[0].type).toBe("flex");
+    outbox.length = 0;
+    await webhook([{ type: "postback", replyToken: "rr", source: { userId: "Ustranger" }, postback: { data: "menu=rules" } }]);
+    expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
+    expect(JSON.stringify(outbox[0].messages)).not.toContain("產品 SOP");
+  });
   it("follow 事件回歡迎訊息；一般聊天不自動回覆", async () => {
     outbox.length = 0;
     await webhook([{ type: "follow", replyToken: "r1", source: { userId: "Unew" } }]);

@@ -2,6 +2,7 @@ import { AppError } from "./db.js";
 import { verifySignature, verifyIdToken, reply, liffUrl } from "./line.js";
 import { actions, loadEmployee, reviewLeaveAction, isMgr, type Ctx } from "./core.js";
 import { setupRichMenu } from "./richmenu.js";
+import { rulesCarousel, RULES_NAME } from "./carousel.js";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
@@ -10,13 +11,15 @@ const json = (data: unknown, status = 200) =>
 export async function handleApp(req: Request) {
   if (req.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
   const raw = await req.text();
-  if (raw.length > 64 * 1024) return json({ ok: false, error: "資料太大" }, 413);
+  // 一般操作 64 KB；上傳圖片允許到約 1.5 MB（圖片在手機端已先壓縮到 1 MB 內）
+  if (raw.length > 1600 * 1024) return json({ ok: false, error: "資料太大" }, 413);
   let body: { action?: string; input?: Record<string, unknown> };
   try {
     body = JSON.parse(raw);
   } catch {
     return json({ ok: false, error: "資料格式不正確" }, 400);
   }
+  if (body?.action !== "uploadArticleImage" && raw.length > 64 * 1024) return json({ ok: false, error: "資料太大" }, 413);
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token) return json({ ok: false, error: "請從 LINE 開啟小幫手", code: "no_token" }, 401);
   try {
@@ -54,7 +57,7 @@ const linkMsg = (text: string, label: string, path: string) => {
   };
 };
 
-async function onEvent(ev: LineEvent) {
+async function onEvent(ev: LineEvent, origin: string) {
   const uid = ev.source?.userId;
   const rt = ev.replyToken;
   if (!uid || !rt) return;
@@ -67,6 +70,7 @@ async function onEvent(ev: LineEvent) {
   }
   if (ev.type === "postback" && ev.postback) {
     const p = new URLSearchParams(ev.postback.data);
+    if (p.get("menu") === "rules") return void (await sendRules(uid, rt, origin));
     if (p.get("leave")) {
       const emp = await loadEmployee(uid);
       if (!isMgr(emp)) return void (await reply(rt, [{ type: "text", text: "只有店長或老闆可以審核假單。" }]));
@@ -86,8 +90,16 @@ async function onEvent(ev: LineEvent) {
     // 只回應固定關鍵字，其他訊息留給店長手動聊天
     if (/^(打卡|上班|下班)$/.test(t)) await reply(rt, [linkMsg("點下面按鈕開啟打卡頁面（需在店內並開啟定位）", "打卡", "/checkin")]);
     else if (/^請假$/.test(t)) await reply(rt, [linkMsg("點下面按鈕開啟請假頁面", "請假", "/leave")]);
-    else if (/^(選單|小幫手|help)$/i.test(t)) await reply(rt, [linkMsg("艾格森小幫手：打卡、請假、出勤紀錄、制度規範、獎勵活動，都在下方選單。", "開啟小幫手", "/")]);
+    else if (/^(艾格森の小約定|艾格森的小約定|小約定|約定|制度|規範|SOP|流程)$/i.test(t)) await sendRules(uid, rt, origin);
+    else if (/^(選單|小幫手|help)$/i.test(t)) await reply(rt, [linkMsg(`艾格森小幫手：打卡、請假、出勤紀錄、${RULES_NAME}、獎勵活動，都在下方選單。`, "開啟小幫手", "/")]);
   }
+}
+
+/** 多頁訊息只給已開通的夥伴（內部資料，不給一般好友看） */
+async function sendRules(uid: string, rt: string, origin: string) {
+  const emp = await loadEmployee(uid);
+  if (emp?.status !== "active") return void (await reply(rt, [linkMsg(`「${RULES_NAME}」是夥伴專屬內容，請先完成員工綁定並由店長開通。`, "員工綁定", "/")]));
+  await reply(rt, [await rulesCarousel(origin)]);
 }
 
 /** LINE 平台呼叫的 webhook：先驗證簽章，確定是 LINE 送來的才處理 */
@@ -101,9 +113,12 @@ export async function handleWebhook(req: Request) {
   } catch {
     return new Response("bad json", { status: 400 });
   }
+  // LINE 只接受 https 圖片網址（本機測試除外）
+  const u = new URL(req.url);
+  const origin = `${u.hostname === "localhost" ? u.protocol : "https:"}//${u.host}`;
   for (const ev of events) {
     try {
-      await onEvent(ev);
+      await onEvent(ev, origin);
     } catch (e) {
       console.error("webhook event error", e);
     }

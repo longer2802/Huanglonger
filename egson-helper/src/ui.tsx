@@ -78,3 +78,23 @@ export const shiftMonth = (m: string, n: number) => {
   const t = y * 12 + (mo - 1) + n;
   return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`;
 };
+
+/**
+ * 數字輸入框：用文字框＋數字鍵盤，可以整個清空重打，不會留下開頭的 0。
+ * 空白時回傳 null，超出範圍會在下方提示（儲存按鈕請用 numOk 判斷）。
+ */
+export const numOk = (v: number | null | undefined, min: number, max: number) => v != null && Number.isFinite(v) && v >= min && v <= max;
+export function NumInput({ value, onChange, min, max, unit }: { value: number | null | undefined; onChange: (v: number | null) => void; min: number; max: number; unit?: string }) {
+  const bad = value != null && !numOk(value, min, max);
+  return (
+    <>
+      <div className="relative">
+        <input className={`input ${unit ? "pr-14" : ""} ${bad || value == null ? "border-red-300" : ""}`} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off"
+          value={value ?? ""} onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => { const t = e.target.value.replace(/\D/g, "").slice(0, 5); onChange(t === "" ? null : Number(t)); }} />
+        {unit && <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-[var(--mute)]">{unit}</span>}
+      </div>
+      {(bad || value == null) && <p className="mt-1 text-xs text-red-600">請輸入 {min}–{max} 之間的數字</p>}
+    </>
+  );
+}

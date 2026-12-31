@@ -6,7 +6,7 @@ const ITEMS = [
   { path: "/checkin", label: "打卡", icon: Clock, color: "#0F766E" },
   { path: "/leave", label: "請假", icon: CalendarDays, color: "#EA580C" },
   { path: "/records", label: "我的紀錄", icon: ClipboardList, color: "#2563EB" },
-  { path: "/rules", label: "制度規範", icon: BookOpen, color: "#7C3AED" },
+  { path: "/rules", label: "艾格森の小約定", icon: BookOpen, color: "#7C3AED" },
   { path: "/rewards", label: "獎勵活動", icon: Gift, color: "#DB2777" },
   { path: "/more", label: "更多功能", icon: LayoutGrid, color: "#475569" },
 ];
@@ -52,7 +52,7 @@ export default function Home({ me }: { me: Me }) {
         {ITEMS.map(({ path, label, icon: Icon, color }) => (
           <button key={path} onClick={() => go(path)} className="card flex aspect-square flex-col items-center justify-center gap-2 p-2 active:scale-[.97]">
             <span className="flex h-12 w-12 items-center justify-center rounded-2xl" style={{ background: color + "18", color }}><Icon size={26} /></span>
-            <span className="text-sm font-semibold">{label}</span>
+            <span className={`whitespace-nowrap font-semibold ${label.length > 5 ? "text-[13px] tracking-tight" : "text-sm"}`}>{label}</span>
           </button>
         ))}
       </div>
