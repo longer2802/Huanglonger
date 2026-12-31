@@ -1,3 +1,4 @@
+import { primeSpeech } from './speech'
 // Web Audio：解鎖、提示音、錄音片段無縫串接
 let ctx: AudioContext | null = null
 
@@ -14,6 +15,8 @@ export type AudioState = 'unlocked' | 'locked' | 'blocked' | 'unsupported'
 /** 必須在使用者點擊時呼叫：恢復 AudioContext、播放一段靜音、讓語音合成也解鎖 */
 export async function unlockAudio(): Promise<AudioState> {
   if ((window as unknown as { __egcForceAudioBlocked?: boolean }).__egcForceAudioBlocked) return 'blocked'
+  // 一定要在任何 await 之前：iPhone Safari 只認同步發生在點擊裡的第一次語音
+  primeSpeech()
   const c = audioCtx()
   if (!c) return 'unsupported'
   try {
@@ -22,13 +25,6 @@ export async function unlockAudio(): Promise<AudioState> {
     const s = c.createBufferSource()
     s.buffer = b; s.connect(c.destination); s.start(0)
   } catch { /* 下面判斷 */ }
-  try {
-    if ('speechSynthesis' in window) {
-      const u = new SpeechSynthesisUtterance(' ')
-      u.volume = 0
-      speechSynthesis.speak(u)
-    }
-  } catch { /* 不支援 */ }
   return c.state === 'running' ? 'unlocked' : 'blocked'
 }
 

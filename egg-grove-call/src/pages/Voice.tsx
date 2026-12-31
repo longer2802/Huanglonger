@@ -37,8 +37,8 @@ function Voice() {
   const test = async () => {
     await unlockAudio()
     const n = Math.min(999, Math.max(1, Number(testNo) || 58))
-    const r = await announce(n, { ...v, repeat: 1 }, all).catch((e) => ({ ok: false, reason: String(e), usedFallback: false }))
-    if (!r.ok) toast.err(`試聽失敗：${r.reason}`)
+    const r = await announce(n, { ...v, repeat: 1 }, all).catch((e) => ({ ok: false, reason: String((e as Error)?.message ?? e), usedFallback: false }))
+    if (!r.ok) toast.err(r.reason === 'speech-blocked' ? '系統語音被瀏覽器擋住：請再按一次試聽；iPhone 請關閉靜音模式並調高音量' : `試聽失敗：${r.reason}`)
     else if (r.usedFallback) toast.info('錄音不完整，已改用系統語音')
   }
   const pack = local.find((p) => p.id === editing) ?? null

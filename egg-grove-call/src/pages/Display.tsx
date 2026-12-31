@@ -8,7 +8,7 @@ import { Mark } from '../components/ui'
 import { toast } from '../components/toastBus'
 import { announce } from '../audio/announce'
 import { audioState, chime, unlockAudio, type AudioState } from '../audio/engine'
-import { speak, speechSupported, voices } from '../audio/speech'
+import { primeSpeech, speak, speechSupported, voices } from '../audio/speech'
 import { QueueRunner, type RunnerState } from '../lib/runner'
 import { pad3, speechText } from '../lib/numerals'
 import { hhmm, hoursStatus } from '../lib/time'
@@ -214,7 +214,7 @@ function Display() {
       {!hideBar && barVisible && (
         <nav aria-label="看板操作" className="absolute right-3 top-3 flex gap-2 rounded-2xl bg-white/95 p-2 shadow-lg">
           <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => toast.err('這個瀏覽器不支援全螢幕'))}><Maximize size={18} aria-hidden />全螢幕</button>
-          <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => void speak(speechText(settings.voice.template, 58), settings.voice).then(() => toast.ok('語音測試完成'), () => toast.err('語音測試失敗'))}><Megaphone size={18} aria-hidden />語音測試</button>
+          <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => { primeSpeech(); void speak(speechText(settings.voice.template, 58), settings.voice).then(() => toast.ok('語音測試完成'), () => toast.err('語音測試失敗：iPhone 請確認沒有開啟靜音模式，並再按一次')) }}><Megaphone size={18} aria-hidden />語音測試</button>
           <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => void chime(settings.voice.volume)}><Volume2 size={18} aria-hidden />音量測試</button>
           <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => { setHideBar(true); localStorage.setItem('egc-hide-bar', '1') }}><EyeOff size={18} aria-hidden />隱藏操作列</button>
           <Link to="/settings" className="btn btn-ghost !min-h-10 !px-3 text-sm"><Gear size={18} aria-hidden />設定</Link>

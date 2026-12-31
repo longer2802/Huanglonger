@@ -191,3 +191,35 @@ test('顧客查詢頁只顯示公開號碼', async ({ context }) => {
   await expect(s.getByTestId('public-current')).toHaveText('001', { timeout: 10_000 })
   await expect(s.getByRole('button', { name: /下一號/ })).toHaveCount(0)
 })
+
+test('iPhone Safari 規則：語音要在點擊當下解鎖，叮咚之後的系統語音仍然會播出', async ({ page }) => {
+  // 模擬 WebKit：第一次 speak 必須同步發生在點擊事件裡，否則之後的語音全部被靜默擋掉（不觸發 onstart）
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>
+    let inGesture = false, unlocked = false
+    const spoken: string[] = []
+    w.__mockSpoken = spoken
+    document.addEventListener('click', () => { inGesture = true }, true)
+    window.addEventListener('click', () => { inGesture = false })
+    const synth = {
+      speaking: false, pending: false,
+      getVoices: () => [],
+      addEventListener() {}, removeEventListener() {},
+      cancel() {}, resume() {}, pause() {},
+      speak(u: { text: string; onstart?: () => void; onend?: () => void }) {
+        if (inGesture) unlocked = true
+        if (!unlocked) return
+        setTimeout(() => { u.onstart?.(); if (u.text.trim()) spoken.push(u.text); setTimeout(() => u.onend?.(), 50) }, 10)
+      },
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true })
+    // iPhone 上 AudioContext.resume() 要等一段時間才完成，await 之後已經不在點擊當下
+    const orig = AudioContext.prototype.resume
+    AudioContext.prototype.resume = function () { return new Promise((r) => setTimeout(() => r(orig.call(this)), 60)) }
+    class U { text: string; volume = 1; rate = 1; pitch = 1; lang = ''; voice = null; onstart?: () => void; onend?: () => void; onerror?: () => void; constructor(t: string) { this.text = t } }
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: U, configurable: true })
+  })
+  await page.goto('/voice')
+  await page.getByRole('button', { name: /試聽 058/ }).click()
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __mockSpoken: string[] }).__mockSpoken), { timeout: 10_000 }).toContain('叮咚！五十八號，您的餐點已經完成，可以過來取餐囉！')
+})
