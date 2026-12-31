@@ -6,7 +6,7 @@ const CELLS: { label: string; path: string; postback?: string }[] = [
   { label: "請假", path: "/leave" },
   { label: "我的紀錄", path: "/records" },
   { label: "艾格森の小約定", path: "/rules", postback: "menu=rules" },
-  { label: "獎勵活動", path: "/rewards" },
+  { label: "獎勵活動", path: "/rewards", postback: "menu=rewards" },
   { label: "更多功能", path: "/more" },
 ];
 export const MENU_NAME = "egson-main";
@@ -24,7 +24,7 @@ export function richMenuBody() {
       { bounds: { x: 0, y: 0, width: 2500, height: BANNER }, action: { type: "uri", label: "首頁", uri: liffUrl("/") } },
       ...CELLS.map((c, i) => ({
         bounds: { x: xs[i % 3], y: i < 3 ? BANNER : BANNER + ROW, width: ws[i % 3], height: ROW },
-        // 小約定：在聊天室回覆多頁訊息讓夥伴挑；其他格直接開小幫手頁面
+        // 小約定、獎勵活動：在聊天室回覆多頁訊息讓夥伴挑；其他格直接開小幫手頁面
         action: c.postback
           ? { type: "postback", label: c.label, data: c.postback, displayText: c.label }
           : { type: "uri", label: c.label, uri: liffUrl(c.path) },

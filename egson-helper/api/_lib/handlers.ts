@@ -2,7 +2,7 @@ import { AppError } from "./db.js";
 import { verifySignature, verifyIdToken, reply, liffUrl } from "./line.js";
 import { actions, loadEmployee, reviewLeaveAction, isMgr, type Ctx } from "./core.js";
 import { setupRichMenu } from "./richmenu.js";
-import { rulesCarousel, RULES_NAME } from "./carousel.js";
+import { articlesCarousel, CAT_NAME, RULES_NAME, type Cat } from "./carousel.js";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
@@ -70,7 +70,8 @@ async function onEvent(ev: LineEvent, origin: string) {
   }
   if (ev.type === "postback" && ev.postback) {
     const p = new URLSearchParams(ev.postback.data);
-    if (p.get("menu") === "rules") return void (await sendRules(uid, rt, origin));
+    const menu = p.get("menu");
+    if (menu === "rules" || menu === "rewards") return void (await sendArticles(menu, uid, rt, origin));
     if (p.get("leave")) {
       const emp = await loadEmployee(uid);
       if (!isMgr(emp)) return void (await reply(rt, [{ type: "text", text: "只有店長或老闆可以審核假單。" }]));
@@ -90,16 +91,17 @@ async function onEvent(ev: LineEvent, origin: string) {
     // 只回應固定關鍵字，其他訊息留給店長手動聊天
     if (/^(打卡|上班|下班)$/.test(t)) await reply(rt, [linkMsg("點下面按鈕開啟打卡頁面（需在店內並開啟定位）", "打卡", "/checkin")]);
     else if (/^請假$/.test(t)) await reply(rt, [linkMsg("點下面按鈕開啟請假頁面", "請假", "/leave")]);
-    else if (/^(艾格森の小約定|艾格森的小約定|小約定|約定|制度|規範|SOP|流程)$/i.test(t)) await sendRules(uid, rt, origin);
+    else if (/^(艾格森の小約定|艾格森的小約定|小約定|約定|制度|規範|SOP|流程)$/i.test(t)) await sendArticles("rules", uid, rt, origin);
+    else if (/^(獎勵活動|獎勵|活動|獎金)$/.test(t)) await sendArticles("rewards", uid, rt, origin);
     else if (/^(選單|小幫手|help)$/i.test(t)) await reply(rt, [linkMsg(`艾格森小幫手：打卡、請假、出勤紀錄、${RULES_NAME}、獎勵活動，都在下方選單。`, "開啟小幫手", "/")]);
   }
 }
 
 /** 多頁訊息只給已開通的夥伴（內部資料，不給一般好友看） */
-async function sendRules(uid: string, rt: string, origin: string) {
+async function sendArticles(cat: Cat, uid: string, rt: string, origin: string) {
   const emp = await loadEmployee(uid);
-  if (emp?.status !== "active") return void (await reply(rt, [linkMsg(`「${RULES_NAME}」是夥伴專屬內容，請先完成員工綁定並由店長開通。`, "員工綁定", "/")]));
-  await reply(rt, [await rulesCarousel(origin)]);
+  if (emp?.status !== "active") return void (await reply(rt, [linkMsg(`「${CAT_NAME[cat]}」是夥伴專屬內容，請先完成員工綁定並由店長開通。`, "員工綁定", "/")]));
+  await reply(rt, [await articlesCarousel(cat, origin)]);
 }
 
 /** LINE 平台呼叫的 webhook：先驗證簽章，確定是 LINE 送來的才處理 */

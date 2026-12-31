@@ -552,7 +552,7 @@ function ArticlesAdmin() {
         <button key={k} className={cat === k ? "btn-primary" : "btn-ghost"} onClick={() => setCat(k)}>{CAT[k]}</button>
       ))}</div>
       <button className="btn-ghost w-full" onClick={() => open({ category: cat, title: "", body: "", pinned: false, published: true })}><Plus size={18} />新增{CAT[cat]}</button>
-      {cat === "rules" && <p className="text-xs leading-relaxed text-[var(--mute)]">每一篇（例如：艾格森文化、上班規範、產品 SOP、開店流程）就是一頁卡片。夥伴點選單「艾格森の小約定」時，聊天室會跳出可以左右滑的多頁訊息，第一張圖當封面、備註第一行當說明。用左邊的箭頭調整順序；置頂的會排最前面。</p>}
+      {<p className="text-xs leading-relaxed text-[var(--mute)]">每一篇（例如：{cat === "rules" ? "艾格森文化、上班規範、產品 SOP、開店流程" : "本月業績獎金、生日禮、員工旅遊"}）就是一頁卡片。夥伴點選單「{CAT[cat]}」時，聊天室會跳出可以左右滑的多頁訊息，第一張圖當封面、備註第一行當說明。用左邊的箭頭調整順序；置頂的會排最前面。</p>}
       {list.err && <ErrorBox text={list.err} retry={list.load} />}
       {!list.data ? !list.err && <Spinner /> : list.data.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有內容</div> : (
         <div className="card divide-y divide-[var(--line)] p-0">

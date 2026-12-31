@@ -277,6 +277,24 @@ describe("報表、制度文章、webhook 其他事件", () => {
     expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
     expect(JSON.stringify(outbox[0].messages)).not.toContain("產品 SOP");
   });
+  it("獎勵活動：選單也回多頁訊息，卡片連到獎勵活動頁；沒內容時回提示", async () => {
+    const { richMenuBody } = await import("../api/_lib/richmenu");
+    const cell = richMenuBody().areas.find((a: any) => a.action.label === "獎勵活動")!;
+    expect(cell.action).toMatchObject({ type: "postback", data: "menu=rewards", displayText: "獎勵活動" });
+    outbox.length = 0;
+    await webhook([{ type: "postback", replyToken: "rw0", source: { userId: "Ustaff" }, postback: { data: "menu=rewards" } }]);
+    expect(JSON.stringify(outbox[0].messages)).toContain("還沒有發布「獎勵活動」");
+    const bonus = (await call("Umgr", "saveArticle", { category: "rewards", title: "一月業績獎金", body: "達標每人 1000 元", published: true })).data;
+    outbox.length = 0;
+    await webhook([{ type: "message", replyToken: "rw1", source: { userId: "Ustaff" }, message: { type: "text", text: "獎勵活動" } }]);
+    const msg = outbox[0].messages[0] as any;
+    expect(msg.type).toBe("flex");
+    const pages = msg.contents.contents;
+    expect(pages.map((b: any) => b.body.contents[1].text)).toEqual(["一月業績獎金"]);
+    expect(pages[0].body.contents[0].text).toBe("獎勵活動・1");
+    expect(pages[0].footer.contents[0].action.uri).toBe(`https://liff.line.me/2000000000-abcdefgh/rewards?id=${bonus.id}`);
+    expect(JSON.stringify(pages)).not.toContain("產品 SOP"); // 不會混到小約定
+  });
   it("follow 事件回歡迎訊息；一般聊天不自動回覆", async () => {
     outbox.length = 0;
     await webhook([{ type: "follow", replyToken: "r1", source: { userId: "Unew" } }]);
