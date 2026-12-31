@@ -10,10 +10,10 @@ type Emp = { id: string; name: string; phone: string; line_name: string; role: s
 type SchedStatus = { configured: boolean; ok: boolean; error: string; employees: { id: string; name: string; position: string }[]; links: { id: string; name: string; schedule_emp_id: string | null }[] };
 type Shift = { id: string; store_id: string; name: string; start_time: string; end_time: string; grace_min: number | null; active: boolean };
 type Store = { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number | null; active: boolean; shifts: Shift[] };
-type Lv = { id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null };
+type Lv = { id: string; employee_id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null };
 
 const TABS = [
-  ["leaves", "假單"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
+  ["leaves", "假單"], ["roster", "排班表"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const ROLE = { owner: "老闆", manager: "店長", staff: "員工" } as Record<string, string>;
@@ -46,6 +46,7 @@ export default function Admin({ me, reload }: { me: Me; reload: () => void }) {
         ))}
       </div>
       {tab === "leaves" && <Leaves me={me} onChange={reload} />}
+      {tab === "roster" && <Roster me={me} />}
       {tab === "employees" && <Employees me={me} onChange={reload} />}
       {tab === "report" && <Report me={me} />}
       {tab === "stores" && <Stores />}
@@ -70,6 +71,8 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
   const pending = useLoad(() => api<Lv[]>("listLeaves", { status: "pending" }), []);
   const [month, setMonth] = useState(thisMonth(me.today));
   const all = useLoad(() => api<Lv[]>("listLeaves", { month }), [month]);
+  const upcoming = useLoad(() => api<Lv[]>("listLeaves", { status: "upcoming" }), []);
+  const [who, setWho] = useState("");
   const [busy, setBusy] = useState("");
   const [adding, setAdding] = useState(false);
   const review = async (id: string, decision: "approve" | "reject") => {
@@ -79,7 +82,7 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
     try {
       const r = await api("reviewLeave", { id, decision, note });
       toast(`已${decision === "approve" ? "核准" : "退回"}${r.notified ? "，已通知員工" : "（通知員工失敗，請另外告知）"}`, r.notified ? "ok" : "err");
-      pending.load(); all.load(); onChange();
+      pending.load(); all.load(); upcoming.load(); onChange();
     } catch (e) {
       toast((e as Error).message, "err");
       pending.load();
@@ -104,14 +107,39 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
           </div>
         </div>
       ))}
+      <h2 className="pt-2 font-bold">已核准、還沒放完的假</h2>
+      {upcoming.err && <ErrorBox text={upcoming.err} retry={upcoming.load} />}
+      {!upcoming.data ? !upcoming.err && <Spinner /> : upcoming.data.length === 0 ? <div className="card text-center text-[var(--mute)]">接下來沒有已核准的假</div> : (
+        <div className="card divide-y divide-[var(--line)] p-0">
+          {upcoming.data.map((l) => (
+            <div key={l.id} className="px-4 py-3 text-sm">
+              <div className="flex items-center gap-2"><b>{l.employee_name}</b>{l.type_name}{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}</div>
+              <div className="text-[var(--mute)]">{span(l)}{l.reviewer_name ? `・審核 ${l.reviewer_name}` : ""}</div>
+              <Conflicts c={l.conflicts} />
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between pt-2">
         <h2 className="font-bold">{month.replace("-", "/")} 全部假單</h2>
         <MonthNav month={month} setMonth={setMonth} />
       </div>
+      {all.data && all.data.length > 0 && (() => {
+        const names = [...new Map(all.data.map((l) => [l.employee_id, l.employee_name])).entries()];
+        const cnt = (id: string) => all.data!.filter((l) => l.employee_id === id && l.status !== "cancelled" && l.status !== "rejected").length;
+        return (
+          <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+            <button className={`chip shrink-0 px-3 py-1.5 ${who === "" ? "bg-[var(--brand)] text-white" : "bg-gray-100"}`} onClick={() => setWho("")}>全部</button>
+            {names.map(([id, n]) => (
+              <button key={id} className={`chip shrink-0 px-3 py-1.5 ${who === id ? "bg-[var(--brand)] text-white" : "bg-gray-100"}`} onClick={() => setWho(id)}>{n} {cnt(id)}</button>
+            ))}
+          </div>
+        );
+      })()}
       {all.err && <ErrorBox text={all.err} retry={all.load} />}
       {!all.data ? !all.err && <Spinner /> : all.data.length === 0 ? <div className="card text-center text-[var(--mute)]">這個月沒有假單</div> : (
         <div className="card divide-y divide-[var(--line)] p-0">
-          {all.data.map((l) => (
+          {all.data.filter((l) => !who || l.employee_id === who).map((l) => (
             <div key={l.id} className="px-4 py-3 text-sm">
               <div className="flex items-center gap-2"><b>{l.employee_name}</b>{l.type_name}{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}<span className={`chip ml-auto ${LEAVE_STATUS[l.status]?.cls}`}>{LEAVE_STATUS[l.status]?.text}</span></div>
               <div className="text-[var(--mute)]">{span(l)}{l.reviewer_name ? `・審核 ${l.reviewer_name}` : ""}</div>
@@ -120,7 +148,83 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
           ))}
         </div>
       )}
-      {adding && <UrgentLeave me={me} onClose={() => setAdding(false)} onDone={() => { setAdding(false); all.load(); }} />}
+      {adding && <UrgentLeave me={me} onClose={() => setAdding(false)} onDone={() => { setAdding(false); all.load(); upcoming.load(); }} />}
+    </>
+  );
+}
+
+type RosterDay = { date: string; segments: { start: string; end: string }[]; leave: { id: string; type_name: string; status: string; time: string | null } | null };
+type RosterData = { days: string[]; today: string; schedule: { configured: boolean; ok: boolean; error: string; has_data: boolean }; rows: { key: string; name: string; linked: boolean; source: string; days: RosterDay[] }[] };
+const mondayOf = (d: string) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+const plusDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+/** 排班表：一週看誰上班、誰請假 */
+function Roster({ me }: { me: Me }) {
+  const [start, setStart] = useState(mondayOf(me.today));
+  const r = useLoad(() => api<RosterData>("roster", { start }), [start]);
+  const d = r.data;
+  const offDays = (day: string) => d?.rows.filter((x) => x.days.find((y) => y.date === day)?.leave) ?? [];
+  return (
+    <>
+      <div className="flex items-center justify-between">
+        <h2 className="font-bold">{md(start)} – {md(plusDays(start, 6))}</h2>
+        <div className="flex items-center gap-1">
+          <button className="btn-ghost h-9 min-h-9 w-9 p-0" onClick={() => setStart(plusDays(start, -7))} aria-label="上一週"><ChevronLeft size={18} /></button>
+          <button className="btn-ghost h-9 min-h-9 px-3 text-sm" onClick={() => setStart(mondayOf(me.today))}>本週</button>
+          <button className="btn-ghost h-9 min-h-9 w-9 p-0" onClick={() => setStart(plusDays(start, 7))} aria-label="下一週"><ChevronRight size={18} /></button>
+        </div>
+      </div>
+      {r.err && <ErrorBox text={r.err} retry={r.load} />}
+      {!d ? !r.err && <Spinner /> : (
+        <>
+          {!d.schedule.configured ? <div className="rounded-xl bg-gray-100 px-3 py-2 text-xs text-[var(--mute)]">還沒連接 Firebase 排班表，先用每個人的固定班別顯示（灰色）。連接後會顯示排班表上的班。</div>
+            : !d.schedule.ok ? <div className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">讀不到排班表：{d.schedule.error}。先用固定班別顯示。</div>
+            : !d.schedule.has_data ? <div className="rounded-xl bg-orange-50 px-3 py-2 text-xs text-orange-800">排班表這一週還沒有排班，先用固定班別顯示（灰色）。</div> : null}
+          <div className="card space-y-1 p-3">
+            <div className="text-sm font-semibold">這週誰請假</div>
+            {d.days.every((day) => offDays(day).length === 0) ? <div className="text-sm text-[var(--mute)]">這週沒有人請假</div> : d.days.map((day) => offDays(day).length ? (
+              <div key={day} className="text-sm"><b>{md(day)}（{wd(day)}）</b> {offDays(day).map((x) => { const l = x.days.find((y) => y.date === day)!.leave!; return `${x.name} ${l.type_name}${l.time ? ` ${l.time}` : ""}${l.status === "pending" ? "（待審核）" : ""}`; }).join("、")}</div>
+            ) : null)}
+          </div>
+          <div className="card overflow-x-auto p-0">
+            <table className="w-full table-fixed border-collapse text-[11px] leading-tight">
+              <thead>
+                <tr className="bg-gray-50">
+                  <th className="w-[60px] bg-gray-50 px-1.5 py-2 text-left">夥伴</th>
+                  {d.days.map((day) => <th key={day} className={`px-0 py-2 text-center ${day === d.today ? "text-[var(--brand)]" : ""}`}>{md(day)}<br />{wd(day)}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {d.rows.length === 0 && <tr><td colSpan={8} className="px-3 py-4 text-center text-[var(--mute)]">還沒有在職的夥伴</td></tr>}
+                {d.rows.map((row) => (
+                  <tr key={row.key} className="border-t border-[var(--line)]">
+                    <td className="break-all px-1.5 py-2 font-semibold">
+                      {row.name}
+                      {row.source === "unlinked" && <div className="text-[9px] font-normal text-orange-700">未對應</div>}
+                      {row.source === "fixed" && d.schedule.ok && d.schedule.has_data && <div className="text-[9px] font-normal text-[var(--mute)]">未對應</div>}
+                    </td>
+                    {row.days.map((c) => (
+                      <td key={c.date} className={`px-0.5 py-1.5 text-center align-top ${c.date === d.today ? "bg-[var(--brand)]/5" : ""}`}>
+                        {c.leave ? (
+                          <div className={`rounded px-0.5 py-1 ${c.leave.status === "pending" ? "bg-yellow-100 text-yellow-800" : "bg-red-100 text-red-700"}`}>
+                            <div className="font-semibold">{c.leave.type_name}</div>
+                            {c.leave.time && <div>{c.leave.time}</div>}
+                            {c.leave.status === "pending" && <div>待審核</div>}
+                            {c.segments.length > 0 && <div className="mt-0.5 text-[9px] line-through opacity-70">{c.segments.map((s) => <div key={s.start}>{s.start}<br />{s.end}</div>)}</div>}
+                          </div>
+                        ) : c.segments.length ? c.segments.map((s, i) => (
+                          <div key={i} className={`${i ? "mt-1 " : ""}${row.source === "fixed" ? "text-[var(--mute)]" : "font-semibold"}`}>{s.start}<br />{s.end}</div>
+                        )) : <span className="text-[var(--line)]">—</span>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="text-xs text-[var(--mute)]">紅色＝已核准的假，黃色＝待審核，「未對應」＝還沒在「員工」頁對應排班表。請假那天排班表上的班會劃線，要找人代班。這裡只讀取排班表，不會修改 schedule-shift。</div>
+        </>
+      )}
     </>
   );
 }

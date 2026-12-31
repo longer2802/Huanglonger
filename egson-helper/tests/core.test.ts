@@ -396,6 +396,29 @@ describe("排班表（Firebase schedule-shift）", () => {
     expect(day("2027-03-15")).toBeUndefined(); // 還沒到的班不列
     expect(sm.total).toMatchObject({ absent: 1, sched_min: 480 + 480 + 480 + 480, ot_hours: 0.5 });
   });
+  it("店長後台排班表：一週每天的班與假；排班表上未對應的人也列出", async () => {
+    const r = await at("Umgr", "2027-03-01T02:00:00Z", "roster", { start: "2027-03-01" });
+    expect(r.days).toHaveLength(7);
+    expect(r.schedule).toMatchObject({ configured: true, ok: true, has_data: true });
+    const ming = r.rows.find((x: any) => x.key === staffId);
+    expect(ming.source).toBe("schedule");
+    expect(ming.days[1].segments).toEqual([{ start: "06:00", end: "10:00" }, { start: "16:00", end: "20:00" }]);
+    expect(ming.days[3].segments).toEqual([]);
+    expect(ming.days[4]).toMatchObject({ segments: [{ start: "06:00", end: "14:00" }], leave: { type_name: "病假", status: "approved" } });
+    const yu = r.rows.find((x: any) => x.key === "s:fb-yu");
+    expect(yu).toMatchObject({ name: "佩妤", source: "unlinked" });
+    expect(yu.days[3].segments).toEqual([{ start: "06:00", end: "14:00" }]);
+    const next = await at("Umgr", "2027-03-01T02:00:00Z", "roster", { start: "2027-03-15" });
+    expect(next.rows.find((x: any) => x.key === staffId).days[0].leave).toMatchObject({ status: "pending" });
+    expect((await call("Ustaff", "roster", {})).ok).toBe(false);
+  });
+  it("已核准、還沒放完的假單列表", async () => {
+    const up = await at("Umgr", "2027-03-05T02:00:00Z", "listLeaves", { status: "upcoming" });
+    expect(up.map((l: any) => l.start_date)).toContain("2027-03-05");
+    expect(up.every((l: any) => l.status === "approved")).toBe(true);
+    const later = await at("Umgr", "2027-03-06T02:00:00Z", "listLeaves", { status: "upcoming" });
+    expect(later.map((l: any) => l.start_date)).not.toContain("2027-03-05");
+  });
   it("排班表讀不到時：打卡照常，改用固定班別判斷；報表提示讀取失敗", async () => {
     mockSchedule.fail = "讀取排班表失敗（503）";
     clearScheduleCache();

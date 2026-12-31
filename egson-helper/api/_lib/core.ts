@@ -304,6 +304,9 @@ async function reviewLeave(ctx: Ctx, input: Record<string, unknown>) {
   const ok = decision === "approved";
   const r = await push(leave.line_user_id, [{ type: "text",
     text: `你的${leave.type_name}（${leaveSpan(leave)}）${ok ? "已核准 ✅" : "沒有核准"}\n審核：${me.name}${note ? `\n備註：${note}` : ""}` }]);
+  // 其他店長也收到同一張假單通知，告訴他們已經處理好了，避免重複按
+  const others = (await managersToNotify()).filter((m) => m.id !== me.id);
+  if (others.length) await notifyMany(others, [{ type: "text", text: `${me.name} 已${ok ? "核准" : "退回"} ${leave.employee_name} 的${leave.type_name}（${leaveSpan(leave)}）` }]);
   return { leave, notified: r.ok };
 }
 
@@ -332,6 +335,7 @@ async function listLeaves(ctx: Ctx, input: Record<string, unknown>) {
   const sql = db();
   let rows: LeaveRow[];
   if (input.status === "pending") rows = await sql<LeaveRow[]>`${leaveSelect()} where l.status = 'pending' order by l.start_date`;
+  else if (input.status === "upcoming") rows = await sql<LeaveRow[]>`${leaveSelect()} where l.status = 'approved' and l.end_date >= ${localDate(ctx.now)} order by l.start_date limit 100`;
   else {
     const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
     const { first, last } = monthRange(month);
@@ -574,6 +578,53 @@ async function scheduleStatus(ctx: Ctx) {
   }
 }
 
+/** 店長後台「排班表」：一週 7 天，每位夥伴每天的班（排班表或固定班別）和假 */
+async function roster(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const today = localDate(ctx.now);
+  const start = isDate(input.start) ? (input.start as string) : today;
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const last = days[6];
+  const sql = db();
+  const emps = await sql<{ id: string; name: string; schedule_emp_id: string | null; start_time: string | null; end_time: string | null; shift_name: string | null }[]>`
+    select e.id, e.name, e.schedule_emp_id, sh.start_time, sh.end_time, sh.name as shift_name
+    from egson_employees e left join egson_shifts sh on sh.id = e.shift_id
+    where e.status = 'active' order by e.created_at`;
+  const leaves = await sql<LeaveRow[]>`${leaveSelect()} where l.status in ('approved','pending') and l.start_date <= ${last} and l.end_date >= ${start}`;
+  let schedule = { configured: scheduleConfigured(), ok: false, error: "" };
+  let shifts: SchedShift[] = [];
+  let schedNames: { id: string; name: string }[] = [];
+  if (schedule.configured) {
+    const r = await loadSchedule(start, last);
+    if (r.ok) {
+      shifts = r.shifts; schedule.ok = true;
+      try { schedNames = (await scheduleEmployees()).map((e) => ({ id: e.id, name: e.name })); } catch { /* 只是補名字，失敗就用班表上的名字 */ }
+    } else schedule = { ...schedule, error: r.error };
+  }
+  const hasData = shifts.length > 0;
+  const leaveOn = (empId: string, d: string) => {
+    const l = leaves.find((x) => x.employee_id === empId && x.start_date <= d && x.end_date >= d);
+    return l ? { id: l.id, type_name: l.type_name, status: l.status, time: l.start_time ? `${l.start_time}–${l.end_time}` : null } : null;
+  };
+  const rows = emps.map((e) => ({
+    key: e.id, name: e.name, linked: !!e.schedule_emp_id,
+    source: schedule.ok && hasData && e.schedule_emp_id ? "schedule" : e.start_time ? "fixed" : "none",
+    days: days.map((d) => {
+      const segs = schedule.ok && hasData && e.schedule_emp_id ? daySchedule(shifts, e.schedule_emp_id, d)?.segments ?? []
+        : e.start_time && e.end_time ? [{ start: e.start_time.slice(0, 5), end: e.end_time.slice(0, 5) }] : [];
+      return { date: d, segments: segs, leave: leaveOn(e.id, d) };
+    }),
+  }));
+  // 排班表上有、但小幫手還沒對應的人，也列出來（沒有假單資料）
+  const linkedIds = new Set(emps.map((e) => e.schedule_emp_id).filter(Boolean));
+  const extra = [...new Set(shifts.map((s) => s.employeeId))].filter((id) => !linkedIds.has(id)).map((id) => ({
+    key: `s:${id}`, name: schedNames.find((n) => n.id === id)?.name || shifts.find((s) => s.employeeId === id)?.employeeName || "（未命名）",
+    linked: false, source: "unlinked",
+    days: days.map((d) => ({ date: d, segments: daySchedule(shifts, id, d)?.segments ?? [], leave: null })),
+  }));
+  return { days, today, schedule: { ...schedule, has_data: hasData }, rows: [...rows, ...extra] };
+}
+
 // ---------- 艾格森の小約定（rules）、獎勵活動（rewards） ----------
 async function listArticles(ctx: Ctx, input: Record<string, unknown>) {
   const me = guard(ctx, "active");
@@ -703,7 +754,7 @@ async function me(ctx: Ctx) {
 export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
-  report, addManualAttendance, scheduleStatus, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
+  report, addManualAttendance, scheduleStatus, roster, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
 };
 
 export async function loadEmployee(lineUserId: string) {
