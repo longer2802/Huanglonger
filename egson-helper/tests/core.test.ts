@@ -194,6 +194,27 @@ describe("報表、制度文章、webhook 其他事件", () => {
     expect(r.data.leaves.length).toBe(2);
     expect((await call("Ustaff", "report", { month: "2027-01" })).ok).toBe(false);
   });
+  it("月報表：每位夥伴每天的工時、加班、缺卡與合計；補登跨夜下班卡會算到隔天", async () => {
+    // 1/8 10:00 上班、19:50 下班（晚走 50 分 → 加班 1 小時）；1/11 只有上班卡（缺下班卡）
+    await at("Ustaff", "2027-01-08T02:00:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 });
+    await at("Ustaff", "2027-01-08T11:50:00Z", "checkIn", { kind: "out", ...STORE, accuracy: 10 });
+    await at("Ustaff", "2027-01-11T02:00:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 });
+    const r = await at("Umgr", "2027-02-01T04:00:00Z", "report", { month: "2027-01" });
+    const sm = r.summary.find((x: any) => x.employee_id === staffId);
+    const day = (d: string) => sm.days.find((x: any) => x.date === d);
+    expect(day("2027-01-04")).toMatchObject({ in: "10:07", out: "18:30", worked_min: 503, ot_hours: 0, in_flag: "late", out_flag: "early" });
+    expect(day("2027-01-05")).toMatchObject({ worked_min: 547, ot_min: 5, ot_hours: 0 });
+    expect(day("2027-01-08")).toMatchObject({ worked_min: 590, ot_min: 50, ot_hours: 1 });
+    expect(day("2027-01-11")).toMatchObject({ missing: "out", worked_min: 0 });
+    expect(sm.total).toMatchObject({ days: 4, worked_min: 503 + 547 + 590, ot_hours: 1, missing: 1 });
+    expect(r.rule).toEqual({ ot_threshold_min: 20, ot_unit_min: 30 });
+    // 店長補登 1/11 的下班卡 19:30 → 工時 9:30、加班 0.5 小時（晚走 30 分）
+    await at("Umgr", "2027-02-01T04:00:00Z", "addManualAttendance", { employee_id: staffId, kind: "out", date: "2027-01-11", time: "19:30", note: "忘記打卡，店長確認" });
+    const r2 = await at("Umgr", "2027-02-01T04:00:00Z", "report", { month: "2027-01" });
+    const d11 = r2.summary.find((x: any) => x.employee_id === staffId).days.find((x: any) => x.date === "2027-01-11");
+    expect(d11).toMatchObject({ missing: null, worked_min: 570, ot_hours: 0.5, out_flag: "manual" });
+    expect(d11.notes[0]).toContain("忘記打卡，店長確認");
+  });
   it("制度文章：店長發布，員工只看到已發布的", async () => {
     await call("Umgr", "saveArticle", { category: "rules", title: "請假規定", body: "請假需提前 7 天。\n<script>alert(1)</script>", published: true });
     await call("Umgr", "saveArticle", { category: "rules", title: "草稿", body: "", published: false });

@@ -250,7 +250,17 @@ type Rep = {
   employees: { id: string; name: string; status: string; store_name: string | null; shift_name: string | null }[];
   records: { employee_id: string; kind: string; time: string; work_date: string; flag: string; note: string; distance_m: number | null; created_by_name: string | null }[];
   leaves: { employee_id: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; urgent: boolean; type_name: string }[];
+  today: string;
+  summary: { employee_id: string; days: DayRow[]; total: { days: number; worked_min: number; ot_hours: number; missing: number } }[];
+  rule: { ot_threshold_min: number; ot_unit_min: number };
 };
+type DayRow = {
+  date: string; in: string | null; out: string | null; out_next_day: boolean; in_flag: string | null; out_flag: string | null;
+  worked_min: number; ot_min: number; ot_hours: number; missing: "in" | "out" | null; working: boolean; notes: string[];
+};
+const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+const hrs = (h: number) => (h ? `${h % 1 ? h.toFixed(1) : h}` : "0");
+type ManualPreset = { employee_id?: string; kind?: "in" | "out"; date?: string };
 function MonthNav({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
   return (
     <div className="flex items-center gap-1">
@@ -271,28 +281,29 @@ function Report({ me }: { me: Me }) {
   const toast = useToast();
   const [month, setMonth] = useState(thisMonth(me.today));
   const rep = useLoad(() => api<Rep>("report", { month }), [month]);
-  const [sel, setSel] = useState<string | null>(null);
-  const [manual, setManual] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [manual, setManual] = useState<ManualPreset | null>(null);
   const d = rep.data;
+  const sumOf = (id: string) => d!.summary.find((x) => x.employee_id === id)!;
   const stat = (id: string) => {
     const rs = d!.records.filter((r) => r.employee_id === id);
     return {
-      days: new Set(rs.filter((r) => r.kind === "in").map((r) => r.work_date)).size,
       late: rs.filter((r) => r.flag === "late").length, early: rs.filter((r) => r.flag === "early").length,
-      manual: rs.filter((r) => r.flag === "manual").length, leaves: d!.leaves.filter((l) => l.employee_id === id).length,
+      manual: rs.filter((r) => r.flag === "manual").length, leaves: d!.leaves.filter((l) => l.employee_id === id),
     };
   };
   const exportCsv = () => {
     if (!d) return;
-    const rows = [["員工", "日期", "星期", "上班", "下班", "狀態", "備註"]];
+    const rows = [["員工", "日期", "星期", "上班", "下班", "工時(小時)", "加班(小時)", "狀態", "備註"]];
     for (const e of d.employees) {
-      const rs = d.records.filter((r) => r.employee_id === e.id);
-      for (const day of [...new Set(rs.map((r) => r.work_date))].sort()) {
-        const ins = rs.filter((r) => r.work_date === day && r.kind === "in"), outs = rs.filter((r) => r.work_date === day && r.kind === "out");
-        const flags = [...ins, ...outs].map((r) => FLAG[r.flag]?.text).filter((t) => t !== "準時");
-        rows.push([e.name, day, wd(day), ins.map((r) => r.time).join(" "), outs.map((r) => r.time).join(" "), flags.join("、") || "準時", [...ins, ...outs].map((r) => r.note).filter(Boolean).join("；")]);
+      const sm = sumOf(e.id);
+      for (const r of sm.days) {
+        const flags = [r.in_flag, r.out_flag].filter((f) => f && f !== "ok").map((f) => FLAG[f!]?.text);
+        if (r.missing) flags.push(r.missing === "in" ? "缺上班卡" : "缺下班卡");
+        rows.push([e.name, r.date, wd(r.date), r.in ?? "", r.out ? r.out + (r.out_next_day ? "(+1)" : "") : "", (r.worked_min / 60).toFixed(2), String(r.ot_hours), flags.join("、") || "準時", r.notes.join("；")]);
       }
-      for (const l of d.leaves.filter((x) => x.employee_id === e.id)) rows.push([e.name, l.start_date, wd(l.start_date), "", "", `${l.type_name}${l.urgent ? "（臨時）" : ""}`, span(l)]);
+      for (const l of d.leaves.filter((x) => x.employee_id === e.id)) rows.push([e.name, l.start_date, wd(l.start_date), "", "", "", "", `${l.type_name}${l.urgent ? "（臨時）" : ""}`, span(l)]);
+      rows.push([e.name, "本月合計", "", "", "", (sm.total.worked_min / 60).toFixed(2), String(sm.total.ot_hours), `出勤 ${sm.total.days} 天`, ""]);
     }
     const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -302,55 +313,91 @@ function Report({ me }: { me: Me }) {
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     toast("已產生 CSV。LINE 內建瀏覽器若無法下載，請用電腦開啟後台下載");
   };
-  const emp = d?.employees.find((e) => e.id === sel);
   return (
     <>
       <div className="flex items-center justify-between"><MonthNav month={month} setMonth={setMonth} />
         <button className="btn-ghost min-h-9 px-3 text-sm" disabled={!d} onClick={exportCsv}><Download size={16} />匯出 Excel</button>
       </div>
-      <button className="btn-ghost w-full" onClick={() => setManual(true)}><Plus size={18} />補登打卡</button>
+      <button className="btn-ghost w-full" onClick={() => setManual({})}><Plus size={18} />補登打卡</button>
+      {d && <p className="text-xs leading-relaxed text-[var(--mute)]">工時＝下班卡 − 上班卡。加班從班別下班時間起算，每 {d.rule.ot_unit_min} 分鐘一段、超過 {d.rule.ot_threshold_min} 分鐘算 0.5 小時（晚走 20 分＝0.5、50 分＝1、80 分＝1.5 小時）。點夥伴可以展開每天的打卡明細。</p>}
       {rep.err && <ErrorBox text={rep.err} retry={rep.load} />}
-      {!d ? !rep.err && <Spinner /> : (
-        <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b border-[var(--line)] text-left text-xs text-[var(--mute)]"><th className="p-3">員工</th><th>出勤</th><th>遲到</th><th>早退</th><th>補登</th><th>請假</th></tr></thead>
-            <tbody>
-              {d.employees.map((e) => { const s = stat(e.id); return (
-                <tr key={e.id} className="border-b border-[var(--line)] last:border-0 active:bg-black/5" onClick={() => setSel(e.id)}>
-                  <td className="p-3 font-semibold">{e.name}{e.status === "inactive" && <span className="ml-1 text-xs text-[var(--mute)]">停用</span>}</td>
-                  <td>{s.days}</td><td className={s.late ? "font-bold text-orange-600" : ""}>{s.late}</td><td className={s.early ? "font-bold text-orange-600" : ""}>{s.early}</td><td>{s.manual}</td><td>{s.leaves}</td>
-                </tr>); })}
-            </tbody>
-          </table>
+      {!d ? !rep.err && <Spinner /> : d.employees.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有開通的夥伴</div> : (
+        <div className="card p-0">
+          <div className="grid grid-cols-[1fr_2.6rem_3.6rem_3rem_1.5rem] items-center gap-1 border-b border-[var(--line)] px-3 py-2 text-xs text-[var(--mute)]">
+            <span>夥伴</span><span className="text-center">出勤</span><span className="text-right">工時</span><span className="text-right">加班</span><span />
+          </div>
+          {d.employees.map((e) => {
+            const sm = sumOf(e.id), st = stat(e.id), isOpen = open === e.id;
+            return (
+              <div key={e.id} className="border-b border-[var(--line)] last:border-0">
+                <button className="grid w-full grid-cols-[1fr_2.6rem_3.6rem_3rem_1.5rem] items-center gap-1 px-3 py-3 text-left active:bg-black/5" onClick={() => setOpen(isOpen ? null : e.id)} aria-expanded={isOpen}>
+                  <span className="min-w-0">
+                    <span className="font-semibold">{e.name}</span>{e.status === "inactive" && <span className="ml-1 text-xs text-[var(--mute)]">停用</span>}
+                    <span className="mt-0.5 flex flex-wrap gap-1">
+                      {sm.total.missing > 0 && <span className="chip bg-red-100 text-red-700">缺卡 {sm.total.missing}</span>}
+                      {st.late > 0 && <span className="chip bg-orange-100 text-orange-700">遲到 {st.late}</span>}
+                      {st.early > 0 && <span className="chip bg-orange-100 text-orange-700">早退 {st.early}</span>}
+                      {st.leaves.length > 0 && <span className="chip bg-amber-100 text-amber-800">請假 {st.leaves.length}</span>}
+                    </span>
+                  </span>
+                  <span className="text-center tabular-nums">{sm.total.days}<span className="text-xs text-[var(--mute)]">天</span></span>
+                  <span className="text-right font-semibold tabular-nums">{hm(sm.total.worked_min)}</span>
+                  <span className={`text-right tabular-nums ${sm.total.ot_hours ? "font-bold text-[var(--accent)]" : "text-[var(--mute)]"}`}>{hrs(sm.total.ot_hours)}<span className="text-xs">h</span></span>
+                  <ChevronDown size={18} className={`text-[var(--mute)] transition ${isOpen ? "rotate-180" : ""}`} />
+                </button>
+                {isOpen && (
+                  <div className="space-y-2 bg-[var(--bg)]/70 px-3 pb-3 pt-1">
+                    <div className="text-xs text-[var(--mute)]">{e.shift_name ? `班別：${e.shift_name}` : "⚠️ 還沒指派班別，無法計算加班"}{e.store_name ? `・${e.store_name}` : ""}{st.manual ? `・補登 ${st.manual} 次` : ""}</div>
+                    {st.leaves.map((l, i) => <div key={i} className="rounded-lg bg-amber-50 px-2 py-1 text-xs">{l.type_name}{l.urgent ? "（臨時）" : ""}：{span(l)}</div>)}
+                    {sm.days.length === 0 ? <div className="py-3 text-center text-sm text-[var(--mute)]">這個月沒有打卡紀錄</div> : (
+                      <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+                        <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] gap-1 border-b border-[var(--line)] px-2 py-1.5 text-[11px] text-[var(--mute)]">
+                          <span>日期</span><span>上班</span><span>下班</span><span className="text-right">工時</span><span className="text-right">加班</span>
+                        </div>
+                        {sm.days.map((r) => (
+                          <div key={r.date} className={`border-b border-[var(--line)] px-2 py-2 text-sm last:border-0 ${r.missing ? "bg-red-50/60" : ""}`}>
+                            <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] items-center gap-1 tabular-nums">
+                              <span className="text-xs">{md(r.date)}<span className="text-[var(--mute)]">（{wd(r.date)}）</span></span>
+                              <Cell time={r.in} flag={r.in_flag} onFix={r.missing === "in" ? () => setManual({ employee_id: e.id, kind: "in", date: r.date }) : undefined} />
+                              {r.working ? <span className="text-xs text-[var(--brand)]">上班中</span>
+                                : <Cell time={r.out ? r.out + (r.out_next_day ? "⁺¹" : "") : null} flag={r.out_flag} onFix={r.missing === "out" ? () => setManual({ employee_id: e.id, kind: "out", date: r.date }) : undefined} />}
+                              <span className="text-right">{r.worked_min ? hm(r.worked_min) : "—"}</span>
+                              <span className={`text-right ${r.ot_hours ? "font-bold text-[var(--accent)]" : "text-[var(--mute)]"}`}>{r.ot_hours ? hrs(r.ot_hours) : "—"}</span>
+                            </div>
+                            {r.ot_min > 0 && !r.ot_hours && <div className="mt-0.5 text-[11px] text-[var(--mute)]">晚走 {r.ot_min} 分，未滿 {d.rule.ot_threshold_min} 分不算加班</div>}
+                            {r.notes.map((n, i) => <div key={i} className="mt-0.5 text-[11px] text-[var(--mute)]">{n}</div>)}
+                          </div>
+                        ))}
+                        <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] gap-1 bg-[var(--bg)] px-2 py-2 text-sm font-bold tabular-nums">
+                          <span className="col-span-3">本月合計（{sm.total.days} 天）</span><span className="text-right">{hm(sm.total.worked_min)}</span><span className="text-right text-[var(--accent)]">{hrs(sm.total.ot_hours)}</span>
+                        </div>
+                      </div>
+                    )}
+                    <button className="btn-ghost min-h-10 w-full text-sm" onClick={() => setManual({ employee_id: e.id })}><Plus size={16} />幫 {e.name} 補登打卡</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
-      {emp && d && (
-        <Modal title={`${emp.name}・${d.month.replace("-", "/")}`} onClose={() => setSel(null)}>
-          {d.leaves.filter((l) => l.employee_id === emp.id).map((l, i) => <div key={i} className="rounded-xl bg-amber-50 p-2 text-sm">{l.type_name}{l.urgent ? "（臨時）" : ""}：{span(l)}</div>)}
-          <div className="divide-y divide-[var(--line)]">
-            {[...new Set(d.records.filter((r) => r.employee_id === emp.id).map((r) => r.work_date))].sort().map((day) => (
-              <div key={day} className="py-2 text-sm">
-                <div className="font-semibold">{md(day)}（{wd(day)}）</div>
-                {d.records.filter((r) => r.employee_id === emp.id && r.work_date === day).map((r, i) => (
-                  <div key={i} className="flex flex-wrap items-center gap-2 tabular-nums">
-                    {r.kind === "in" ? "上班" : "下班"} {r.time}<span className={`chip ${FLAG[r.flag]?.cls}`}>{FLAG[r.flag]?.text}</span>
-                    {r.distance_m != null && <span className="text-xs text-[var(--mute)]">距店 {r.distance_m}m</span>}
-                    {r.note && <span className="text-xs text-[var(--mute)]">{r.note}（{r.created_by_name}）</span>}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
-        </Modal>
-      )}
-      {manual && d && <ManualPunch me={me} emps={d.employees} onClose={() => setManual(false)} onDone={() => { setManual(false); rep.load(); }} />}
+      {manual && d && <ManualPunch me={me} emps={d.employees} preset={manual} onClose={() => setManual(null)} onDone={() => { setManual(null); rep.load(); }} />}
     </>
   );
 }
 
-function ManualPunch({ me, emps, onClose, onDone }: { me: Me; emps: Rep["employees"]; onClose: () => void; onDone: () => void }) {
+/** 一格打卡時間：沒打卡就顯示紅色「補登」按鈕 */
+function Cell({ time, flag, onFix }: { time: string | null; flag: string | null; onFix?: () => void }) {
+  if (!time) return onFix
+    ? <button className="justify-self-start rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-700 active:bg-red-200" onClick={onFix}>未打卡・補登</button>
+    : <span className="text-[var(--mute)]">—</span>;
+  const f = flag && flag !== "ok" ? FLAG[flag] : null;
+  return <span className="flex flex-wrap items-center gap-1">{time}{f && <span className={`chip px-1.5 text-[10px] ${f.cls}`}>{f.text}</span>}</span>;
+}
+
+function ManualPunch({ me, emps, preset, onClose, onDone }: { me: Me; emps: Rep["employees"]; preset: ManualPreset; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const [f, setF] = useState({ employee_id: "", kind: "in", date: me.today, time: "10:00", note: "" });
+  const [f, setF] = useState({ employee_id: preset.employee_id ?? "", kind: preset.kind ?? "in", date: preset.date ?? me.today, time: preset.kind === "out" ? "19:00" : "10:00", note: "" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -372,7 +419,7 @@ function ManualPunch({ me, emps, onClose, onDone }: { me: Me; emps: Rep["employe
       <input className="input" placeholder="補登原因（必填，例如：手機沒電）" maxLength={200} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
       {err && <ErrorBox text={err} />}
       <button className="btn-primary w-full" disabled={busy || !f.employee_id || !f.note.trim()} onClick={submit}>補登</button>
-      <p className="text-xs text-[var(--mute)]">補登紀錄會標示「補登」，並記下是誰補登的。</p>
+      <p className="text-xs text-[var(--mute)]">補登紀錄會標示「補登」，並記下是誰補登的。跨夜班的下班卡，日期請選「上班那天」，時間填實際下班時間即可。</p>
     </Modal>
   );
 }

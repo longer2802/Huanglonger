@@ -1,5 +1,6 @@
 import { db, AppError } from "./db.js";
 import { imageUrl, sniffImage } from "./img.js";
+import { summarizeDay, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch } from "./hours.js";
 import { push, liffUrl, type LineUser } from "./line.js";
 import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
 
@@ -415,7 +416,24 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
   const leaves = await sql`select l.employee_id, l.start_date, l.end_date, l.start_time, l.end_time, l.urgent, t.name as type_name
     from egson_leaves l join egson_leave_types t on t.id = l.type_id
     where l.status = 'approved' and l.start_date <= ${last} and l.end_date >= ${first}`;
-  return { month, first, last, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves };
+  // 每位夥伴每天的上下班時間、工時、加班（依目前指派的班別計算）
+  const today = localDate(ctx.now);
+  const summary = employees.map((e) => {
+    const mine = records.filter((r) => r.employee_id === e.id);
+    const dates = [...new Set(mine.map((r) => r.work_date as string))].sort();
+    const days = dates.map((d) => summarizeDay(d, mine.filter((r) => r.work_date === d) as unknown as Punch[], e.start_time ? { start_time: e.start_time, end_time: e.end_time } : null, today));
+    return {
+      employee_id: e.id,
+      days,
+      total: {
+        days: days.filter((d) => d.in).length,
+        worked_min: days.reduce((n, d) => n + d.worked_min, 0),
+        ot_hours: days.reduce((n, d) => n + d.ot_hours, 0),
+        missing: days.filter((d) => d.missing).length,
+      },
+    };
+  });
+  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN } };
 }
 
 async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
@@ -425,11 +443,16 @@ async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
   if (!kind) throw new AppError("請選擇上班或下班");
   if (!isDate(input.date) || !isHM(input.time)) throw new AppError("請填寫日期和時間");
   const note = str(input.note, "補登原因", 200, true);
-  const at = atLocal(input.date, input.time);
-  if (at.getTime() > ctx.now.getTime()) throw new AppError("不能補登未來的時間");
+  let at = atLocal(input.date, input.time);
   const sql = db();
   const [emp] = await sql`select id, store_id from egson_employees where id = ${empId}`;
   if (!emp) throw new AppError("找不到這位員工", 404);
+  // 跨夜班：補登的下班時間早於當天上班卡，就是隔天凌晨下班
+  if (kind === "out") {
+    const [inRec] = await sql`select at from egson_attendance where employee_id = ${empId} and work_date = ${input.date} and kind = 'in' order by at limit 1`;
+    if (inRec && at.getTime() <= new Date(inRec.at).getTime()) at = new Date(at.getTime() + 864e5);
+  }
+  if (at.getTime() > ctx.now.getTime()) throw new AppError("不能補登未來的時間");
   const [rec] = await sql`insert into egson_attendance ${sql({
     employee_id: emp.id, store_id: emp.store_id, kind, at: at.toISOString(), work_date: input.date, flag: "manual", note, created_by: me.id,
   })} returning *`;
