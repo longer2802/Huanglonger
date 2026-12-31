@@ -1,6 +1,6 @@
 import { lineApi, liffUrl } from "./line.js";
 
-/** 品牌橫幅（0–560，點了開首頁）＋ 6 格按鈕（兩排各 563 高），圖片在 public/richmenu.png，由 scripts/richmenu.py 產生 */
+/** 品牌橫幅（0–560，點了開首頁）＋ 6 格按鈕（兩排各 563 高），圖片在 public/richmenu.jpg（2500×1686、需小於 1 MB；換圖時維持同樣版面） */
 const CELLS = [
   { label: "打卡", path: "/checkin" },
   { label: "請假", path: "/leave" },
@@ -32,12 +32,12 @@ export function richMenuBody() {
 
 export async function setupRichMenu(origin: string) {
   if (!liffUrl()) throw new Error("尚未設定 VITE_LIFF_ID，請先建立 LIFF");
-  const img = await fetch(new URL("/richmenu.png", origin));
-  if (!img.ok) throw new Error("讀不到選單圖片 richmenu.png");
+  const img = await fetch(new URL("/richmenu.jpg", origin));
+  if (!img.ok) throw new Error("讀不到選單圖片 richmenu.jpg");
   const png = new Uint8Array(await img.arrayBuffer());
   const old = (await lineApi("GET", "/v2/bot/richmenu/list")) as { richmenus: { richMenuId: string; name: string }[] };
   const { richMenuId } = (await lineApi("POST", "/v2/bot/richmenu", richMenuBody())) as { richMenuId: string };
-  await lineApi("POST", `/v2/bot/richmenu/${richMenuId}/content`, png, "image/png", "api-data.line.me");
+  await lineApi("POST", `/v2/bot/richmenu/${richMenuId}/content`, png, "image/jpeg", "api-data.line.me");
   await lineApi("POST", `/v2/bot/user/all/richmenu/${richMenuId}`);
   // 新選單設好後，才刪掉舊的小幫手選單（官方帳號後台自己建的選單不動）
   for (const m of old.richmenus ?? []) if (m.name === MENU_NAME) await lineApi("DELETE", `/v2/bot/richmenu/${m.richMenuId}`).catch(() => {});
