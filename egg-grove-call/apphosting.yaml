@@ -8,3 +8,11 @@ runConfig:
   cpu: 1
   memoryMiB: 512
   concurrency: 80
+
+env:
+  # 在叫號機自己的網址內完成 Google 登入（iPhone 主畫面 App 才不會一直要求登入）。
+  # 需要 Google Cloud OAuth 用戶端已加上 https://<網址>/__/auth/handler（已設定）。不是密碼。
+  - variable: VITE_AUTH_SAME_ORIGIN
+    value: "1"
+    availability:
+      - BUILD
