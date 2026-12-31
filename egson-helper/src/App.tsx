@@ -16,6 +16,7 @@ export type Me = {
   employee: null | { id?: string; name: string; status: string; role: string; roleLabel?: string };
   store?: { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number } | null;
   shift?: { id: string; name: string; start_time: string; end_time: string; grace_min: number } | null;
+  plan?: { source: "schedule" | "fixed" | "none"; start: string | null; end: string | null; grace: number; text: string; unscheduled: boolean; error: string };
   attendance?: { date: string; in: { time: string; flag: string } | null; out: { time: string; flag: string } | null };
   pending?: { leaves: number; employees: number } | null;
 };

@@ -18,6 +18,7 @@ delete process.env.VERCEL;
 const { handleApp, handleWebhook } = await import("../api/_lib/handlers");
 const { actions, loadEmployee } = await import("../api/_lib/core");
 const { outbox } = await import("../api/_lib/line");
+const { mockSchedule, clearScheduleCache } = await import("../api/_lib/schedule");
 
 const STORE = { lat: 25.0418, lng: 121.5437 };
 async function call(user: string, action: string, input: Record<string, unknown> = {}) {
@@ -325,5 +326,90 @@ describe("報表、制度文章、webhook 其他事件", () => {
     expect(outbox.length).toBe(0);
     await webhook([{ type: "message", replyToken: "r3", source: { userId: "Ustaff" }, message: { type: "text", text: "打卡" } }]);
     expect(JSON.stringify(outbox)).toContain("https://liff.line.me/2000000000-abcdefgh/checkin");
+  });
+});
+
+describe("排班表（Firebase schedule-shift）", () => {
+  // 2027 年 3 月：小明在排班表的 id 是 fb-ming
+  const sh = (id: string, employeeId: string, date: string, startTime: string, endTime: string) => ({ id, employeeId, employeeName: "", date, startTime, endTime, notes: "" });
+  beforeAll(() => {
+    process.env.FIREBASE_SERVICE_ACCOUNT = "mock";
+    mockSchedule.employees = [{ id: "fb-ming", name: "王小明", position: "煎台" }, { id: "fb-yu", name: "佩妤", position: "店長" }];
+    mockSchedule.shifts = [
+      sh("a", "fb-ming", "2027-03-01", "06:00", "14:00"),
+      sh("b1", "fb-ming", "2027-03-02", "06:00", "10:00"), sh("b2", "fb-ming", "2027-03-02", "16:00", "20:00"),
+      sh("c", "fb-ming", "2027-03-03", "06:00", "14:00"),
+      sh("d", "fb-ming", "2027-03-05", "06:00", "14:00"),
+      sh("e1", "fb-ming", "2027-03-15", "06:00", "14:00"), sh("e2", "fb-ming", "2027-03-16", "06:00", "14:00"),
+      sh("y", "fb-yu", "2027-03-04", "06:00", "14:00"),
+      sh("bad", "fb-ming", "2027-03-20", "6點", "14:00"),
+    ];
+  });
+  it("店長看得到排班表員工，把夥伴對應過去；同一位不能對應兩個人", async () => {
+    const st = await call("Umgr", "scheduleStatus");
+    expect(st.data).toMatchObject({ configured: true, ok: true });
+    expect(st.data.employees.map((x: any) => x.id)).toEqual(["fb-ming", "fb-yu"]);
+    expect((await call("Umgr", "updateEmployee", { id: staffId, schedule_emp_id: "fb-ming" })).ok).toBe(true);
+    const dup = await call("Uowner", "updateEmployee", { id: mgrId, schedule_emp_id: "fb-ming" });
+    expect(dup.error).toMatch(/已經對應給「王小明」/);
+    expect((await call("Ustaff", "scheduleStatus")).ok).toBe(false);
+  });
+  it("打卡依當天排班判斷遲到、早退（固定班別 10:00–19:00 不再用）", async () => {
+    const a = await at("Ustaff", "2027-02-28T22:08:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 }); // 3/1 06:08
+    expect(a.flag).toBe("late");
+    expect(a.plan).toMatchObject({ source: "schedule", text: "06:00–14:00" });
+    expect((await at("Ustaff", "2027-03-01T06:30:00Z", "checkIn", { kind: "out", ...STORE, accuracy: 10 })).flag).toBe("ok"); // 14:30
+    // 一天兩段班：上班看第一段開始、下班看最後一段結束
+    const b = await at("Ustaff", "2027-03-01T21:59:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 }); // 3/2 05:59
+    expect(b.flag).toBe("ok");
+    expect(b.plan.text).toBe("06:00–10:00、16:00–20:00");
+    expect((await at("Ustaff", "2027-03-02T11:50:00Z", "checkIn", { kind: "out", ...STORE, accuracy: 10 })).flag).toBe("early"); // 19:50
+    // 3/4 排班表上沒有他的班：照常記錄，不算遲到
+    const c = await at("Ustaff", "2027-03-04T02:30:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 }); // 10:30
+    expect(c.flag).toBe("ok");
+    expect(c.plan.unscheduled).toBe(true);
+    await at("Ustaff", "2027-03-04T10:00:00Z", "checkIn", { kind: "out", ...STORE, accuracy: 10 });
+  });
+  it("請假時通知店長這段期間的排班（要找人代班）；假單列表也看得到", async () => {
+    outbox.length = 0;
+    const r = await at("Ustaff", "2027-03-01T02:00:00Z", "applyLeave", { type_id: typeId, start_date: "2027-03-15", end_date: "2027-03-17", reason: "旅遊" });
+    expect(r.leave.conflicts).toEqual(["3/15 06:00–14:00", "3/16 06:00–14:00"]);
+    expect(JSON.stringify(outbox[0].messages)).toContain("需要找人代班");
+    const half = await at("Ustaff", "2027-03-01T02:00:00Z", "applyLeave", { type_id: typeId, start_date: "2027-03-22", end_date: "2027-03-22", reason: "" });
+    expect(half.leave.conflicts).toEqual([]);
+    expect(JSON.stringify(outbox[1].messages)).toContain("這段期間沒有排班");
+    const list = (await call("Umgr", "listLeaves", { status: "pending" })).data;
+    expect(list.find((l: any) => l.id === r.leave.id).conflicts).toHaveLength(2);
+  });
+  it("月報表：依排班算加班、標出有排班沒打卡（曠職）與沒排班卻上班；請假的日子不算曠職", async () => {
+    const sick = (await call("Umgr", "me")).data.leaveTypes.find((t: any) => t.name === "病假").id;
+    await at("Umgr", "2027-03-05T00:00:00Z", "createLeaveFor", { employee_id: staffId, type_id: sick, start_date: "2027-03-05", end_date: "2027-03-05", reason: "發燒" });
+    const r = await at("Umgr", "2027-03-06T04:00:00Z", "report", { month: "2027-03" });
+    expect(r.schedule).toMatchObject({ configured: true, ok: true, month_has_data: true });
+    const sm = r.summary.find((x: any) => x.employee_id === staffId);
+    const day = (d: string) => sm.days.find((x: any) => x.date === d);
+    expect(day("2027-03-01")).toMatchObject({ sched: "06:00–14:00", in_flag: "late", ot_min: 30, ot_hours: 0.5, absent: false });
+    expect(day("2027-03-02")).toMatchObject({ sched: "06:00–10:00、16:00–20:00", out_flag: "early", ot_hours: 0 });
+    expect(day("2027-03-03")).toMatchObject({ absent: true, in: null });
+    expect(day("2027-03-04")).toMatchObject({ unscheduled: true, sched: null, ot_hours: 0 });
+    expect(day("2027-03-05")).toMatchObject({ leave: "病假", absent: false });
+    expect(day("2027-03-15")).toBeUndefined(); // 還沒到的班不列
+    expect(sm.total).toMatchObject({ absent: 1, sched_min: 480 + 480 + 480 + 480, ot_hours: 0.5 });
+  });
+  it("排班表讀不到時：打卡照常，改用固定班別判斷；報表提示讀取失敗", async () => {
+    mockSchedule.fail = "讀取排班表失敗（503）";
+    clearScheduleCache();
+    const a = await at("Ustaff", "2027-03-08T02:20:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 }); // 10:20，固定班 10:00 + 寬限 5 → 遲到
+    expect(a.flag).toBe("late");
+    expect(a.plan).toMatchObject({ source: "fixed", error: "讀取排班表失敗（503）" });
+    const r = await at("Umgr", "2027-03-09T04:00:00Z", "report", { month: "2027-03" });
+    expect(r.schedule).toMatchObject({ ok: false, error: "讀取排班表失敗（503）" });
+    delete mockSchedule.fail;
+  });
+  it("沒有設定排班表時，一切照舊", async () => {
+    delete process.env.FIREBASE_SERVICE_ACCOUNT;
+    const me = await call("Ustaff", "me");
+    expect(me.data.plan.source).toBe("fixed");
+    expect((await call("Umgr", "scheduleStatus")).data.configured).toBe(false);
   });
 });

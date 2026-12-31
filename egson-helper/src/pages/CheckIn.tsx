@@ -34,7 +34,9 @@ export default function CheckIn({ me, reload }: { me: Me; reload: () => void }) 
     <Page title="打卡">
       <div className="card">
         <div className="flex items-center gap-2 text-[var(--mute)]"><MapPin size={18} />{me.store.name}・需在店面 {me.store.radius_m} 公尺內</div>
-        {me.shift && <div className="mt-1 text-sm text-[var(--mute)]">{me.shift.name} {me.shift.start_time}–{me.shift.end_time}（遲到寬限 {me.shift.grace_min} 分鐘）</div>}
+        {me.plan?.source === "schedule"
+          ? <div className="mt-1 text-sm text-[var(--mute)]">{me.plan.unscheduled ? "今天排班表上沒有你的班，打卡會照常記錄" : `今天的班（排班表）：${me.plan.text}（遲到寬限 ${me.plan.grace} 分鐘）`}</div>
+          : me.shift && <div className="mt-1 text-sm text-[var(--mute)]">{me.shift.name} {me.shift.start_time}–{me.shift.end_time}（遲到寬限 {me.shift.grace_min} 分鐘）</div>}
         <div className="mt-3 grid grid-cols-2 gap-3">
           {(["in", "out"] as const).map((k) => (
             <div key={k} className="rounded-xl bg-[var(--bg)] p-3">

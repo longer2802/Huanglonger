@@ -27,7 +27,7 @@ export default function Home({ me }: { me: Me }) {
         <span className="chip ml-auto bg-[var(--brand)]/10 text-[var(--brand)]">{e.roleLabel}</span>
       </div>
       <button className="card mb-4 w-full text-left" onClick={() => go("/checkin")}>
-        <div className="text-sm text-[var(--mute)]">今天 {me.today.slice(5).replace("-", "/")}{me.store ? `・${me.store.name}` : ""}{me.shift ? `・${me.shift.name} ${me.shift.start_time}–${me.shift.end_time}` : ""}</div>
+        <div className="text-sm text-[var(--mute)]">今天 {me.today.slice(5).replace("-", "/")}{me.store ? `・${me.store.name}` : ""}{me.plan?.source === "schedule" ? (me.plan.unscheduled ? "・今天排班表上沒有你的班" : `・今天的班 ${me.plan.text}`) : me.shift ? `・${me.shift.name} ${me.shift.start_time}–${me.shift.end_time}` : ""}</div>
         <div className="mt-2 grid grid-cols-2 gap-3">
           {(["in", "out"] as const).map((k) => {
             const r = a?.[k];

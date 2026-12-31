@@ -1,6 +1,7 @@
 import { db, AppError } from "./db.js";
 import { imageUrl, sniffImage } from "./img.js";
 import { summarizeDay, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch } from "./hours.js";
+import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, type SchedShift } from "./schedule.js";
 import { push, liffUrl, type LineUser } from "./line.js";
 import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
 
@@ -8,6 +9,7 @@ export type Role = "owner" | "manager" | "staff";
 export type Employee = {
   id: string; line_user_id: string; line_name: string; name: string; phone: string;
   role: Role; status: "pending" | "active" | "inactive"; store_id: string | null; shift_id: string | null;
+  schedule_emp_id: string | null;
 };
 export type Ctx = { user: LineUser; emp: Employee | null; now: Date; origin: string };
 
@@ -61,7 +63,7 @@ const leaveSpan = (l: { start_date: string; end_date: string; start_time: string
   (l.start_date === l.end_date ? fmtDate(l.start_date) : `${fmtDate(l.start_date)}–${fmtDate(l.end_date)}`) +
   (l.start_time ? ` ${l.start_time}–${l.end_time}` : "（全天）");
 
-function leaveFlex(l: LeaveRow) {
+function leaveFlex(l: LeaveRow, conflicts: string[] | null = null) {
   const row = (k: string, v: string) => ({
     type: "box", layout: "baseline", spacing: "sm",
     contents: [
@@ -78,6 +80,7 @@ function leaveFlex(l: LeaveRow) {
         contents: [{ type: "text", text: "新的請假申請", color: "#FFFFFF", weight: "bold", size: "lg" }] },
       body: { type: "box", layout: "vertical", spacing: "md", contents: [
         row("員工", l.employee_name), row("假別", l.type_name), row("日期", leaveSpan(l)), row("原因", l.reason),
+        ...(conflicts === null ? [] : [row("排班", conflicts.length ? `${conflicts.join("\n")}\n⚠️ 需要找人代班` : "這段期間沒有排班")]),
       ] },
       footer: { type: "box", layout: "horizontal", spacing: "sm", contents: [
         { type: "button", style: "primary", color: "#0F766E", height: "sm",
@@ -93,9 +96,10 @@ type LeaveRow = {
   id: string; employee_id: string; employee_name: string; line_user_id: string; type_id: string; type_name: string;
   start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string;
   urgent: boolean; status: string; reviewer_name: string | null; reviewed_at: Date | null; review_note: string; created_at: Date;
+  schedule_emp_id: string | null;
 };
 const leaveSelect = () => db()`
-  select l.*, e.name as employee_name, e.line_user_id, t.name as type_name, r.name as reviewer_name
+  select l.*, e.name as employee_name, e.line_user_id, e.schedule_emp_id, t.name as type_name, r.name as reviewer_name
   from egson_leaves l
   join egson_employees e on e.id = l.employee_id
   join egson_leave_types t on t.id = l.type_id
@@ -112,6 +116,32 @@ function guard(ctx: Ctx, need: Need): Employee {
   if (need === "manager" && !isMgr(e)) throw new AppError("只有店長或老闆可以使用這個功能", 403, "forbidden");
   if (need === "owner" && e.role !== "owner") throw new AppError("只有老闆可以使用這個功能", 403, "forbidden");
   return e;
+}
+
+// ---------- 當天的班：排班表優先，固定班別備用 ----------
+type Plan = {
+  source: "schedule" | "fixed" | "none";
+  start: string | null; end: string | null; grace: number;
+  text: string; unscheduled: boolean; error: string;
+};
+const overnightEnd = (date: string, start: string, end: string) => atLocal(date, end).getTime() + (end <= start ? 864e5 : 0);
+
+async function planFor(emp: Employee, date: string): Promise<Plan> {
+  const sql = db();
+  const fixed = emp.shift_id ? (await sql`select name, start_time, end_time, grace_min from egson_shifts where id = ${emp.shift_id}`)[0] : null;
+  const grace = fixed?.grace_min ?? 5;
+  const fallback = (error = ""): Plan => fixed
+    ? { source: "fixed", start: fixed.start_time, end: fixed.end_time, grace, text: `${fixed.name} ${fixed.start_time}–${fixed.end_time}`, unscheduled: false, error }
+    : { source: "none", start: null, end: null, grace, text: "", unscheduled: false, error };
+  if (!emp.schedule_emp_id || !scheduleConfigured()) return fallback();
+  const { first, last } = monthRange(date.slice(0, 7));
+  const r = await loadSchedule(first, last);
+  if (!r.ok) return fallback(r.error);
+  const ds = daySchedule(r.shifts, emp.schedule_emp_id, date);
+  if (ds) return { source: "schedule", start: ds.start, end: ds.end, grace, text: segText(ds), unscheduled: false, error: "" };
+  // 這個月排班表完全沒資料＝還沒排班，先用固定班別；有資料但沒排到他＝今天沒有班
+  if (!r.shifts.length) return fallback();
+  return { source: "schedule", start: null, end: null, grace, text: "", unscheduled: true, error: "" };
 }
 
 // ---------- 打卡 ----------
@@ -132,13 +162,14 @@ async function checkIn(ctx: Ctx, input: Record<string, unknown>) {
   if (dist > allowed) throw new AppError(`你目前距離${store.name}約 ${Math.round(dist)} 公尺，需在店面 ${store.radius_m} 公尺內才能打卡`, 400, "too_far");
 
   const now = ctx.now;
-  const shift = me.shift_id ? (await sql`select * from egson_shifts where id = ${me.shift_id}`)[0] : null;
   let workDate = localDate(now);
+  let plan: Plan;
   let flag: "ok" | "late" | "early" = "ok";
   if (kind === "in") {
     const [dup] = await sql`select id, at from egson_attendance where employee_id = ${me.id} and work_date = ${workDate} and kind = 'in'`;
     if (dup) throw new AppError(`今天 ${localHM(dup.at)} 已經打過上班卡了`, 400, "dup_in");
-    if (shift && now.getTime() > atLocal(workDate, shift.start_time).getTime() + shift.grace_min * 60e3) flag = "late";
+    plan = await planFor(me, workDate);
+    if (plan.start && now.getTime() > atLocal(workDate, plan.start).getTime() + plan.grace * 60e3) flag = "late";
   } else {
     const [lastIn] = await sql`select * from egson_attendance where employee_id = ${me.id} and kind = 'in'
       and at > ${new Date(now.getTime() - 20 * 3600e3).toISOString()}::timestamptz order by at desc limit 1`;
@@ -146,17 +177,14 @@ async function checkIn(ctx: Ctx, input: Record<string, unknown>) {
     const [dupOut] = await sql`select at from egson_attendance where employee_id = ${me.id} and kind = 'out' and at > ${lastIn.at}`;
     if (dupOut) throw new AppError(`已經在 ${localHM(dupOut.at)} 打過下班卡了`, 400, "dup_out");
     workDate = lastIn.work_date;
-    if (shift) {
-      let end = atLocal(workDate, shift.end_time).getTime();
-      if (shift.end_time <= shift.start_time) end += 864e5; // 跨夜班
-      if (now.getTime() < end) flag = "early";
-    }
+    plan = await planFor(me, workDate);
+    if (plan.start && plan.end && now.getTime() < overnightEnd(workDate, plan.start, plan.end)) flag = "early";
   }
   const [rec] = await sql`insert into egson_attendance ${sql({
     employee_id: me.id, store_id: store.id, kind, at: now.toISOString(), work_date: workDate,
     lat, lng, accuracy_m: acc, distance_m: Math.round(dist), flag, created_by: me.id,
   })} returning *`;
-  return { record: rec, time: localHM(now), storeName: store.name, distance: Math.round(dist), flag, shift };
+  return { record: rec, time: localHM(now), storeName: store.name, distance: Math.round(dist), flag, plan };
 }
 
 async function today(me: Employee, now: Date) {
@@ -184,6 +212,22 @@ async function myAttendance(ctx: Ctx, input: Record<string, unknown>) {
 }
 
 // ---------- 請假 ----------
+type LeaveSpan = { schedule_emp_id: string | null; start_date: string; end_date: string; start_time: string | null; end_time: string | null };
+/** 請假期間排班表上有排的班（需要找人代班） */
+function conflictsIn(shifts: SchedShift[], l: LeaveSpan) {
+  if (!l.schedule_emp_id) return [];
+  return shifts
+    .filter((s) => s.employeeId === l.schedule_emp_id && s.date >= l.start_date && s.date <= l.end_date)
+    .filter((s) => !l.start_time || (s.startTime < l.end_time! && l.start_time < (s.endTime <= s.startTime ? "24:00" : s.endTime)))
+    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))
+    .map((s) => `${fmtDate(s.date)} ${s.startTime}–${s.endTime}`);
+}
+/** 排班表沒設定、這位夥伴沒對應、或讀不到時回傳 null */
+async function leaveConflicts(l: LeaveSpan): Promise<string[] | null> {
+  if (!l.schedule_emp_id || !scheduleConfigured()) return null;
+  const r = await loadSchedule(l.start_date, l.end_date);
+  return r.ok ? conflictsIn(r.shifts, l) : null;
+}
 function leaveInput(input: Record<string, unknown>) {
   const type_id = uuid(input.type_id, "假別");
   if (!isDate(input.start_date) || !isDate(input.end_date)) throw new AppError("請選擇請假日期");
@@ -220,8 +264,9 @@ async function applyLeave(ctx: Ctx, input: Record<string, unknown>) {
   if (v.start_date < minDate)
     throw new AppError(`請假要提前 ${notice} 天申請（最早可申請 ${fmtDate(minDate)} 以後的假）。臨時請假請親自向店長說明原因，由店長幫你登記`, 400, "too_late");
   const leave = await insertLeave(me.id, v, { created_by: me.id });
-  const n = await notifyMany(await managersToNotify(), [leaveFlex(leave)]);
-  return { leave, notified: n };
+  const conflicts = await leaveConflicts(leave);
+  const n = await notifyMany(await managersToNotify(), [leaveFlex(leave, conflicts)]);
+  return { leave: { ...leave, conflicts }, notified: n };
 }
 
 async function createLeaveFor(ctx: Ctx, input: Record<string, unknown>) {
@@ -237,7 +282,7 @@ async function createLeaveFor(ctx: Ctx, input: Record<string, unknown>) {
   const r = emp.status === "active"
     ? await push(emp.line_user_id, [{ type: "text", text: `${me.name}已幫你登記${urgent ? "臨時" : ""}${leave.type_name}：${leaveSpan(leave)}\n原因：${leave.reason}` }])
     : { ok: false };
-  return { leave, notified: r.ok };
+  return { leave: { ...leave, conflicts: await leaveConflicts(leave) }, notified: r.ok };
 }
 
 async function reviewLeave(ctx: Ctx, input: Record<string, unknown>) {
@@ -285,10 +330,20 @@ async function myLeaves(ctx: Ctx) {
 async function listLeaves(ctx: Ctx, input: Record<string, unknown>) {
   guard(ctx, "manager");
   const sql = db();
-  if (input.status === "pending") return sql<LeaveRow[]>`${leaveSelect()} where l.status = 'pending' order by l.start_date`;
-  const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
-  const { first, last } = monthRange(month);
-  return sql<LeaveRow[]>`${leaveSelect()} where l.start_date <= ${last} and l.end_date >= ${first} order by l.start_date`;
+  let rows: LeaveRow[];
+  if (input.status === "pending") rows = await sql<LeaveRow[]>`${leaveSelect()} where l.status = 'pending' order by l.start_date`;
+  else {
+    const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
+    const { first, last } = monthRange(month);
+    rows = await sql<LeaveRow[]>`${leaveSelect()} where l.start_date <= ${last} and l.end_date >= ${first} order by l.start_date`;
+  }
+  // 附上請假期間的排班，店長才知道要不要找人代班
+  const linked = rows.filter((l) => l.schedule_emp_id && (l.status === "pending" || l.status === "approved"));
+  if (!linked.length || !scheduleConfigured()) return rows.map((l) => ({ ...l, conflicts: null }));
+  const lo = linked.reduce((a, l) => (l.start_date < a ? l.start_date : a), linked[0].start_date);
+  const hi = linked.reduce((a, l) => (l.end_date > a ? l.end_date : a), linked[0].end_date);
+  const r = await loadSchedule(lo, hi);
+  return rows.map((l) => ({ ...l, conflicts: r.ok && linked.includes(l) ? conflictsIn(r.shifts, l) : null }));
 }
 
 // ---------- 員工 ----------
@@ -343,7 +398,17 @@ async function updateEmployee(ctx: Ctx, input: Record<string, unknown>) {
     const [sh] = await sql`select store_id from egson_shifts where id = ${shift_id}`;
     if (!sh || sh.store_id !== store_id) shift_id = null;
   }
-  const [emp] = await sql<Employee[]>`update egson_employees set ${sql({ name, phone, status, role, store_id, shift_id })} where id = ${id} returning *`;
+  let schedule_emp_id = cur.schedule_emp_id;
+  if (input.schedule_emp_id !== undefined) {
+    const v = input.schedule_emp_id;
+    if (v === null || v === "") schedule_emp_id = null;
+    else if (typeof v === "string" && /^[\w-]{1,128}$/.test(v)) {
+      const [other] = await sql`select name from egson_employees where schedule_emp_id = ${v} and id <> ${id}`;
+      if (other) throw new AppError(`排班表的這位員工已經對應給「${other.name}」了`);
+      schedule_emp_id = v;
+    } else throw new AppError("排班表員工不正確");
+  }
+  const [emp] = await sql<Employee[]>`update egson_employees set ${sql({ name, phone, status, role, store_id, shift_id, schedule_emp_id })} where id = ${id} returning *`;
   let notified = false;
   if (cur.status === "pending" && status === "active") {
     const r = await push(emp.line_user_id, [{ type: "text", text: `${emp.name} 你好，你的艾格森小幫手帳號已開通 🎉\n點下方選單就能打卡、請假。` }]);
@@ -407,7 +472,7 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
   const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
   const { first, last } = monthRange(month);
   const sql = db();
-  const employees = await sql`select e.id, e.name, e.status, e.role, s.name as store_name, sh.name as shift_name, sh.start_time, sh.end_time
+  const employees = await sql`select e.id, e.name, e.status, e.role, e.schedule_emp_id, s.name as store_name, sh.name as shift_name, sh.start_time, sh.end_time, sh.grace_min
     from egson_employees e left join egson_stores s on s.id = e.store_id left join egson_shifts sh on sh.id = e.shift_id
     where e.status <> 'pending' order by e.created_at`;
   const records = await sql`select a.employee_id, a.kind, a.at, a.work_date, a.flag, a.note, a.distance_m, c.name as created_by_name
@@ -416,24 +481,62 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
   const leaves = await sql`select l.employee_id, l.start_date, l.end_date, l.start_time, l.end_time, l.urgent, t.name as type_name
     from egson_leaves l join egson_leave_types t on t.id = l.type_id
     where l.status = 'approved' and l.start_date <= ${last} and l.end_date >= ${first}`;
-  // 每位夥伴每天的上下班時間、工時、加班（依目前指派的班別計算）
+  // 每位夥伴每天的上下班時間、工時、加班。
+  // 有對應排班表的夥伴：依當天排班判斷遲到、早退、加班，並找出「有排班沒打卡」；否則用固定班別。
   const today = localDate(ctx.now);
+  const sched = scheduleConfigured() ? await loadSchedule(first, last) : null;
+  const schedShifts = sched?.ok ? sched.shifts : [];
+  const monthHasSchedule = schedShifts.length > 0;
+  const leaveOn = (empId: string, d: string) => leaves.find((l) => l.employee_id === empId && l.start_date <= d && l.end_date >= d);
   const summary = employees.map((e) => {
     const mine = records.filter((r) => r.employee_id === e.id);
-    const dates = [...new Set(mine.map((r) => r.work_date as string))].sort();
-    const days = dates.map((d) => summarizeDay(d, mine.filter((r) => r.work_date === d) as unknown as Punch[], e.start_time ? { start_time: e.start_time, end_time: e.end_time } : null, today));
+    const sid: string | null = monthHasSchedule ? e.schedule_emp_id : null;
+    const fixed = e.start_time ? { start_time: e.start_time, end_time: e.end_time } : null;
+    const schedDates = sid ? schedShifts.filter((s) => s.employeeId === sid && s.date <= today).map((s) => s.date) : [];
+    const dates = [...new Set([...mine.map((r) => r.work_date as string), ...schedDates])].sort();
+    let schedMin = 0;
+    const days = dates.map((d) => {
+      const ds = sid ? daySchedule(schedShifts, sid, d) : null;
+      const punches = mine.filter((r) => r.work_date === d) as unknown as Punch[];
+      const row = summarizeDay(d, punches, sid ? (ds ? { start_time: ds.start, end_time: ds.end } : null) : fixed, today);
+      const lv = leaveOn(e.id, d);
+      if (ds) {
+        schedMin += ds.segments.reduce((n, g) => n + ((Date.parse(`2000-01-0${g.end <= g.start ? 2 : 1}T${g.end}:00Z`) - Date.parse(`2000-01-01T${g.start}:00Z`)) / 60000), 0);
+        // 依排班重新判斷遲到、早退（補登的卡不判斷）
+        const firstIn = punches.filter((p) => p.kind === "in").sort((a, b) => +new Date(a.at) - +new Date(b.at))[0];
+        const lastOut = punches.filter((p) => p.kind === "out").sort((a, b) => +new Date(a.at) - +new Date(b.at)).pop();
+        if (firstIn && firstIn.flag !== "manual") row.in_flag = +new Date(firstIn.at) > atLocal(d, ds.start).getTime() + (e.grace_min ?? 5) * 60e3 ? "late" : "ok";
+        if (lastOut && lastOut.flag !== "manual") row.out_flag = +new Date(lastOut.at) < overnightEnd(d, ds.start, ds.end) ? "early" : "ok";
+      }
+      return {
+        ...row,
+        sched: ds ? segText(ds) : null,
+        unscheduled: !!sid && !ds && punches.length > 0,
+        leave: lv ? lv.type_name + (lv.start_time ? ` ${lv.start_time}–${lv.end_time}` : "") : null,
+        absent: !!ds && punches.length === 0 && !lv && d < today,
+      };
+    });
     return {
       employee_id: e.id,
+      linked: !!e.schedule_emp_id,
       days,
       total: {
         days: days.filter((d) => d.in).length,
         worked_min: days.reduce((n, d) => n + d.worked_min, 0),
         ot_hours: days.reduce((n, d) => n + d.ot_hours, 0),
         missing: days.filter((d) => d.missing).length,
+        absent: days.filter((d) => d.absent).length,
+        sched_min: sid ? Math.round(schedMin) : null,
       },
     };
   });
-  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN } };
+  const schedule = {
+    configured: scheduleConfigured(),
+    ok: sched ? sched.ok : false,
+    error: sched && !sched.ok ? sched.error : "",
+    month_has_data: monthHasSchedule,
+  };
+  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, schedule, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN } };
 }
 
 async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
@@ -457,6 +560,18 @@ async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
     employee_id: emp.id, store_id: emp.store_id, kind, at: at.toISOString(), work_date: input.date, flag: "manual", note, created_by: me.id,
   })} returning *`;
   return rec;
+}
+
+// ---------- 排班表連線（Firebase schedule-shift） ----------
+async function scheduleStatus(ctx: Ctx) {
+  guard(ctx, "manager");
+  const links = await db()`select id, name, schedule_emp_id from egson_employees where status <> 'pending' order by created_at`;
+  if (!scheduleConfigured()) return { configured: false, ok: false, error: "", employees: [], links };
+  try {
+    return { configured: true, ok: true, error: "", employees: await scheduleEmployees(), links };
+  } catch (e) {
+    return { configured: true, ok: false, error: (e as Error).message, employees: [], links };
+  }
 }
 
 // ---------- 艾格森の小約定（rules）、獎勵活動（rewards） ----------
@@ -581,13 +696,14 @@ async function me(ctx: Ctx) {
     ? (await sql`select (select count(*) from egson_leaves where status = 'pending')::int as leaves,
         (select count(*) from egson_employees where status = 'pending')::int as employees`)[0]
     : null;
-  return { ...base, employee: { ...e, roleLabel: ROLE_LABEL[e.role] }, store, shift, attendance: await today(e, ctx.now), pending };
+  const plan = await planFor(e, localDate(ctx.now));
+  return { ...base, employee: { ...e, roleLabel: ROLE_LABEL[e.role] }, store, shift, plan, attendance: await today(e, ctx.now), pending };
 }
 
 export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
-  report, addManualAttendance, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
+  report, addManualAttendance, scheduleStatus, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
 };
 
 export async function loadEmployee(lineUserId: string) {

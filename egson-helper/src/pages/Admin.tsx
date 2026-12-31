@@ -6,10 +6,11 @@ import { Page, Spinner, ErrorBox, LEAVE_STATUS, FLAG, span, md, wd, thisMonth, s
 import { CAT } from "./Articles";
 import { prepareImage } from "../image";
 
-type Emp = { id: string; name: string; phone: string; line_name: string; role: string; status: string; store_id: string | null; shift_id: string | null; store_name: string | null; shift_name: string | null };
+type Emp = { id: string; name: string; phone: string; line_name: string; role: string; status: string; store_id: string | null; shift_id: string | null; store_name: string | null; shift_name: string | null; schedule_emp_id: string | null };
+type SchedStatus = { configured: boolean; ok: boolean; error: string; employees: { id: string; name: string; position: string }[]; links: { id: string; name: string; schedule_emp_id: string | null }[] };
 type Shift = { id: string; store_id: string; name: string; start_time: string; end_time: string; grace_min: number | null; active: boolean };
 type Store = { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number | null; active: boolean; shifts: Shift[] };
-type Lv = { id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string };
+type Lv = { id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null };
 
 const TABS = [
   ["leaves", "假單"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
@@ -96,6 +97,7 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
           <div className="flex items-center gap-2"><b>{l.employee_name}</b>・{l.type_name}</div>
           <div className="text-sm">{span(l)}</div>
           {l.reason && <div className="text-sm text-[var(--mute)]">原因：{l.reason}</div>}
+          <Conflicts c={l.conflicts} />
           <div className="grid grid-cols-2 gap-2">
             <button className="btn-primary" disabled={busy === l.id} onClick={() => review(l.id, "approve")}><Check size={18} />核准</button>
             <button className="btn-ghost" disabled={busy === l.id} onClick={() => review(l.id, "reject")}><X size={18} />不核准</button>
@@ -113,6 +115,7 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
             <div key={l.id} className="px-4 py-3 text-sm">
               <div className="flex items-center gap-2"><b>{l.employee_name}</b>{l.type_name}{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}<span className={`chip ml-auto ${LEAVE_STATUS[l.status]?.cls}`}>{LEAVE_STATUS[l.status]?.text}</span></div>
               <div className="text-[var(--mute)]">{span(l)}{l.reviewer_name ? `・審核 ${l.reviewer_name}` : ""}</div>
+              <Conflicts c={l.conflicts} />
             </div>
           ))}
         </div>
@@ -120,6 +123,13 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
       {adding && <UrgentLeave me={me} onClose={() => setAdding(false)} onDone={() => { setAdding(false); all.load(); }} />}
     </>
   );
+}
+
+/** 請假期間排班表上的班：提醒店長找人代班 */
+function Conflicts({ c }: { c?: string[] | null }) {
+  if (c == null) return null;
+  if (!c.length) return <div className="text-xs text-[var(--mute)]">排班表：這段期間沒有排班</div>;
+  return <div className="rounded-lg bg-orange-50 px-2 py-1.5 text-xs text-orange-800">⚠️ 這段期間有排班，需要找人代班：{c.join("、")}</div>;
 }
 
 function UrgentLeave({ me, onClose, onDone }: { me: Me; onClose: () => void; onDone: () => void }) {
@@ -176,6 +186,8 @@ function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
   const toast = useToast();
   const emps = useLoad(() => api<Emp[]>("listEmployees"), []);
   const stores = useLoad(() => api<Store[]>("listStores"), []);
+  const sched = useLoad(() => api<SchedStatus>("scheduleStatus"), []);
+  const schedName = (id: string | null) => sched.data?.employees.find((x) => x.id === id)?.name;
   const [edit, setEdit] = useState<Emp | null>(null);
   const [busy, setBusy] = useState(false);
   const isOwner = me.employee!.role === "owner";
@@ -185,7 +197,7 @@ function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
     try {
       const r = await api("updateEmployee", edit);
       toast(r.notified ? "已儲存，已通知員工帳號開通" : "已儲存");
-      setEdit(null); emps.load(); onChange();
+      setEdit(null); emps.load(); sched.load(); onChange();
     } catch (e) {
       toast((e as Error).message, "err");
     } finally {
@@ -203,6 +215,9 @@ function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
               <div className="flex-1">
                 <div className="flex items-center gap-2 font-semibold">{x.name}<span className="text-xs font-normal text-[var(--mute)]">{ROLE[x.role]}</span></div>
                 <div className="text-xs text-[var(--mute)]">{x.store_name ?? "未指派店面"}{x.shift_name ? `・${x.shift_name}` : ""}{x.line_name && x.line_name !== x.name ? `・LINE：${x.line_name}` : ""}</div>
+                {sched.data?.configured && x.status !== "pending" && (
+                  <div className={`text-xs ${x.schedule_emp_id ? "text-[var(--brand)]" : "text-orange-700"}`}>{x.schedule_emp_id ? `排班表：${schedName(x.schedule_emp_id) ?? "（排班表裡找不到，請重新選）"}` : "排班表：還沒對應"}</div>
+                )}
               </div>
               <span className={`chip ${x.status === "pending" ? "bg-red-600 text-white" : x.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-gray-200 text-gray-600"}`}>{STATUS[x.status]}</span>
               <Pencil size={16} className="text-[var(--mute)]" />
@@ -229,7 +244,21 @@ function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
               <option value="">{store ? "不指定（不判斷遲到早退）" : "請先選店面"}</option>
               {store?.shifts.filter((h) => h.active).map((h) => <option key={h.id} value={h.id}>{h.name} {h.start_time}–{h.end_time}</option>)}
             </select>
+            {sched.data?.configured && <p className="mt-1 text-xs text-[var(--mute)]">有對應排班表時以排班表為準；排班表讀不到或這個月還沒排班時，才用這個固定班別。</p>}
           </div>
+          {sched.data?.configured && (
+            <div><label className="label">排班表上的員工</label>
+              {sched.data.ok ? (
+                <select className="input" value={edit.schedule_emp_id ?? ""} onChange={(e) => setEdit({ ...edit, schedule_emp_id: e.target.value || null })}>
+                  <option value="">不對應（只用固定班別）</option>
+                  {sched.data.employees.map((s) => {
+                    const taken = sched.data!.links.find((l) => l.schedule_emp_id === s.id && l.id !== edit.id);
+                    return <option key={s.id} value={s.id} disabled={!!taken}>{s.name}{s.position ? `・${s.position}` : ""}{taken ? `（已對應 ${taken.name}）` : ""}</option>;
+                  })}
+                </select>
+              ) : <ErrorBox text={`讀不到排班表：${sched.data.error}`} retry={sched.load} />}
+            </div>
+          )}
           {isOwner && (
             <div><label className="label">權限</label>
               <select className="input" value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>
@@ -247,16 +276,18 @@ function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
 // ---------------- 出勤報表 ----------------
 type Rep = {
   month: string; first: string; last: string;
-  employees: { id: string; name: string; status: string; store_name: string | null; shift_name: string | null }[];
+  employees: { id: string; name: string; status: string; store_name: string | null; shift_name: string | null; schedule_emp_id: string | null }[];
   records: { employee_id: string; kind: string; time: string; work_date: string; flag: string; note: string; distance_m: number | null; created_by_name: string | null }[];
   leaves: { employee_id: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; urgent: boolean; type_name: string }[];
   today: string;
-  summary: { employee_id: string; days: DayRow[]; total: { days: number; worked_min: number; ot_hours: number; missing: number } }[];
+  summary: { employee_id: string; linked: boolean; days: DayRow[]; total: { days: number; worked_min: number; ot_hours: number; missing: number; absent: number; sched_min: number | null } }[];
+  schedule: { configured: boolean; ok: boolean; error: string; month_has_data: boolean };
   rule: { ot_threshold_min: number; ot_unit_min: number };
 };
 type DayRow = {
   date: string; in: string | null; out: string | null; out_next_day: boolean; in_flag: string | null; out_flag: string | null;
   worked_min: number; ot_min: number; ot_hours: number; missing: "in" | "out" | null; working: boolean; notes: string[];
+  sched: string | null; unscheduled: boolean; leave: string | null; absent: boolean;
 };
 const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 const hrs = (h: number) => (h ? `${h % 1 ? h.toFixed(1) : h}` : "0");
@@ -287,23 +318,27 @@ function Report({ me }: { me: Me }) {
   const sumOf = (id: string) => d!.summary.find((x) => x.employee_id === id)!;
   const stat = (id: string) => {
     const rs = d!.records.filter((r) => r.employee_id === id);
+    const days = sumOf(id).days;
     return {
-      late: rs.filter((r) => r.flag === "late").length, early: rs.filter((r) => r.flag === "early").length,
+      late: days.filter((r) => r.in_flag === "late").length, early: days.filter((r) => r.out_flag === "early").length,
       manual: rs.filter((r) => r.flag === "manual").length, leaves: d!.leaves.filter((l) => l.employee_id === id),
     };
   };
   const exportCsv = () => {
     if (!d) return;
-    const rows = [["員工", "日期", "星期", "上班", "下班", "工時(小時)", "加班(小時)", "狀態", "備註"]];
+    const rows = [["員工", "日期", "星期", "排班", "上班", "下班", "工時(小時)", "加班(小時)", "狀態", "備註"]];
     for (const e of d.employees) {
       const sm = sumOf(e.id);
       for (const r of sm.days) {
         const flags = [r.in_flag, r.out_flag].filter((f) => f && f !== "ok").map((f) => FLAG[f!]?.text);
         if (r.missing) flags.push(r.missing === "in" ? "缺上班卡" : "缺下班卡");
-        rows.push([e.name, r.date, wd(r.date), r.in ?? "", r.out ? r.out + (r.out_next_day ? "(+1)" : "") : "", (r.worked_min / 60).toFixed(2), String(r.ot_hours), flags.join("、") || "準時", r.notes.join("；")]);
+        if (r.absent) flags.push("有排班未打卡");
+        if (r.unscheduled) flags.push("未排班");
+        if (r.leave) flags.push(`請假：${r.leave}`);
+        rows.push([e.name, r.date, wd(r.date), r.sched ?? "", r.in ?? "", r.out ? r.out + (r.out_next_day ? "(+1)" : "") : "", (r.worked_min / 60).toFixed(2), String(r.ot_hours), flags.join("、") || "準時", r.notes.join("；")]);
       }
-      for (const l of d.leaves.filter((x) => x.employee_id === e.id)) rows.push([e.name, l.start_date, wd(l.start_date), "", "", "", "", `${l.type_name}${l.urgent ? "（臨時）" : ""}`, span(l)]);
-      rows.push([e.name, "本月合計", "", "", "", (sm.total.worked_min / 60).toFixed(2), String(sm.total.ot_hours), `出勤 ${sm.total.days} 天`, ""]);
+      for (const l of d.leaves.filter((x) => x.employee_id === e.id)) rows.push([e.name, l.start_date, wd(l.start_date), "", "", "", "", "", `${l.type_name}${l.urgent ? "（臨時）" : ""}`, span(l)]);
+      rows.push([e.name, "本月合計", "", sm.total.sched_min != null ? `排班 ${(sm.total.sched_min / 60).toFixed(2)} 小時` : "", "", "", (sm.total.worked_min / 60).toFixed(2), String(sm.total.ot_hours), `出勤 ${sm.total.days} 天${sm.total.absent ? `、有排班未打卡 ${sm.total.absent} 天` : ""}`, ""]);
     }
     const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -319,7 +354,9 @@ function Report({ me }: { me: Me }) {
         <button className="btn-ghost min-h-9 px-3 text-sm" disabled={!d} onClick={exportCsv}><Download size={16} />匯出 Excel</button>
       </div>
       <button className="btn-ghost w-full" onClick={() => setManual({})}><Plus size={18} />補登打卡</button>
-      {d && <p className="text-xs leading-relaxed text-[var(--mute)]">工時＝下班卡 − 上班卡。加班從班別下班時間起算，每 {d.rule.ot_unit_min} 分鐘一段、超過 {d.rule.ot_threshold_min} 分鐘算 0.5 小時（晚走 20 分＝0.5、50 分＝1、80 分＝1.5 小時）。點夥伴可以展開每天的打卡明細。</p>}
+      {d?.schedule.configured && !d.schedule.ok && <div className="rounded-xl bg-orange-50 p-3 text-sm text-orange-800">⚠️ 讀不到排班表（{d.schedule.error}），這個月暫時用固定班別計算。</div>}
+      {d?.schedule.ok && !d.schedule.month_has_data && <div className="rounded-xl bg-[var(--bg)] p-3 text-sm text-[var(--mute)]">排班表這個月還沒有排班，暫時用固定班別計算。</div>}
+      {d && <p className="text-xs leading-relaxed text-[var(--mute)]">工時＝下班卡 − 上班卡。加班從{d.schedule.month_has_data ? "當天排班（沒對應排班表的夥伴用固定班別）" : "班別"}下班時間起算，每 {d.rule.ot_unit_min} 分鐘一段、超過 {d.rule.ot_threshold_min} 分鐘算 0.5 小時（晚走 20 分＝0.5、50 分＝1、80 分＝1.5 小時）。點夥伴可以展開每天的打卡明細。</p>}
       {rep.err && <ErrorBox text={rep.err} retry={rep.load} />}
       {!d ? !rep.err && <Spinner /> : d.employees.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有開通的夥伴</div> : (
         <div className="card p-0">
@@ -334,6 +371,7 @@ function Report({ me }: { me: Me }) {
                   <span className="min-w-0">
                     <span className="font-semibold">{e.name}</span>{e.status === "inactive" && <span className="ml-1 text-xs text-[var(--mute)]">停用</span>}
                     <span className="mt-0.5 flex flex-wrap gap-1">
+                      {sm.total.absent > 0 && <span className="chip bg-red-600 text-white">有班沒來 {sm.total.absent}</span>}
                       {sm.total.missing > 0 && <span className="chip bg-red-100 text-red-700">缺卡 {sm.total.missing}</span>}
                       {st.late > 0 && <span className="chip bg-orange-100 text-orange-700">遲到 {st.late}</span>}
                       {st.early > 0 && <span className="chip bg-orange-100 text-orange-700">早退 {st.early}</span>}
@@ -347,24 +385,30 @@ function Report({ me }: { me: Me }) {
                 </button>
                 {isOpen && (
                   <div className="space-y-2 bg-[var(--bg)]/70 px-3 pb-3 pt-1">
-                    <div className="text-xs text-[var(--mute)]">{e.shift_name ? `班別：${e.shift_name}` : "⚠️ 還沒指派班別，無法計算加班"}{e.store_name ? `・${e.store_name}` : ""}{st.manual ? `・補登 ${st.manual} 次` : ""}</div>
+                    <div className="text-xs text-[var(--mute)]">{d.schedule.month_has_data && e.schedule_emp_id ? `依排班表${sm.total.sched_min != null ? `・排班 ${hm(sm.total.sched_min)}（到今天）` : ""}` : e.shift_name ? `固定班別：${e.shift_name}` : "⚠️ 還沒指派班別，無法計算加班"}{e.store_name ? `・${e.store_name}` : ""}{st.manual ? `・補登 ${st.manual} 次` : ""}</div>
+                    {d.schedule.configured && !e.schedule_emp_id && <div className="text-xs text-orange-700">還沒對應排班表，到「員工」設定後就會依排班判斷。</div>}
                     {st.leaves.map((l, i) => <div key={i} className="rounded-lg bg-amber-50 px-2 py-1 text-xs">{l.type_name}{l.urgent ? "（臨時）" : ""}：{span(l)}</div>)}
-                    {sm.days.length === 0 ? <div className="py-3 text-center text-sm text-[var(--mute)]">這個月沒有打卡紀錄</div> : (
+                    {sm.days.length === 0 ? <div className="py-3 text-center text-sm text-[var(--mute)]">這個月沒有打卡紀錄{e.schedule_emp_id && d.schedule.month_has_data ? "，也沒有排班" : ""}</div> : (
                       <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
                         <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] gap-1 border-b border-[var(--line)] px-2 py-1.5 text-[11px] text-[var(--mute)]">
                           <span>日期</span><span>上班</span><span>下班</span><span className="text-right">工時</span><span className="text-right">加班</span>
                         </div>
                         {sm.days.map((r) => (
-                          <div key={r.date} className={`border-b border-[var(--line)] px-2 py-2 text-sm last:border-0 ${r.missing ? "bg-red-50/60" : ""}`}>
+                          <div key={r.date} className={`border-b border-[var(--line)] px-2 py-2 text-sm last:border-0 ${r.missing || r.absent ? "bg-red-50/60" : r.leave && !r.in ? "bg-amber-50/70" : ""}`}>
+                            {(r.sched || r.unscheduled) && <div className="mb-0.5 text-[11px] text-[var(--mute)]">{r.sched ? `排班 ${r.sched}` : <span className="text-orange-700">排班表上沒有這天的班</span>}</div>}
                             <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] items-center gap-1 tabular-nums">
                               <span className="text-xs">{md(r.date)}<span className="text-[var(--mute)]">（{wd(r.date)}）</span></span>
-                              <Cell time={r.in} flag={r.in_flag} onFix={r.missing === "in" ? () => setManual({ employee_id: e.id, kind: "in", date: r.date }) : undefined} />
+                              {r.leave && !r.in && !r.out ? <span className="col-span-2 text-xs font-semibold text-amber-800">請假：{r.leave}</span> : <>
+                              <Cell time={r.in} flag={r.in_flag} onFix={r.missing === "in" || r.absent ? () => setManual({ employee_id: e.id, kind: "in", date: r.date }) : undefined} label={r.absent ? "有班沒打卡・補登" : undefined} />
                               {r.working ? <span className="text-xs text-[var(--brand)]">上班中</span>
-                                : <Cell time={r.out ? r.out + (r.out_next_day ? "⁺¹" : "") : null} flag={r.out_flag} onFix={r.missing === "out" ? () => setManual({ employee_id: e.id, kind: "out", date: r.date }) : undefined} />}
+                                : r.absent ? <span /> : <Cell time={r.out ? r.out + (r.out_next_day ? "⁺¹" : "") : null} flag={r.out_flag} onFix={r.missing === "out" ? () => setManual({ employee_id: e.id, kind: "out", date: r.date }) : undefined} />}
+                              </>}
                               <span className="text-right">{r.worked_min ? hm(r.worked_min) : "—"}</span>
                               <span className={`text-right ${r.ot_hours ? "font-bold text-[var(--accent)]" : "text-[var(--mute)]"}`}>{r.ot_hours ? hrs(r.ot_hours) : "—"}</span>
                             </div>
                             {r.ot_min > 0 && !r.ot_hours && <div className="mt-0.5 text-[11px] text-[var(--mute)]">晚走 {r.ot_min} 分，未滿 {d.rule.ot_threshold_min} 分不算加班</div>}
+                            {r.leave && (r.in || r.out) && <div className="mt-0.5 text-[11px] text-amber-800">請假：{r.leave}</div>}
+                            {r.absent && <div className="mt-0.5 text-[11px] text-red-700">有排班但沒有打卡、也沒有請假。確認有上班就補登；沒來請登記請假。</div>}
                             {r.notes.map((n, i) => <div key={i} className="mt-0.5 text-[11px] text-[var(--mute)]">{n}</div>)}
                           </div>
                         ))}
@@ -387,9 +431,9 @@ function Report({ me }: { me: Me }) {
 }
 
 /** 一格打卡時間：沒打卡就顯示紅色「補登」按鈕 */
-function Cell({ time, flag, onFix }: { time: string | null; flag: string | null; onFix?: () => void }) {
+function Cell({ time, flag, onFix, label }: { time: string | null; flag: string | null; onFix?: () => void; label?: string }) {
   if (!time) return onFix
-    ? <button className="justify-self-start rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-700 active:bg-red-200" onClick={onFix}>未打卡・補登</button>
+    ? <button className={`justify-self-start rounded-lg bg-red-100 px-2 py-1 text-xs font-semibold text-red-700 active:bg-red-200 ${label ? "col-span-2 whitespace-nowrap" : ""}`} onClick={onFix}>{label ?? "未打卡・補登"}</button>
     : <span className="text-[var(--mute)]">—</span>;
   const f = flag && flag !== "ok" ? FLAG[flag] : null;
   return <span className="flex flex-wrap items-center gap-1">{time}{f && <span className={`chip px-1.5 text-[10px] ${f.cls}`}>{f.text}</span>}</span>;
@@ -656,6 +700,21 @@ function ArticlesAdmin() {
 }
 
 // ---------------- 設定 ----------------
+function ScheduleCard() {
+  const s = useLoad(() => api<SchedStatus>("scheduleStatus"), []);
+  const linked = s.data?.links.filter((l) => l.schedule_emp_id).length ?? 0;
+  return (
+    <div className="card space-y-2">
+      <div className="font-bold">排班表（Firebase）</div>
+      {!s.data ? (s.err ? <ErrorBox text={s.err} retry={s.load} /> : <Spinner />)
+        : !s.data.configured ? <p className="text-sm text-[var(--mute)]">還沒連接。老闆在 Vercel 設定 FIREBASE_SERVICE_ACCOUNT 後，這裡會顯示排班表的員工；之後到「員工」把每位夥伴對應過去。沒連接時用固定班別判斷。</p>
+        : !s.data.ok ? <ErrorBox text={`讀不到排班表：${s.data.error}`} retry={s.load} />
+        : <p className="text-sm">✅ 已連接，排班表有 {s.data.employees.length} 位員工；已對應 {linked} 位夥伴。{linked < s.data.links.length ? "到「員工」點夥伴就能選對應的排班表員工。" : ""}</p>}
+      <p className="text-xs text-[var(--mute)]">小幫手只會「讀」排班表，不會修改。打卡時依當天排班判斷遲到、早退與加班；報表會標出有排班沒打卡的日子；請假時提醒店長那幾天有排班。</p>
+    </div>
+  );
+}
+
 function Settings({ me, reload }: { me: Me; reload: () => void }) {
   const toast = useToast();
   const isOwner = me.employee!.role === "owner";
@@ -682,6 +741,7 @@ function Settings({ me, reload }: { me: Me; reload: () => void }) {
           <button className="btn-primary shrink-0" disabled={busy || !newType.trim()} onClick={() => run(async () => { await api("saveLeaveType", { name: newType }); setNewType(""); }, "已新增假別")}>新增</button>
         </div>
       </div>
+      <ScheduleCard />
       {isOwner && (
         <>
           <div className="card space-y-3">
