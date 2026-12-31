@@ -70,6 +70,10 @@
     }
   ],
   "git": {
-    "deploymentEnabled": false
+    "deploymentEnabled": {
+      "**": false,
+      "forest-motion-academy-live": true,
+      "forest-motion-academy-preview": true
+    }
   }
 }
