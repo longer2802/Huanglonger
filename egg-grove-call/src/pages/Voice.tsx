@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, CloudUpload, Download, Mic, Play, Plus, Save, Square, Trash2, Upload, Volume2 } from 'lucide-react'
+import { ArrowLeft, Check, CloudUpload, Download, Mic, Play, Plus, Save, Square, Trash2, Upload, Volume2 } from 'lucide-react'
 import { useApp } from '../app/store'
 import { usePacks } from '../app/hooks'
 import { Gate } from '../components/Gate'
@@ -43,6 +43,20 @@ function Voice() {
     else if (r.usedFallback) toast.info('錄音不完整，已改用系統語音')
   }
   const pack = local.find((p) => p.id === editing) ?? null
+  /** 點一下語音包就選用：改成真人錄音並立即儲存；看板要用，沒上傳過的會自動上傳 */
+  const choose = async (id: string) => {
+    const next = { ...v, mode: 'recorded' as const, packId: id }
+    setV(next)
+    try {
+      await be.db.set(`${svc.paths.settings}/voice`, next); setDirty(false)
+      const p = local.find((x) => x.id === id)
+      if (p && be.mode === 'firebase' && !cloud.some((c) => c.id === id)) {
+        toast.info(`正在上傳「${p.name}」到雲端，讓看板也能播放…`)
+        await uploadPack(be.db, svc.paths.pack(p.id), p); reload()
+      }
+      toast.ok(id === 'random' ? '已改為每次隨機挑語音包' : id ? `已選用「${all.find((x) => x.id === id)?.name ?? ''}」，看板會自動套用` : '已取消選用')
+    } catch { toast.err('選用失敗，請再試一次') }
+  }
 
   return (
     <main className="mx-auto max-w-3xl space-y-3 px-4 pb-28 pt-5">
@@ -55,12 +69,11 @@ function Voice() {
           ))}
         </div>
         {v.mode === 'recorded' && (
-          <label className="mt-3 block"><span className="label">使用的語音包</span>
-            <select className="field mt-1" value={v.packId} onChange={(e) => put('packId', e.target.value)}>
-              <option value="">請選擇</option>
-              <option value="random">每次隨機（從完整的語音包中挑）</option>
-              {all.map((p) => <option key={p.id} value={p.id}>{p.name}（{progress(p).done}/15{cloud.some((c) => c.id === p.id) ? '・雲端' : ''}）</option>)}
-            </select></label>
+          <div className="mt-3 rounded-xl bg-mist/60 p-3 text-sm" data-testid="active-pack">
+            <div className="font-bold">使用的語音包：{v.packId === 'random' ? '每次隨機' : all.find((p) => p.id === v.packId)?.name ?? '尚未選擇'}</div>
+            <div className="mt-0.5 text-xs text-ink/60">在下方「語音包」直接點一下就能選用。</div>
+            <label className="mt-2 flex items-center gap-2 text-sm font-bold"><input type="checkbox" className="h-5 w-5 accent-forest" checked={v.packId === 'random'} onChange={(e) => choose(e.target.checked ? 'random' : '')} />每次隨機挑一個語音包</label>
+          </div>
         )}
         {v.mode === 'recorded' && <p className="mt-2 text-xs text-ink/60">錄音缺片段時，會自動改用系統語音播報，看板會提示。</p>}
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -91,10 +104,12 @@ function Voice() {
         <Banner tone="info">錄音存在<b>這台裝置</b>。要讓電視播放：①用「匯出語音包」存檔，到電視上「匯入」；或②按「上傳到雲端」，看板會自動下載（存在資料庫免費額度內，不需要付費的 Cloud Storage）。</Banner>
         <ImportPack onDone={reload} />
         <ul className="mt-3 space-y-2">
-          {local.map((p) => <PackRow key={p.id} p={p} open={editing === p.id} onOpen={() => setEditing(editing === p.id ? null : p.id)} onChanged={reload} cloud={cloud.some((c) => c.id === p.id)} />)}
+          {local.map((p) => <PackRow key={p.id} p={p} open={editing === p.id} onOpen={() => setEditing(editing === p.id ? null : p.id)} onChanged={reload} cloud={cloud.some((c) => c.id === p.id)} active={v.mode === 'recorded' && v.packId === p.id} onSelect={() => void choose(p.id)} />)}
           {cloud.filter((c) => !local.some((l) => l.id === c.id)).map((p) => (
-            <li key={p.id} className="card flex items-center gap-2 p-3"><span className="flex-1 font-bold">{p.name} <span className="text-xs font-normal text-ink/60">雲端・{progress(p).done}/15</span></span>
-              <button className="btn btn-ghost !min-h-10" onClick={async () => { await savePack(p); reload(); toast.ok('已下載到這台裝置') }}><Download size={16} aria-hidden />下載到這台</button></li>
+            <li key={p.id} className={`card overflow-hidden ${v.mode === 'recorded' && v.packId === p.id ? 'ring-2 ring-forest' : ''}`}>
+              <PackHead p={p} cloud active={v.mode === 'recorded' && v.packId === p.id} onSelect={() => void choose(p.id)} />
+              <div className="border-t border-line p-2"><button className="btn btn-ghost w-full !min-h-10 text-sm" onClick={async () => { await savePack(p); reload(); toast.ok('已下載到這台裝置') }}><Download size={16} aria-hidden />下載到這台（才能錄音、修改）</button></div>
+            </li>
           ))}
           {!local.length && !cloud.length && <li className="text-sm text-ink/50">還沒有語音包，按右上角「新增」開始錄音。</li>}
         </ul>
@@ -145,9 +160,27 @@ function ImportPack({ onDone }: { onDone: () => void }) {
   )
 }
 
-function PackRow({ p, open, onOpen, onChanged, cloud }: { p: VoicePack; open: boolean; onOpen: () => void; onChanged: () => void; cloud: boolean }) {
-  const { be, svc } = useApp()
+function PackHead({ p, cloud, active, onSelect }: { p: VoicePack; cloud: boolean; active: boolean; onSelect: () => void }) {
   const pr = progress(p)
+  const full = Object.keys(p.clips).filter((k) => k.startsWith('n')).length
+  return (
+    <button className="flex w-full items-center gap-3 p-3 text-left" onClick={onSelect} aria-pressed={active} data-testid={`pack-${p.name}`}>
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 ${active ? 'border-forest bg-forest text-white' : 'border-line bg-white'}`} aria-hidden>{active && <Check size={16} />}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-1.5">
+          <span className="truncate text-lg font-black">{p.name}</span>
+          {active && <span className="chip bg-forest text-white">使用中</span>}
+          {cloud && <span className="chip bg-mist text-forest">已上傳雲端</span>}
+        </span>
+        <span className="mt-0.5 block text-xs text-ink/60">完整號碼 {full} 個・基本片段 {pr.done}/{pr.total}</span>
+        <span className="mt-1 block h-1.5 w-full rounded bg-mist"><span className="block h-1.5 rounded bg-leaf" style={{ width: `${Math.min(100, (full / 100) * 100)}%` }} /></span>
+      </span>
+    </button>
+  )
+}
+
+function PackRow({ p, open, onOpen, onChanged, cloud, active, onSelect }: { p: VoicePack; open: boolean; onOpen: () => void; onChanged: () => void; cloud: boolean; active: boolean; onSelect: () => void }) {
+  const { be, svc } = useApp()
   const [del, setDel] = useState(false)
   const exp = () => {
     const blob = new Blob([JSON.stringify(exportPack(p))], { type: 'application/json' })
@@ -155,18 +188,15 @@ function PackRow({ p, open, onOpen, onChanged, cloud }: { p: VoicePack; open: bo
     a.href = URL.createObjectURL(blob); a.download = `艾格熊語音包-${p.name}.json`; a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 5000)
   }
+  const act = 'btn btn-ghost !min-h-11 flex-col !gap-0.5 !px-1 text-xs'
   return (
-    <li className="card p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <button className="min-w-0 flex-1 text-left" onClick={onOpen} aria-expanded={open}>
-          <div className="font-black">{p.name}{cloud ? <span className="chip ml-2 bg-mist text-forest">已上傳雲端</span> : null}</div>
-          <div className="mt-1 h-2 w-full rounded bg-mist"><div className="h-2 rounded bg-leaf" style={{ width: `${(pr.done / pr.total) * 100}%` }} /></div>
-          <div className="mt-1 text-xs text-ink/60">基本片段 {pr.done}/{pr.total}{Object.keys(p.clips).filter((k) => k.startsWith('n')).length ? `・完整號碼 ${Object.keys(p.clips).filter((k) => k.startsWith('n')).length} 個` : ''}</div>
-        </button>
-        <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={onOpen}><Mic size={16} aria-hidden />{open ? '收合' : '錄音'}</button>
-        <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={exp}><Download size={16} aria-hidden />匯出</button>
-        {be.mode === 'firebase' && <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => void uploadPack(be.db, svc.paths.pack(p.id), p).then(() => toast.ok('已上傳，看板會自動下載'), () => toast.err('上傳失敗'))}><CloudUpload size={16} aria-hidden />上傳到雲端</button>}
-        <button className="btn btn-danger !min-h-10 !px-3 text-sm" onClick={() => setDel(true)} aria-label={`刪除 ${p.name}`}><Trash2 size={16} /></button>
+    <li className={`card overflow-hidden ${active ? 'ring-2 ring-forest' : ''}`}>
+      <PackHead p={p} cloud={cloud} active={active} onSelect={onSelect} />
+      <div className={`grid gap-1.5 border-t border-line p-2 ${be.mode === 'firebase' ? 'grid-cols-4' : 'grid-cols-3'}`}>
+        <button className={act} onClick={onOpen} aria-expanded={open}><Mic size={18} aria-hidden />{open ? '收合' : '錄音'}</button>
+        <button className={act} onClick={exp}><Download size={18} aria-hidden />匯出</button>
+        {be.mode === 'firebase' && <button className={act} onClick={() => void uploadPack(be.db, svc.paths.pack(p.id), p).then(() => { onChanged(); toast.ok('已上傳，看板會自動下載') }, () => toast.err('上傳失敗'))}><CloudUpload size={18} aria-hidden />{cloud ? '重新上傳' : '上傳雲端'}</button>}
+        <button className={`${act} !text-danger`} onClick={() => setDel(true)} aria-label={`刪除 ${p.name}`}><Trash2 size={18} aria-hidden />刪除</button>
       </div>
       <Confirm open={del} title={`刪除「${p.name}」？`} body={cloud ? '這台裝置上的錄音會刪除，雲端的也會一併刪除。' : '這台裝置上的錄音會刪除。若沒有匯出，無法復原。'} okLabel="刪除" danger onClose={() => setDel(false)}
         onOk={async () => { await deletePack(p.id); if (cloud) await be.db.remove(svc.paths.pack(p.id)).catch(() => {}); onChanged() }} />
@@ -230,16 +260,18 @@ function Studio({ p, onChanged }: { p: VoicePack; onChanged: () => void }) {
     const has = !!p.clips[key]
     const on = rec?.key === key
     return (
-      <li key={key} className={`flex items-center gap-2 rounded-xl border p-2 ${has ? 'border-leaf/40 bg-mist/50' : 'border-line bg-white'}`} data-testid={`clip-${key}`}>
-        <span className="w-16 font-black">{label}</span>
-        <span className="min-w-0 flex-1 text-xs text-ink/60">{has ? `${durationSec(p.clips[key]).toFixed(2)} 秒` : '尚未錄製'}</span>
+      <li key={key} className={`flex flex-wrap items-center gap-2 rounded-xl border p-2 ${has ? 'border-leaf/40 bg-mist/50' : 'border-line bg-white'}`} data-testid={`clip-${key}`}>
+        <span className="flex min-w-0 basis-full items-baseline gap-2 sm:basis-auto sm:flex-1"><span className="shrink-0 whitespace-nowrap font-black">{label}</span>
+        <span className="min-w-0 truncate text-xs text-ink/60">{has ? `${durationSec(p.clips[key]).toFixed(2)} 秒` : '尚未錄製'}</span></span>
+        <span className="flex w-full items-center gap-1.5 sm:w-auto">
         {on
-          ? <button className="btn bg-danger !min-h-11 !px-3 text-white" onClick={stop}><Square size={16} aria-hidden />停止錄音</button>
-          : <button className="btn btn-ghost !min-h-11 !px-3" disabled={!!rec || !sup.ok} onClick={() => start(key)}><Mic size={16} aria-hidden />{has ? '重新錄音' : '開始錄音'}</button>}
-        <button className="btn btn-ghost !min-h-11 !px-2.5" disabled={!has} onClick={() => play(key)} aria-label={`播放 ${label}`}><Play size={16} /></button>
+          ? <button className="btn bg-danger !min-h-11 min-w-0 flex-1 !px-2 whitespace-nowrap text-white sm:flex-none" onClick={stop}><Square size={16} aria-hidden />停止錄音</button>
+          : <button className="btn btn-ghost !min-h-11 min-w-0 flex-1 !px-2 whitespace-nowrap sm:flex-none" disabled={!!rec || !sup.ok} onClick={() => start(key)}><Mic size={16} aria-hidden />{has ? '重新錄音' : '開始錄音'}</button>}
+        <button className="btn btn-ghost !min-h-11 !px-2" disabled={!has} onClick={() => play(key)} aria-label={`播放 ${label}`}><Play size={16} /></button>
         <label className="btn btn-ghost !min-h-11 cursor-pointer !px-2.5" aria-label={`上傳 ${label}`}><Upload size={16} aria-hidden /><input type="file" accept="audio/*" className="hidden" onChange={(e) => void upload(key, e.target.files?.[0])} /></label>
-        <button className="btn btn-ghost !min-h-11 !px-2.5" disabled={!has} onClick={() => adjust(key)} title="套用目前音量" aria-label={`調整 ${label} 音量`}><Volume2 size={16} /></button>
-        <button className="btn btn-ghost !min-h-11 !px-2.5" disabled={!has} onClick={() => remove(key)} aria-label={`刪除 ${label}`}><Trash2 size={16} /></button>
+        <button className="btn btn-ghost !min-h-11 !px-2" disabled={!has} onClick={() => adjust(key)} title="套用目前音量" aria-label={`調整 ${label} 音量`}><Volume2 size={16} /></button>
+        <button className="btn btn-ghost !min-h-11 !px-2" disabled={!has} onClick={() => remove(key)} aria-label={`刪除 ${label}`}><Trash2 size={16} /></button>
+        </span>
       </li>
     )
   }

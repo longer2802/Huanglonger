@@ -133,12 +133,12 @@ test('真人錄音：15 個片段上傳後組合播報；語音包匯出後可�
     await v.getByTestId(`clip-${k}`).locator('input[type=file]').setInputFiles(wav)
     await expect(v.getByTestId(`clip-${k}`)).toContainText('秒')
   }
-  await expect(v.getByText('基本片段 15/15')).toBeVisible()
-  // 切到真人錄音模式並儲存
-  await v.getByRole('button', { name: '真人錄音' }).click()
-  await v.locator('select').first().selectOption({ label: '阿榮店長版（15/15）' })
-  await v.getByRole('button', { name: '儲存語音設定' }).click()
-  await expect(v.getByText('語音設定已儲存')).toBeVisible()
+  await expect(v.getByText(/基本片段 15\/15/)).toBeVisible()
+  // 點一下語音包就選用（自動切到真人錄音並儲存）
+  await v.getByTestId('pack-阿榮店長版').click()
+  await expect(v.getByText('已選用「阿榮店長版」')).toBeVisible()
+  await expect(v.getByTestId('pack-阿榮店長版')).toHaveAttribute('aria-pressed', 'true')
+  await expect(v.getByTestId('active-pack')).toContainText('阿榮店長版')
   // 看板用錄音播報（不是系統語音）
   const tv = await openTv(a)
   const ph = await openPhone(a)
@@ -157,7 +157,7 @@ test('真人錄音：15 個片段上傳後組合播報；語音包匯出後可�
   await w.goto('/voice')
   await w.locator('label:has-text("匯入語音包") input[type=file]').setInputFiles(file)
   await expect(w.getByText('已匯入「阿榮店長版」')).toBeVisible()
-  await expect(w.getByText('基本片段 15/15')).toBeVisible()
+  await expect(w.getByText(/基本片段 15\/15/)).toBeVisible()
   await a.close(); await b.close()
 })
 
