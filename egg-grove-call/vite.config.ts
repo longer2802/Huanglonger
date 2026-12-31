@@ -4,6 +4,14 @@ import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { execSync } from 'node:child_process'
 
+// Firebase App Hosting 建置時會自動提供 FIREBASE_WEBAPP_CONFIG（連結的網頁應用程式設定），
+// 這裡把它轉成 VITE_FIREBASE_*，就不用另外手動填環境變數；已手動填的值優先。
+try {
+  const fb = JSON.parse(process.env.FIREBASE_WEBAPP_CONFIG ?? '{}') as Record<string, string>
+  const map: Record<string, string> = { VITE_FIREBASE_API_KEY: 'apiKey', VITE_FIREBASE_AUTH_DOMAIN: 'authDomain', VITE_FIREBASE_DATABASE_URL: 'databaseURL', VITE_FIREBASE_PROJECT_ID: 'projectId', VITE_FIREBASE_APP_ID: 'appId' }
+  for (const [k, f] of Object.entries(map)) if (!process.env[k] && fb[f]) process.env[k] = fb[f]
+} catch { /* 格式不對就略過，改用手動填的環境變數 */ }
+
 const sha = (process.env.VERCEL_GIT_COMMIT_SHA ?? (() => { try { return execSync('git rev-parse HEAD').toString() } catch { return 'dev' } })()).trim().slice(0, 7)
 
 export default defineConfig({
