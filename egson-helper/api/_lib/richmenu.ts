@@ -1,6 +1,6 @@
 import { lineApi, liffUrl } from "./line.js";
 
-/** 6 格選單（2500×1686），圖片在 public/richmenu.png */
+/** 品牌橫幅（0–560，點了開首頁）＋ 6 格按鈕（兩排各 563 高），圖片在 public/richmenu.png，由 scripts/richmenu.py 產生 */
 const CELLS = [
   { label: "打卡", path: "/checkin" },
   { label: "請假", path: "/leave" },
@@ -11,6 +11,8 @@ const CELLS = [
 ];
 export const MENU_NAME = "egson-main";
 
+const BANNER = 560, ROW = 563;
+
 export function richMenuBody() {
   const xs = [0, 833, 1667], ws = [833, 834, 833];
   return {
@@ -18,10 +20,13 @@ export function richMenuBody() {
     selected: true,
     name: MENU_NAME,
     chatBarText: "艾格森小幫手",
-    areas: CELLS.map((c, i) => ({
-      bounds: { x: xs[i % 3], y: i < 3 ? 0 : 843, width: ws[i % 3], height: 843 },
-      action: { type: "uri", label: c.label, uri: liffUrl(c.path) },
-    })),
+    areas: [
+      { bounds: { x: 0, y: 0, width: 2500, height: BANNER }, action: { type: "uri", label: "首頁", uri: liffUrl("/") } },
+      ...CELLS.map((c, i) => ({
+        bounds: { x: xs[i % 3], y: i < 3 ? BANNER : BANNER + ROW, width: ws[i % 3], height: ROW },
+        action: { type: "uri", label: c.label, uri: liffUrl(c.path) },
+      })),
+    ],
   };
 }
 
