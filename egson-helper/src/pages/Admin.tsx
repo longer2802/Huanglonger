@@ -1,0 +1,559 @@
+import { useEffect, useState, useCallback, type ReactNode } from "react";
+import { Check, X, Plus, Download, MapPin, Pencil, Trash2, ChevronLeft, ChevronRight } from "lucide-react";
+import type { Me } from "../App";
+import { api, getPosition } from "../api";
+import { Page, Spinner, ErrorBox, LEAVE_STATUS, FLAG, span, md, wd, thisMonth, shiftMonth, useToast } from "../ui";
+import { CAT } from "./Articles";
+
+type Emp = { id: string; name: string; phone: string; line_name: string; role: string; status: string; store_id: string | null; shift_id: string | null; store_name: string | null; shift_name: string | null };
+type Shift = { id: string; store_id: string; name: string; start_time: string; end_time: string; grace_min: number; active: boolean };
+type Store = { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number; active: boolean; shifts: Shift[] };
+type Lv = { id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string };
+
+const TABS = [
+  ["leaves", "假單"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "制度・獎勵"], ["settings", "設定"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+const ROLE = { owner: "老闆", manager: "店長", staff: "員工" } as Record<string, string>;
+const STATUS = { pending: "待開通", active: "在職", inactive: "停用" } as Record<string, string>;
+
+function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [data, setData] = useState<T | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => {
+    setErr("");
+    fn().then(setData).catch((e) => setErr(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  useEffect(() => { setData(null); load(); }, [load]);
+  return { data, err, load };
+}
+
+export default function Admin({ me, reload }: { me: Me; reload: () => void }) {
+  const e = me.employee!;
+  const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get("tab") as Tab) || "leaves");
+  if (e.role !== "owner" && e.role !== "manager") return <Page title="店長後台"><ErrorBox text="只有店長或老闆可以使用店長後台" /></Page>;
+  return (
+    <Page title="店長後台">
+      <div className="-mx-4 -mt-4 flex gap-1 overflow-x-auto border-b border-[var(--line)] bg-white px-2 [scrollbar-width:none]">
+        {TABS.map(([k, label]) => (
+          <button key={k} onClick={() => setTab(k)} className={`shrink-0 border-b-2 px-3 py-3 text-sm font-semibold ${tab === k ? "border-[var(--brand)] text-[var(--brand)]" : "border-transparent text-[var(--mute)]"}`}>
+            {label}{k === "leaves" && me.pending?.leaves ? <span className="chip ml-1 bg-red-600 text-white">{me.pending.leaves}</span> : null}
+            {k === "employees" && me.pending?.employees ? <span className="chip ml-1 bg-red-600 text-white">{me.pending.employees}</span> : null}
+          </button>
+        ))}
+      </div>
+      {tab === "leaves" && <Leaves me={me} onChange={reload} />}
+      {tab === "employees" && <Employees me={me} onChange={reload} />}
+      {tab === "report" && <Report me={me} />}
+      {tab === "stores" && <Stores />}
+      {tab === "articles" && <ArticlesAdmin />}
+      {tab === "settings" && <Settings me={me} reload={reload} />}
+    </Page>
+  );
+}
+
+const Modal = ({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) => (
+  <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+    <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl bg-white p-4 pb-8 sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+      <div className="mb-3 flex items-center"><h3 className="flex-1 text-lg font-bold">{title}</h3><button className="h-11 w-11" onClick={onClose} aria-label="關閉"><X className="mx-auto" /></button></div>
+      <div className="space-y-3">{children}</div>
+    </div>
+  </div>
+);
+
+// ---------------- 假單 ----------------
+function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
+  const toast = useToast();
+  const pending = useLoad(() => api<Lv[]>("listLeaves", { status: "pending" }), []);
+  const [month, setMonth] = useState(thisMonth(me.today));
+  const all = useLoad(() => api<Lv[]>("listLeaves", { month }), [month]);
+  const [busy, setBusy] = useState("");
+  const [adding, setAdding] = useState(false);
+  const review = async (id: string, decision: "approve" | "reject") => {
+    const note = decision === "reject" ? prompt("不核准的原因（會通知員工，可留空）") : "";
+    if (note === null) return;
+    setBusy(id);
+    try {
+      const r = await api("reviewLeave", { id, decision, note });
+      toast(`已${decision === "approve" ? "核准" : "退回"}${r.notified ? "，已通知員工" : "（通知員工失敗，請另外告知）"}`, r.notified ? "ok" : "err");
+      pending.load(); all.load(); onChange();
+    } catch (e) {
+      toast((e as Error).message, "err");
+      pending.load();
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <>
+      <button className="btn-accent w-full" onClick={() => setAdding(true)}><Plus size={18} />幫員工登記臨時假</button>
+      <h2 className="font-bold">待審核</h2>
+      {pending.err && <ErrorBox text={pending.err} retry={pending.load} />}
+      {!pending.data ? !pending.err && <Spinner /> : pending.data.length === 0 ? <div className="card text-center text-[var(--mute)]">沒有待審核的假單</div> : pending.data.map((l) => (
+        <div key={l.id} className="card space-y-2">
+          <div className="flex items-center gap-2"><b>{l.employee_name}</b>・{l.type_name}</div>
+          <div className="text-sm">{span(l)}</div>
+          {l.reason && <div className="text-sm text-[var(--mute)]">原因：{l.reason}</div>}
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn-primary" disabled={busy === l.id} onClick={() => review(l.id, "approve")}><Check size={18} />核准</button>
+            <button className="btn-ghost" disabled={busy === l.id} onClick={() => review(l.id, "reject")}><X size={18} />不核准</button>
+          </div>
+        </div>
+      ))}
+      <div className="flex items-center justify-between pt-2">
+        <h2 className="font-bold">{month.replace("-", "/")} 全部假單</h2>
+        <MonthNav month={month} setMonth={setMonth} />
+      </div>
+      {all.err && <ErrorBox text={all.err} retry={all.load} />}
+      {!all.data ? !all.err && <Spinner /> : all.data.length === 0 ? <div className="card text-center text-[var(--mute)]">這個月沒有假單</div> : (
+        <div className="card divide-y divide-[var(--line)] p-0">
+          {all.data.map((l) => (
+            <div key={l.id} className="px-4 py-3 text-sm">
+              <div className="flex items-center gap-2"><b>{l.employee_name}</b>{l.type_name}{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}<span className={`chip ml-auto ${LEAVE_STATUS[l.status]?.cls}`}>{LEAVE_STATUS[l.status]?.text}</span></div>
+              <div className="text-[var(--mute)]">{span(l)}{l.reviewer_name ? `・審核 ${l.reviewer_name}` : ""}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {adding && <UrgentLeave me={me} onClose={() => setAdding(false)} onDone={() => { setAdding(false); all.load(); }} />}
+    </>
+  );
+}
+
+function UrgentLeave({ me, onClose, onDone }: { me: Me; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const emps = useLoad(() => api<Emp[]>("listEmployees"), []);
+  const types = me.leaveTypes.filter((t) => t.active);
+  const [f, setF] = useState({ employee_id: "", type_id: types[0]?.id ?? "", start_date: me.today, end_date: me.today, partial: false, start_time: "10:00", end_time: "14:00", reason: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v, ...(k === "start_date" && (v as string) > p.end_date ? { end_date: v as string } : {}) }));
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try {
+      const r = await api("createLeaveFor", { ...f, end_date: f.partial ? f.start_date : f.end_date, start_time: f.partial ? f.start_time : null, end_time: f.partial ? f.end_time : null });
+      toast(r.notified ? "已登記並通知員工" : "已登記（通知員工失敗）", r.notified ? "ok" : "err");
+      onDone();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="幫員工登記臨時假" onClose={onClose}>
+      <p className="text-sm text-[var(--mute)]">員工已親自說明原因後才登記。登記後直接算核准，不到 {me.notice} 天的會標示「臨時」。</p>
+      <div><label className="label">員工</label>
+        <select className="input" value={f.employee_id} onChange={(e) => set("employee_id", e.target.value)}>
+          <option value="">請選擇</option>
+          {emps.data?.filter((x) => x.status === "active").map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+      </div>
+      <div><label className="label">假別</label>
+        <select className="input" value={f.type_id} onChange={(e) => set("type_id", e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      </div>
+      <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="h-5 w-5" checked={f.partial} onChange={(e) => set("partial", e.target.checked)} />只請幾個小時</label>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="label">{f.partial ? "日期" : "開始"}</label><input type="date" className="input" value={f.start_date} onChange={(e) => set("start_date", e.target.value)} /></div>
+        {f.partial ? (
+          <div className="grid grid-cols-2 gap-1">
+            <div><label className="label">從</label><input type="time" className="input px-1" value={f.start_time} onChange={(e) => set("start_time", e.target.value)} /></div>
+            <div><label className="label">到</label><input type="time" className="input px-1" value={f.end_time} onChange={(e) => set("end_time", e.target.value)} /></div>
+          </div>
+        ) : <div><label className="label">結束</label><input type="date" className="input" min={f.start_date} value={f.end_date} onChange={(e) => set("end_date", e.target.value)} /></div>}
+      </div>
+      <div><label className="label">員工說明的原因（必填）</label><textarea className="input min-h-20 py-2" maxLength={300} value={f.reason} onChange={(e) => set("reason", e.target.value)} /></div>
+      {err && <ErrorBox text={err} />}
+      <button className="btn-primary w-full" disabled={busy || !f.employee_id || !f.reason.trim()} onClick={submit}>{busy ? "登記中…" : "登記並通知員工"}</button>
+    </Modal>
+  );
+}
+
+// ---------------- 員工 ----------------
+function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
+  const toast = useToast();
+  const emps = useLoad(() => api<Emp[]>("listEmployees"), []);
+  const stores = useLoad(() => api<Store[]>("listStores"), []);
+  const [edit, setEdit] = useState<Emp | null>(null);
+  const [busy, setBusy] = useState(false);
+  const isOwner = me.employee!.role === "owner";
+  const save = async () => {
+    if (!edit) return;
+    setBusy(true);
+    try {
+      const r = await api("updateEmployee", edit);
+      toast(r.notified ? "已儲存，已通知員工帳號開通" : "已儲存");
+      setEdit(null); emps.load(); onChange();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const store = stores.data?.find((s) => s.id === edit?.store_id);
+  return (
+    <>
+      {emps.err && <ErrorBox text={emps.err} retry={emps.load} />}
+      {!emps.data ? !emps.err && <Spinner /> : emps.data.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有員工綁定。請員工加官方帳號好友後，從選單完成綁定。</div> : (
+        <div className="card divide-y divide-[var(--line)] p-0">
+          {emps.data.map((x) => (
+            <button key={x.id} className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => setEdit({ ...x })}>
+              <div className="flex-1">
+                <div className="flex items-center gap-2 font-semibold">{x.name}<span className="text-xs font-normal text-[var(--mute)]">{ROLE[x.role]}</span></div>
+                <div className="text-xs text-[var(--mute)]">{x.store_name ?? "未指派店面"}{x.shift_name ? `・${x.shift_name}` : ""}{x.line_name && x.line_name !== x.name ? `・LINE：${x.line_name}` : ""}</div>
+              </div>
+              <span className={`chip ${x.status === "pending" ? "bg-red-600 text-white" : x.status === "active" ? "bg-emerald-100 text-emerald-800" : "bg-gray-200 text-gray-600"}`}>{STATUS[x.status]}</span>
+              <Pencil size={16} className="text-[var(--mute)]" />
+            </button>
+          ))}
+        </div>
+      )}
+      {edit && (
+        <Modal title={`編輯 ${edit.name}`} onClose={() => setEdit(null)}>
+          <div><label className="label">姓名</label><input className="input" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></div>
+          <div><label className="label">手機</label><input className="input" value={edit.phone} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} /></div>
+          <div><label className="label">狀態</label>
+            <select className="input" value={edit.status} onChange={(e) => setEdit({ ...edit, status: e.target.value })}>
+              <option value="pending">待開通</option><option value="active">在職（開通）</option><option value="inactive">停用（離職）</option>
+            </select>
+          </div>
+          <div><label className="label">店面</label>
+            <select className="input" value={edit.store_id ?? ""} onChange={(e) => setEdit({ ...edit, store_id: e.target.value || null, shift_id: null })}>
+              <option value="">未指派</option>{stores.data?.filter((s) => s.active).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div><label className="label">班別</label>
+            <select className="input" value={edit.shift_id ?? ""} onChange={(e) => setEdit({ ...edit, shift_id: e.target.value || null })} disabled={!store}>
+              <option value="">{store ? "不指定（不判斷遲到早退）" : "請先選店面"}</option>
+              {store?.shifts.filter((h) => h.active).map((h) => <option key={h.id} value={h.id}>{h.name} {h.start_time}–{h.end_time}</option>)}
+            </select>
+          </div>
+          {isOwner && (
+            <div><label className="label">權限</label>
+              <select className="input" value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })}>
+                <option value="staff">員工</option><option value="manager">店長（可審假、管理員工）</option><option value="owner">老闆（全部權限）</option>
+              </select>
+            </div>
+          )}
+          <button className="btn-primary w-full" disabled={busy} onClick={save}>{busy ? "儲存中…" : "儲存"}</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+// ---------------- 出勤報表 ----------------
+type Rep = {
+  month: string; first: string; last: string;
+  employees: { id: string; name: string; status: string; store_name: string | null; shift_name: string | null }[];
+  records: { employee_id: string; kind: string; time: string; work_date: string; flag: string; note: string; distance_m: number | null; created_by_name: string | null }[];
+  leaves: { employee_id: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; urgent: boolean; type_name: string }[];
+};
+function MonthNav({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
+  return (
+    <div className="flex items-center gap-1">
+      <button className="btn-ghost h-9 min-h-9 w-9 p-0" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="上個月"><ChevronLeft size={18} /></button>
+      <span className="w-20 text-center text-sm font-semibold">{month.replace("-", "/")}</span>
+      <button className="btn-ghost h-9 min-h-9 w-9 p-0" onClick={() => setMonth(shiftMonth(month, 1))} aria-label="下個月"><ChevronRight size={18} /></button>
+    </div>
+  );
+}
+
+function csvCell(v: unknown) {
+  let s = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // 避免 Excel 公式注入
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function Report({ me }: { me: Me }) {
+  const toast = useToast();
+  const [month, setMonth] = useState(thisMonth(me.today));
+  const rep = useLoad(() => api<Rep>("report", { month }), [month]);
+  const [sel, setSel] = useState<string | null>(null);
+  const [manual, setManual] = useState(false);
+  const d = rep.data;
+  const stat = (id: string) => {
+    const rs = d!.records.filter((r) => r.employee_id === id);
+    return {
+      days: new Set(rs.filter((r) => r.kind === "in").map((r) => r.work_date)).size,
+      late: rs.filter((r) => r.flag === "late").length, early: rs.filter((r) => r.flag === "early").length,
+      manual: rs.filter((r) => r.flag === "manual").length, leaves: d!.leaves.filter((l) => l.employee_id === id).length,
+    };
+  };
+  const exportCsv = () => {
+    if (!d) return;
+    const rows = [["員工", "日期", "星期", "上班", "下班", "狀態", "備註"]];
+    for (const e of d.employees) {
+      const rs = d.records.filter((r) => r.employee_id === e.id);
+      for (const day of [...new Set(rs.map((r) => r.work_date))].sort()) {
+        const ins = rs.filter((r) => r.work_date === day && r.kind === "in"), outs = rs.filter((r) => r.work_date === day && r.kind === "out");
+        const flags = [...ins, ...outs].map((r) => FLAG[r.flag]?.text).filter((t) => t !== "準時");
+        rows.push([e.name, day, wd(day), ins.map((r) => r.time).join(" "), outs.map((r) => r.time).join(" "), flags.join("、") || "準時", [...ins, ...outs].map((r) => r.note).filter(Boolean).join("；")]);
+      }
+      for (const l of d.leaves.filter((x) => x.employee_id === e.id)) rows.push([e.name, l.start_date, wd(l.start_date), "", "", `${l.type_name}${l.urgent ? "（臨時）" : ""}`, span(l)]);
+    }
+    const blob = new Blob(["\uFEFF" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `艾格森出勤_${d.month}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("已產生 CSV。LINE 內建瀏覽器若無法下載，請用電腦開啟後台下載");
+  };
+  const emp = d?.employees.find((e) => e.id === sel);
+  return (
+    <>
+      <div className="flex items-center justify-between"><MonthNav month={month} setMonth={setMonth} />
+        <button className="btn-ghost min-h-9 px-3 text-sm" disabled={!d} onClick={exportCsv}><Download size={16} />匯出 Excel</button>
+      </div>
+      <button className="btn-ghost w-full" onClick={() => setManual(true)}><Plus size={18} />補登打卡</button>
+      {rep.err && <ErrorBox text={rep.err} retry={rep.load} />}
+      {!d ? !rep.err && <Spinner /> : (
+        <div className="card overflow-x-auto p-0">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b border-[var(--line)] text-left text-xs text-[var(--mute)]"><th className="p-3">員工</th><th>出勤</th><th>遲到</th><th>早退</th><th>補登</th><th>請假</th></tr></thead>
+            <tbody>
+              {d.employees.map((e) => { const s = stat(e.id); return (
+                <tr key={e.id} className="border-b border-[var(--line)] last:border-0 active:bg-black/5" onClick={() => setSel(e.id)}>
+                  <td className="p-3 font-semibold">{e.name}{e.status === "inactive" && <span className="ml-1 text-xs text-[var(--mute)]">停用</span>}</td>
+                  <td>{s.days}</td><td className={s.late ? "font-bold text-orange-600" : ""}>{s.late}</td><td className={s.early ? "font-bold text-orange-600" : ""}>{s.early}</td><td>{s.manual}</td><td>{s.leaves}</td>
+                </tr>); })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {emp && d && (
+        <Modal title={`${emp.name}・${d.month.replace("-", "/")}`} onClose={() => setSel(null)}>
+          {d.leaves.filter((l) => l.employee_id === emp.id).map((l, i) => <div key={i} className="rounded-xl bg-amber-50 p-2 text-sm">{l.type_name}{l.urgent ? "（臨時）" : ""}：{span(l)}</div>)}
+          <div className="divide-y divide-[var(--line)]">
+            {[...new Set(d.records.filter((r) => r.employee_id === emp.id).map((r) => r.work_date))].sort().map((day) => (
+              <div key={day} className="py-2 text-sm">
+                <div className="font-semibold">{md(day)}（{wd(day)}）</div>
+                {d.records.filter((r) => r.employee_id === emp.id && r.work_date === day).map((r, i) => (
+                  <div key={i} className="flex flex-wrap items-center gap-2 tabular-nums">
+                    {r.kind === "in" ? "上班" : "下班"} {r.time}<span className={`chip ${FLAG[r.flag]?.cls}`}>{FLAG[r.flag]?.text}</span>
+                    {r.distance_m != null && <span className="text-xs text-[var(--mute)]">距店 {r.distance_m}m</span>}
+                    {r.note && <span className="text-xs text-[var(--mute)]">{r.note}（{r.created_by_name}）</span>}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {manual && d && <ManualPunch me={me} emps={d.employees} onClose={() => setManual(false)} onDone={() => { setManual(false); rep.load(); }} />}
+    </>
+  );
+}
+
+function ManualPunch({ me, emps, onClose, onDone }: { me: Me; emps: Rep["employees"]; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ employee_id: "", kind: "in", date: me.today, time: "10:00", note: "" });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try { await api("addManualAttendance", f); toast("已補登"); onDone(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="補登打卡" onClose={onClose}>
+      <select className="input" value={f.employee_id} onChange={(e) => setF({ ...f, employee_id: e.target.value })}>
+        <option value="">選擇員工</option>{emps.filter((e) => e.status === "active").map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+      </select>
+      <div className="grid grid-cols-2 gap-2">{(["in", "out"] as const).map((k) => (
+        <button key={k} className={f.kind === k ? "btn-primary" : "btn-ghost"} onClick={() => setF({ ...f, kind: k })}>{k === "in" ? "上班" : "下班"}</button>
+      ))}</div>
+      <div className="grid grid-cols-2 gap-3">
+        <input type="date" className="input" max={me.today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
+        <input type="time" className="input" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
+      </div>
+      <input className="input" placeholder="補登原因（必填，例如：手機沒電）" maxLength={200} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
+      {err && <ErrorBox text={err} />}
+      <button className="btn-primary w-full" disabled={busy || !f.employee_id || !f.note.trim()} onClick={submit}>補登</button>
+      <p className="text-xs text-[var(--mute)]">補登紀錄會標示「補登」，並記下是誰補登的。</p>
+    </Modal>
+  );
+}
+
+// ---------------- 店面與班別 ----------------
+function Stores() {
+  const toast = useToast();
+  const stores = useLoad(() => api<Store[]>("listStores"), []);
+  const [s, setS] = useState<Partial<Store> | null>(null);
+  const [h, setH] = useState<Partial<Shift> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const locate = async () => {
+    setBusy(true);
+    try {
+      const p = await getPosition();
+      setS((cur) => ({ ...cur, lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }));
+      toast(`已取得目前位置（誤差約 ${Math.round(p.coords.accuracy)} 公尺）`, p.coords.accuracy > 50 ? "err" : "ok");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveStore = async () => {
+    setBusy(true);
+    try { await api("saveStore", s!); toast("店面已儲存"); setS(null); stores.load(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  const saveShift = async () => {
+    setBusy(true);
+    try { await api("saveShift", h!); toast("班別已儲存"); setH(null); stores.load(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <button className="btn-primary w-full" onClick={() => setS({ name: "", address: "", radius_m: 100, active: true })}><Plus size={18} />新增店面</button>
+      {stores.err && <ErrorBox text={stores.err} retry={stores.load} />}
+      {!stores.data ? !stores.err && <Spinner /> : stores.data.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有店面。新增店面後，到店裡按「用我現在的位置」設定打卡位置。</div> : stores.data.map((st) => (
+        <div key={st.id} className={`card space-y-2 ${st.active ? "" : "opacity-60"}`}>
+          <div className="flex items-center gap-2">
+            <b className="flex-1">{st.name}{!st.active && "（停用）"}</b>
+            <button className="btn-ghost min-h-9 px-3 text-sm" onClick={() => setS({ ...st })}><Pencil size={14} />編輯</button>
+          </div>
+          <div className="text-sm text-[var(--mute)]">{st.address || "（未填地址）"}</div>
+          <div className={`flex items-center gap-1 text-sm ${st.lat == null ? "font-semibold text-red-600" : "text-[var(--mute)]"}`}>
+            <MapPin size={14} />{st.lat == null ? "尚未設定打卡位置，員工還不能打卡" : `打卡範圍 ${st.radius_m} 公尺`}
+          </div>
+          <div className="space-y-1 border-t border-[var(--line)] pt-2">
+            {st.shifts.map((x) => (
+              <button key={x.id} className={`flex w-full items-center gap-2 text-left text-sm ${x.active ? "" : "opacity-50"}`} onClick={() => setH({ ...x })}>
+                <span className="font-semibold">{x.name}</span>{x.start_time}–{x.end_time}<span className="text-xs text-[var(--mute)]">寬限 {x.grace_min} 分</span>{!x.active && "（停用）"}<Pencil size={12} className="ml-auto text-[var(--mute)]" />
+              </button>
+            ))}
+            <button className="text-sm font-semibold text-[var(--brand)]" onClick={() => setH({ store_id: st.id, name: "", start_time: "10:00", end_time: "19:00", grace_min: 5, active: true })}>＋ 新增班別</button>
+          </div>
+        </div>
+      ))}
+      {s && (
+        <Modal title={s.id ? "編輯店面" : "新增店面"} onClose={() => setS(null)}>
+          <div><label className="label">店名</label><input className="input" value={s.name ?? ""} onChange={(e) => setS({ ...s, name: e.target.value })} /></div>
+          <div><label className="label">地址（顯示用）</label><input className="input" value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value })} /></div>
+          <div className="rounded-xl bg-[var(--bg)] p-3">
+            <div className="label">打卡位置</div>
+            <div className="mb-2 text-sm">{s.lat != null ? `緯度 ${s.lat}、經度 ${s.lng}` : "尚未設定"}</div>
+            <button className="btn-ghost w-full" disabled={busy} onClick={locate}><MapPin size={16} />{busy ? "定位中…" : "用我現在的位置（請人在店裡按）"}</button>
+            <details className="mt-2 text-sm"><summary className="text-[var(--mute)]">手動輸入座標</summary>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <input className="input" inputMode="decimal" placeholder="緯度" value={s.lat ?? ""} onChange={(e) => setS({ ...s, lat: e.target.value === "" ? null : Number(e.target.value) })} />
+                <input className="input" inputMode="decimal" placeholder="經度" value={s.lng ?? ""} onChange={(e) => setS({ ...s, lng: e.target.value === "" ? null : Number(e.target.value) })} />
+              </div>
+              <p className="mt-1 text-xs text-[var(--mute)]">Google 地圖長按店面位置，可看到「緯度, 經度」。</p>
+            </details>
+          </div>
+          <div><label className="label">打卡範圍（公尺，建議 50–150）</label><input type="number" className="input" min={20} max={1000} value={s.radius_m ?? 100} onChange={(e) => setS({ ...s, radius_m: Number(e.target.value) })} /></div>
+          {s.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={s.active !== false} onChange={(e) => setS({ ...s, active: e.target.checked })} />營業中（取消勾選＝停用）</label>}
+          <button className="btn-primary w-full" disabled={busy || !s.name?.trim()} onClick={saveStore}>儲存店面</button>
+        </Modal>
+      )}
+      {h && (
+        <Modal title={h.id ? "編輯班別" : "新增班別"} onClose={() => setH(null)}>
+          <div><label className="label">班別名稱</label><input className="input" placeholder="例如：早班、正常班" value={h.name ?? ""} onChange={(e) => setH({ ...h, name: e.target.value })} /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="label">上班</label><input type="time" className="input" value={h.start_time} onChange={(e) => setH({ ...h, start_time: e.target.value })} /></div>
+            <div><label className="label">下班</label><input type="time" className="input" value={h.end_time} onChange={(e) => setH({ ...h, end_time: e.target.value })} /></div>
+          </div>
+          <div><label className="label">遲到寬限（分鐘）</label><input type="number" className="input" min={0} max={120} value={h.grace_min} onChange={(e) => setH({ ...h, grace_min: Number(e.target.value) })} /></div>
+          {h.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={h.active !== false} onChange={(e) => setH({ ...h, active: e.target.checked })} />使用中</label>}
+          <button className="btn-primary w-full" disabled={busy || !h.name?.trim()} onClick={saveShift}>儲存班別</button>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+// ---------------- 制度・獎勵文章 ----------------
+type Art = { id?: string; category: "rules" | "rewards"; title: string; body: string; pinned: boolean; published: boolean };
+function ArticlesAdmin() {
+  const toast = useToast();
+  const [cat, setCat] = useState<"rules" | "rewards">("rules");
+  const list = useLoad(() => api<(Art & { id: string })[]>("listArticles", { category: cat, all: true }), [cat]);
+  const [a, setA] = useState<Art | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await api("saveArticle", a!); toast("已儲存"); setA(null); list.load(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  const del = async () => {
+    if (!a?.id || !confirm(`確定刪除「${a.title}」？`)) return;
+    try { await api("deleteArticle", { id: a.id }); toast("已刪除"); setA(null); list.load(); } catch (e) { toast((e as Error).message, "err"); }
+  };
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-2">{(["rules", "rewards"] as const).map((k) => (
+        <button key={k} className={cat === k ? "btn-primary" : "btn-ghost"} onClick={() => setCat(k)}>{CAT[k]}</button>
+      ))}</div>
+      <button className="btn-ghost w-full" onClick={() => setA({ category: cat, title: "", body: "", pinned: false, published: true })}><Plus size={18} />新增{CAT[cat]}</button>
+      {list.err && <ErrorBox text={list.err} retry={list.load} />}
+      {!list.data ? !list.err && <Spinner /> : list.data.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有內容</div> : (
+        <div className="card divide-y divide-[var(--line)] p-0">
+          {list.data.map((x) => (
+            <button key={x.id} className="flex w-full items-center gap-2 px-4 py-3 text-left" onClick={() => setA({ ...x })}>
+              <span className="flex-1 font-semibold">{x.pinned && "📌 "}{x.title}</span>
+              {!x.published && <span className="chip bg-gray-200 text-gray-600">草稿</span>}<Pencil size={14} className="text-[var(--mute)]" />
+            </button>
+          ))}
+        </div>
+      )}
+      {a && (
+        <Modal title={a.id ? "編輯" : `新增${CAT[a.category]}`} onClose={() => setA(null)}>
+          <input className="input" placeholder="標題，例如：請假規定、本月業績獎金" maxLength={60} value={a.title} onChange={(e) => setA({ ...a, title: e.target.value })} />
+          <textarea className="input min-h-64 py-2 leading-relaxed" placeholder="內容（純文字，換行會保留）" maxLength={5000} value={a.body} onChange={(e) => setA({ ...a, body: e.target.value })} />
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={a.pinned} onChange={(e) => setA({ ...a, pinned: e.target.checked })} />置頂</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-5 w-5" checked={a.published} onChange={(e) => setA({ ...a, published: e.target.checked })} />發布給員工看（不勾＝草稿）</label>
+          <button className="btn-primary w-full" disabled={busy || !a.title.trim()} onClick={save}>儲存</button>
+          {a.id && <button className="btn w-full text-red-600" onClick={del}><Trash2 size={16} />刪除</button>}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+// ---------------- 設定 ----------------
+function Settings({ me, reload }: { me: Me; reload: () => void }) {
+  const toast = useToast();
+  const isOwner = me.employee!.role === "owner";
+  const [days, setDays] = useState(me.notice);
+  const [newType, setNewType] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try { await fn(); toast(ok); reload(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <div className="card space-y-3">
+        <div className="font-bold">假別</div>
+        <div className="flex flex-wrap gap-2">
+          {me.leaveTypes.map((t) => (
+            <button key={t.id} className={`chip px-3 py-2 text-sm ${t.active ? "bg-[var(--brand)]/10 text-[var(--brand)]" : "bg-gray-100 text-gray-400 line-through"}`}
+              onClick={() => run(() => api("saveLeaveType", { ...t, active: !t.active }), t.active ? `已停用「${t.name}」` : `已啟用「${t.name}」`)}>{t.name}</button>
+          ))}
+        </div>
+        <p className="text-xs text-[var(--mute)]">點一下可以停用／啟用。停用的假別員工就看不到。</p>
+        <div className="flex gap-2">
+          <input className="input" placeholder="新增假別" value={newType} maxLength={20} onChange={(e) => setNewType(e.target.value)} />
+          <button className="btn-primary shrink-0" disabled={busy || !newType.trim()} onClick={() => run(async () => { await api("saveLeaveType", { name: newType }); setNewType(""); }, "已新增假別")}>新增</button>
+        </div>
+      </div>
+      {isOwner && (
+        <>
+          <div className="card space-y-3">
+            <div className="font-bold">請假需提前幾天</div>
+            <div className="flex gap-2">
+              <input type="number" className="input" min={0} max={60} value={days} onChange={(e) => setDays(Number(e.target.value))} />
+              <button className="btn-primary shrink-0" disabled={busy} onClick={() => run(() => api("saveSettings", { leave_notice_days: days }), "已更新")}>儲存</button>
+            </div>
+          </div>
+          <div className="card space-y-3">
+            <div className="font-bold">LINE 圖文選單</div>
+            <p className="text-sm text-[var(--mute)]">建立官方帳號下方的 6 格選單（打卡、請假、我的紀錄、制度規範、獎勵活動、更多功能）。會取代官方帳號後台設定的選單；改用小幫手選單後，請不要再到官方帳號後台建立「圖文選單」。</p>
+            <button className="btn-primary w-full" disabled={busy} onClick={() => confirm("要建立並套用小幫手的圖文選單嗎？") && run(() => api("setupRichMenu"), "圖文選單已套用，關掉聊天室再打開就會看到")}>建立／更新圖文選單</button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

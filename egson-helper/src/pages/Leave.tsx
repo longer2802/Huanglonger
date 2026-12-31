@@ -1,0 +1,97 @@
+import { useEffect, useState } from "react";
+import type { Me } from "../App";
+import { api, ApiError } from "../api";
+import { Page, ErrorBox, Spinner, LEAVE_STATUS, span, md, useToast } from "../ui";
+
+type L = { id: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; review_note: string };
+const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+export default function Leave({ me }: { me: Me }) {
+  const toast = useToast();
+  const minDate = addDays(me.today, me.notice);
+  const types = me.leaveTypes.filter((t) => t.active);
+  const [f, setF] = useState({ type_id: types[0]?.id ?? "", start_date: minDate, end_date: minDate, partial: false, start_time: "10:00", end_time: "14:00", reason: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<{ text: string; code: string } | null>(null);
+  const [list, setList] = useState<L[] | null>(null);
+  const loadList = () => api<L[]>("myLeaves").then(setList).catch(() => setList([]));
+  useEffect(() => { loadList(); }, []);
+  const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v, ...(k === "start_date" && (v as string) > p.end_date ? { end_date: v as string } : {}) }));
+
+  const submit = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api("applyLeave", { type_id: f.type_id, start_date: f.start_date, end_date: f.partial ? f.start_date : f.end_date,
+        start_time: f.partial ? f.start_time : null, end_time: f.partial ? f.end_time : null, reason: f.reason });
+      toast(r.notified.sent ? "已送出，已通知店長審核" : "已送出（通知店長失敗，請另外告知店長）", r.notified.sent ? "ok" : "err");
+      setF((p) => ({ ...p, reason: "" }));
+      loadList();
+    } catch (e) {
+      setErr({ text: (e as Error).message, code: e instanceof ApiError ? e.code : "" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancel = async (id: string) => {
+    if (!confirm("確定要取消這張假單？")) return;
+    try {
+      await api("cancelLeave", { id });
+      toast("已取消");
+      loadList();
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  };
+
+  return (
+    <Page title="請假">
+      <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+        請假需<b>提前 {me.notice} 天</b>申請（最早可請 {md(minDate)} 以後的假）。<br />
+        臨時請假（不到 {me.notice} 天）請<b>親自向店長說明原因</b>，由店長幫你登記。
+      </div>
+      <div className="card space-y-4">
+        <div>
+          <label className="label">假別</label>
+          <div className="flex flex-wrap gap-2">
+            {types.map((t) => (
+              <button key={t.id} onClick={() => set("type_id", t.id)}
+                className={`rounded-full border px-3 py-2 text-sm font-semibold ${f.type_id === t.id ? "border-[var(--brand)] bg-[var(--brand)] text-white" : "border-[var(--line)] bg-white"}`}>{t.name}</button>
+            ))}
+          </div>
+        </div>
+        <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="h-5 w-5" checked={f.partial} onChange={(e) => set("partial", e.target.checked)} />只請幾個小時</label>
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className="label">{f.partial ? "日期" : "開始日期"}</label><input type="date" className="input" min={minDate} value={f.start_date} onChange={(e) => set("start_date", e.target.value)} /></div>
+          {f.partial ? (
+            <div className="grid grid-cols-2 gap-1">
+              <div><label className="label">從</label><input type="time" className="input px-1" value={f.start_time} onChange={(e) => set("start_time", e.target.value)} /></div>
+              <div><label className="label">到</label><input type="time" className="input px-1" value={f.end_time} onChange={(e) => set("end_time", e.target.value)} /></div>
+            </div>
+          ) : (
+            <div><label className="label">結束日期</label><input type="date" className="input" min={f.start_date} value={f.end_date} onChange={(e) => set("end_date", e.target.value)} /></div>
+          )}
+        </div>
+        <div><label className="label">原因（選填，最多 300 字）</label><textarea className="input min-h-20 py-2" maxLength={300} value={f.reason} onChange={(e) => set("reason", e.target.value)} /></div>
+        {err && <ErrorBox text={err.text} />}
+        <button className="btn-primary w-full" disabled={busy || !f.type_id} onClick={submit}>{busy ? "送出中…" : "送出請假申請"}</button>
+      </div>
+
+      <h2 className="px-1 pt-2 font-bold">我的假單</h2>
+      {!list ? <Spinner /> : list.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有請假紀錄</div> : list.map((l) => (
+        <div key={l.id} className="card space-y-1">
+          <div className="flex items-center gap-2">
+            <b>{l.type_name}</b>{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}
+            <span className={`chip ml-auto ${LEAVE_STATUS[l.status]?.cls}`}>{LEAVE_STATUS[l.status]?.text}</span>
+          </div>
+          <div className="text-sm">{span(l)}</div>
+          {l.reason && <div className="text-sm text-[var(--mute)]">原因：{l.reason}</div>}
+          {l.reviewer_name && <div className="text-xs text-[var(--mute)]">審核：{l.reviewer_name}{l.review_note ? `・${l.review_note}` : ""}</div>}
+          {(l.status === "pending" || (l.status === "approved" && l.start_date > me.today)) && (
+            <button className="text-sm font-semibold text-red-600" onClick={() => cancel(l.id)}>取消假單</button>
+          )}
+        </div>
+      ))}
+    </Page>
+  );
+}

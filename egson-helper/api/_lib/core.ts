@@ -1,0 +1,523 @@
+import { db, AppError } from "./db.js";
+import { push, liffUrl, type LineUser } from "./line.js";
+import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
+
+export type Role = "owner" | "manager" | "staff";
+export type Employee = {
+  id: string; line_user_id: string; line_name: string; name: string; phone: string;
+  role: Role; status: "pending" | "active" | "inactive"; store_id: string | null; shift_id: string | null;
+};
+export type Ctx = { user: LineUser; emp: Employee | null; now: Date; origin: string };
+
+const ROLE_LABEL: Record<Role, string> = { owner: "老闆", manager: "店長", staff: "員工" };
+const isMgr = (e: Employee | null) => !!e && e.status === "active" && (e.role === "manager" || e.role === "owner");
+
+// ---------- 輸入檢查 ----------
+const str = (v: unknown, name: string, max: number, required = false) => {
+  const s = typeof v === "string" ? v.trim() : v == null ? "" : null;
+  if (s === null) throw new AppError(`${name}格式不正確`);
+  if (required && !s) throw new AppError(`請填寫${name}`);
+  if (s.length > max) throw new AppError(`${name}最多 ${max} 個字`);
+  return s;
+};
+const num = (v: unknown, name: string, min: number, max: number) => {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) throw new AppError(`${name}不正確`);
+  return n;
+};
+const uuid = (v: unknown, name = "ID") => {
+  if (typeof v !== "string" || !/^[0-9a-f-]{36}$/i.test(v)) throw new AppError(`${name}不正確`);
+  return v;
+};
+const optUuid = (v: unknown, name: string) => (v == null || v === "" ? null : uuid(v, name));
+
+async function setting<T>(key: string, fallback: T): Promise<T> {
+  const [r] = await db()`select value from egson_settings where key = ${key}`;
+  return (r?.value as T) ?? fallback;
+}
+
+async function managersToNotify(): Promise<Employee[]> {
+  const sql = db();
+  const mgrs = await sql<Employee[]>`select * from egson_employees where status = 'active' and role = 'manager'`;
+  if (mgrs.length) return mgrs;
+  return sql<Employee[]>`select * from egson_employees where status = 'active' and role = 'owner'`;
+}
+
+async function notifyMany(list: Employee[], messages: unknown[]) {
+  let sent = 0;
+  const failed: string[] = [];
+  for (const m of list) {
+    const r = await push(m.line_user_id, messages);
+    if (r.ok) sent++;
+    else failed.push(r.status === 429 ? `${m.name}（本月免費訊息已用完）` : m.name);
+  }
+  return { sent, failed };
+}
+
+const fmtDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const leaveSpan = (l: { start_date: string; end_date: string; start_time: string | null; end_time: string | null }) =>
+  (l.start_date === l.end_date ? fmtDate(l.start_date) : `${fmtDate(l.start_date)}–${fmtDate(l.end_date)}`) +
+  (l.start_time ? ` ${l.start_time}–${l.end_time}` : "（全天）");
+
+function leaveFlex(l: LeaveRow) {
+  const row = (k: string, v: string) => ({
+    type: "box", layout: "baseline", spacing: "sm",
+    contents: [
+      { type: "text", text: k, size: "sm", color: "#8A8F98", flex: 2 },
+      { type: "text", text: v || "—", size: "sm", color: "#1F2937", flex: 5, wrap: true },
+    ],
+  });
+  return {
+    type: "flex",
+    altText: `請假申請：${l.employee_name} ${l.type_name} ${leaveSpan(l)}`,
+    contents: {
+      type: "bubble",
+      header: { type: "box", layout: "vertical", backgroundColor: "#0F766E", paddingAll: "16px",
+        contents: [{ type: "text", text: "新的請假申請", color: "#FFFFFF", weight: "bold", size: "lg" }] },
+      body: { type: "box", layout: "vertical", spacing: "md", contents: [
+        row("員工", l.employee_name), row("假別", l.type_name), row("日期", leaveSpan(l)), row("原因", l.reason),
+      ] },
+      footer: { type: "box", layout: "horizontal", spacing: "sm", contents: [
+        { type: "button", style: "primary", color: "#0F766E", height: "sm",
+          action: { type: "postback", label: "核准", data: `leave=approve&id=${l.id}`, displayText: `核准 ${l.employee_name} 的假單` } },
+        { type: "button", style: "secondary", height: "sm",
+          action: { type: "postback", label: "不核准", data: `leave=reject&id=${l.id}`, displayText: `不核准 ${l.employee_name} 的假單` } },
+      ] },
+    },
+  };
+}
+
+type LeaveRow = {
+  id: string; employee_id: string; employee_name: string; line_user_id: string; type_id: string; type_name: string;
+  start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string;
+  urgent: boolean; status: string; reviewer_name: string | null; reviewed_at: Date | null; review_note: string; created_at: Date;
+};
+const leaveSelect = () => db()`
+  select l.*, e.name as employee_name, e.line_user_id, t.name as type_name, r.name as reviewer_name
+  from egson_leaves l
+  join egson_employees e on e.id = l.employee_id
+  join egson_leave_types t on t.id = l.type_id
+  left join egson_employees r on r.id = l.reviewer_id`;
+
+// ---------- 權限 ----------
+type Need = "any" | "active" | "manager" | "owner";
+function guard(ctx: Ctx, need: Need): Employee {
+  const e = ctx.emp;
+  if (need === "any") return e as Employee;
+  if (!e) throw new AppError("請先完成員工綁定", 403, "not_registered");
+  if (e.status === "pending") throw new AppError("你的帳號正在等待店長開通", 403, "pending");
+  if (e.status !== "active") throw new AppError("你的帳號已停用，如有疑問請洽店長", 403, "inactive");
+  if (need === "manager" && !isMgr(e)) throw new AppError("只有店長或老闆可以使用這個功能", 403, "forbidden");
+  if (need === "owner" && e.role !== "owner") throw new AppError("只有老闆可以使用這個功能", 403, "forbidden");
+  return e;
+}
+
+// ---------- 打卡 ----------
+async function checkIn(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const kind = input.kind === "in" || input.kind === "out" ? input.kind : null;
+  if (!kind) throw new AppError("打卡類型不正確");
+  const lat = num(input.lat, "定位", -90, 90), lng = num(input.lng, "定位", -180, 180);
+  const acc = num(input.accuracy ?? 9999, "定位精準度", 0, 100000);
+  const sql = db();
+  if (!me.store_id) throw new AppError("你還沒有被指派到店面，請店長在後台設定", 400, "no_store");
+  const [store] = await sql`select * from egson_stores where id = ${me.store_id} and active`;
+  if (!store) throw new AppError("你所屬的店面已停用，請洽店長");
+  if (store.lat == null || store.lng == null) throw new AppError("店面還沒設定位置，請店長在後台「店面」設定", 400, "store_no_location");
+  if (acc > 200) throw new AppError(`手機定位不夠準（誤差約 ${Math.round(acc)} 公尺）。請開啟「精確位置」或靠近窗邊後再試一次`, 400, "low_accuracy");
+  const dist = distanceM(lat, lng, store.lat, store.lng);
+  const allowed = store.radius_m + Math.min(acc, 50);
+  if (dist > allowed) throw new AppError(`你目前距離${store.name}約 ${Math.round(dist)} 公尺，需在店面 ${store.radius_m} 公尺內才能打卡`, 400, "too_far");
+
+  const now = ctx.now;
+  const shift = me.shift_id ? (await sql`select * from egson_shifts where id = ${me.shift_id}`)[0] : null;
+  let workDate = localDate(now);
+  let flag: "ok" | "late" | "early" = "ok";
+  if (kind === "in") {
+    const [dup] = await sql`select id, at from egson_attendance where employee_id = ${me.id} and work_date = ${workDate} and kind = 'in'`;
+    if (dup) throw new AppError(`今天 ${localHM(dup.at)} 已經打過上班卡了`, 400, "dup_in");
+    if (shift && now.getTime() > atLocal(workDate, shift.start_time).getTime() + shift.grace_min * 60e3) flag = "late";
+  } else {
+    const [lastIn] = await sql`select * from egson_attendance where employee_id = ${me.id} and kind = 'in'
+      and at > ${new Date(now.getTime() - 20 * 3600e3).toISOString()}::timestamptz order by at desc limit 1`;
+    if (!lastIn) throw new AppError("找不到今天的上班卡。請先打上班卡；如果忘了打，請店長幫你補登", 400, "no_in");
+    const [dupOut] = await sql`select at from egson_attendance where employee_id = ${me.id} and kind = 'out' and at > ${lastIn.at}`;
+    if (dupOut) throw new AppError(`已經在 ${localHM(dupOut.at)} 打過下班卡了`, 400, "dup_out");
+    workDate = lastIn.work_date;
+    if (shift) {
+      let end = atLocal(workDate, shift.end_time).getTime();
+      if (shift.end_time <= shift.start_time) end += 864e5; // 跨夜班
+      if (now.getTime() < end) flag = "early";
+    }
+  }
+  const [rec] = await sql`insert into egson_attendance ${sql({
+    employee_id: me.id, store_id: store.id, kind, at: now.toISOString(), work_date: workDate,
+    lat, lng, accuracy_m: acc, distance_m: Math.round(dist), flag, created_by: me.id,
+  })} returning *`;
+  return { record: rec, time: localHM(now), storeName: store.name, distance: Math.round(dist), flag, shift };
+}
+
+async function today(me: Employee, now: Date) {
+  const sql = db();
+  const d = localDate(now);
+  const rows = await sql`select kind, at, flag from egson_attendance where employee_id = ${me.id}
+    and (work_date = ${d} or at > ${new Date(now.getTime() - 20 * 3600e3).toISOString()}::timestamptz) order by at`;
+  const ins = rows.filter((r) => r.kind === "in");
+  const lastIn = ins[ins.length - 1];
+  const out = lastIn ? rows.find((r) => r.kind === "out" && r.at > lastIn.at) : undefined;
+  return { date: d, in: lastIn ? { time: localHM(lastIn.at), flag: lastIn.flag } : null, out: out ? { time: localHM(out.at), flag: out.flag } : null };
+}
+
+async function myAttendance(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
+  const { first, last } = monthRange(month);
+  const sql = db();
+  const rows = await sql`select kind, at, work_date, flag, note from egson_attendance
+    where employee_id = ${me.id} and work_date between ${first} and ${last} order by at`;
+  const leaves = await sql`select l.start_date, l.end_date, l.start_time, l.end_time, t.name as type_name from egson_leaves l
+    join egson_leave_types t on t.id = l.type_id
+    where l.employee_id = ${me.id} and l.status = 'approved' and l.start_date <= ${last} and l.end_date >= ${first}`;
+  return { month, records: rows.map((r) => ({ ...r, time: localHM(r.at) })), leaves };
+}
+
+// ---------- 請假 ----------
+function leaveInput(input: Record<string, unknown>) {
+  const type_id = uuid(input.type_id, "假別");
+  if (!isDate(input.start_date) || !isDate(input.end_date)) throw new AppError("請選擇請假日期");
+  const start_date = input.start_date, end_date = input.end_date;
+  if (end_date < start_date) throw new AppError("結束日期不能早於開始日期");
+  if (daysBetween(start_date, end_date) > 30) throw new AppError("一次最多請 31 天；更長的假請分開申請或直接和店長討論");
+  let start_time: string | null = null, end_time: string | null = null;
+  if (input.start_time || input.end_time) {
+    if (!isHM(input.start_time) || !isHM(input.end_time)) throw new AppError("請填寫完整的開始和結束時間");
+    if (start_date !== end_date) throw new AppError("只請幾個小時的假，開始和結束要是同一天");
+    if (input.end_time <= input.start_time) throw new AppError("結束時間要晚於開始時間");
+    start_time = input.start_time; end_time = input.end_time;
+  }
+  return { type_id, start_date, end_date, start_time, end_time, reason: str(input.reason, "原因", 300) };
+}
+
+async function insertLeave(empId: string, v: ReturnType<typeof leaveInput>, extra: Record<string, unknown>) {
+  const sql = db();
+  const [t] = await sql`select id from egson_leave_types where id = ${v.type_id} and active`;
+  if (!t) throw new AppError("這個假別目前不能使用");
+  const [overlap] = await sql`select start_date, end_date from egson_leaves where employee_id = ${empId}
+    and status in ('pending','approved') and start_date <= ${v.end_date} and end_date >= ${v.start_date} limit 1`;
+  if (overlap) throw new AppError(`這段日期和已經申請的假（${fmtDate(overlap.start_date)}–${fmtDate(overlap.end_date)}）重疊了`);
+  const [row] = await sql`insert into egson_leaves ${sql({ employee_id: empId, ...v, ...extra })} returning id`;
+  const [full] = await sql<LeaveRow[]>`${leaveSelect()} where l.id = ${row.id}`;
+  return full;
+}
+
+async function applyLeave(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const v = leaveInput(input);
+  const notice = Number(await setting("leave_notice_days", 7));
+  const minDate = addDays(localDate(ctx.now), notice);
+  if (v.start_date < minDate)
+    throw new AppError(`請假要提前 ${notice} 天申請（最早可申請 ${fmtDate(minDate)} 以後的假）。臨時請假請親自向店長說明原因，由店長幫你登記`, 400, "too_late");
+  const leave = await insertLeave(me.id, v, { created_by: me.id });
+  const n = await notifyMany(await managersToNotify(), [leaveFlex(leave)]);
+  return { leave, notified: n };
+}
+
+async function createLeaveFor(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const empId = uuid(input.employee_id, "員工");
+  const [emp] = await db()<Employee[]>`select * from egson_employees where id = ${empId}`;
+  if (!emp) throw new AppError("找不到這位員工");
+  const v = leaveInput(input);
+  if (!v.reason) throw new AppError("店長代登記的假單請寫下原因");
+  const notice = Number(await setting("leave_notice_days", 7));
+  const urgent = v.start_date < addDays(localDate(ctx.now), notice);
+  const leave = await insertLeave(emp.id, v, { urgent, status: "approved", reviewer_id: me.id, reviewed_at: ctx.now.toISOString(), created_by: me.id });
+  const r = emp.status === "active"
+    ? await push(emp.line_user_id, [{ type: "text", text: `${me.name}已幫你登記${urgent ? "臨時" : ""}${leave.type_name}：${leaveSpan(leave)}\n原因：${leave.reason}` }])
+    : { ok: false };
+  return { leave, notified: r.ok };
+}
+
+async function reviewLeave(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const id = uuid(input.id, "假單");
+  const decision = input.decision === "approve" ? "approved" : input.decision === "reject" ? "rejected" : null;
+  if (!decision) throw new AppError("審核結果不正確");
+  const note = str(input.note, "備註", 200);
+  const sql = db();
+  const [upd] = await sql`update egson_leaves set status = ${decision}, reviewer_id = ${me.id}, reviewed_at = ${ctx.now.toISOString()}, review_note = ${note}
+    where id = ${id} and status = 'pending' returning id`;
+  if (!upd) {
+    const [cur] = await sql<LeaveRow[]>`${leaveSelect()} where l.id = ${id}`;
+    if (!cur) throw new AppError("找不到這張假單", 404);
+    const st = { approved: "已核准", rejected: "已退回", cancelled: "已被員工取消", pending: "" }[cur.status];
+    throw new AppError(`這張假單${st}${cur.reviewer_name ? `（${cur.reviewer_name}）` : ""}，不用再處理`, 409, "already");
+  }
+  const [leave] = await sql<LeaveRow[]>`${leaveSelect()} where l.id = ${id}`;
+  const ok = decision === "approved";
+  const r = await push(leave.line_user_id, [{ type: "text",
+    text: `你的${leave.type_name}（${leaveSpan(leave)}）${ok ? "已核准 ✅" : "沒有核准"}\n審核：${me.name}${note ? `\n備註：${note}` : ""}` }]);
+  return { leave, notified: r.ok };
+}
+
+async function cancelLeave(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const id = uuid(input.id, "假單");
+  const sql = db();
+  const [l] = await sql<LeaveRow[]>`${leaveSelect()} where l.id = ${id} and l.employee_id = ${me.id}`;
+  if (!l) throw new AppError("找不到這張假單", 404);
+  if (l.status === "pending" || (l.status === "approved" && l.start_date > localDate(ctx.now))) {
+    await sql`update egson_leaves set status = 'cancelled' where id = ${id}`;
+    if (l.status === "approved")
+      await notifyMany(await managersToNotify(), [{ type: "text", text: `${me.name} 取消了已核准的${l.type_name}（${leaveSpan(l)}）` }]);
+    return { ok: true };
+  }
+  throw new AppError("這張假單已經開始或已處理，不能取消；有問題請直接找店長");
+}
+
+async function myLeaves(ctx: Ctx) {
+  const me = guard(ctx, "active");
+  return db()<LeaveRow[]>`${leaveSelect()} where l.employee_id = ${me.id} order by l.start_date desc limit 60`;
+}
+
+async function listLeaves(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const sql = db();
+  if (input.status === "pending") return sql<LeaveRow[]>`${leaveSelect()} where l.status = 'pending' order by l.start_date`;
+  const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
+  const { first, last } = monthRange(month);
+  return sql<LeaveRow[]>`${leaveSelect()} where l.start_date <= ${last} and l.end_date >= ${first} order by l.start_date`;
+}
+
+// ---------- 員工 ----------
+async function register(ctx: Ctx, input: Record<string, unknown>) {
+  if (ctx.emp) throw new AppError("你已經綁定過了");
+  const name = str(input.name, "姓名", 30, true);
+  const phone = str(input.phone, "電話", 20);
+  const code = str(input.code, "設定碼", 100);
+  const sql = db();
+  let role: Role = "staff", status: Employee["status"] = "pending";
+  if (code) {
+    const setup = process.env.ADMIN_SETUP_CODE ?? "";
+    const [owner] = await sql`select id from egson_employees where role = 'owner' limit 1`;
+    if (setup.length < 6 || code !== setup || owner) throw new AppError("設定碼不正確或已經使用過");
+    role = "owner"; status = "active";
+  }
+  const [emp] = await sql<Employee[]>`insert into egson_employees ${sql({ line_user_id: ctx.user.sub, line_name: ctx.user.name, name, phone, role, status })} returning *`;
+  if (status === "pending") {
+    await notifyMany(await managersToNotify(), [{ type: "text",
+      text: `新員工 ${name} 申請加入小幫手，請到「店長後台 → 員工」開通並指派店面${liffUrl("/admin") ? `\n${liffUrl("/admin")}` : ""}` }]);
+  }
+  return { employee: emp };
+}
+
+async function listEmployees(ctx: Ctx) {
+  guard(ctx, "manager");
+  return db()`select e.*, s.name as store_name, sh.name as shift_name from egson_employees e
+    left join egson_stores s on s.id = e.store_id left join egson_shifts sh on sh.id = e.shift_id
+    order by case e.status when 'pending' then 0 when 'active' then 1 else 2 end, e.created_at`;
+}
+
+async function updateEmployee(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const id = uuid(input.id, "員工");
+  const sql = db();
+  const [cur] = await sql<Employee[]>`select * from egson_employees where id = ${id}`;
+  if (!cur) throw new AppError("找不到這位員工", 404);
+  if (me.role !== "owner" && cur.role !== "staff" && cur.id !== me.id) throw new AppError("店長不能修改其他店長或老闆的資料", 403);
+  const name = str(input.name ?? cur.name, "姓名", 30, true);
+  const phone = str(input.phone ?? cur.phone, "電話", 20);
+  const status = (["pending", "active", "inactive"] as const).find((s) => s === input.status) ?? cur.status;
+  let role = (["owner", "manager", "staff"] as const).find((r) => r === input.role) ?? cur.role;
+  if (role !== cur.role && me.role !== "owner") throw new AppError("只有老闆可以設定店長權限", 403);
+  if (cur.role === "owner" && (role !== "owner" || status !== "active")) {
+    const [{ n }] = await sql`select count(*)::int as n from egson_employees where role = 'owner' and status = 'active'`;
+    if (n <= 1) throw new AppError("至少要保留一位老闆帳號");
+  }
+  if (cur.id === me.id && status !== "active") throw new AppError("不能停用自己的帳號");
+  const store_id = input.store_id === undefined ? cur.store_id : optUuid(input.store_id, "店面");
+  let shift_id = input.shift_id === undefined ? cur.shift_id : optUuid(input.shift_id, "班別");
+  if (shift_id) {
+    const [sh] = await sql`select store_id from egson_shifts where id = ${shift_id}`;
+    if (!sh || sh.store_id !== store_id) shift_id = null;
+  }
+  const [emp] = await sql<Employee[]>`update egson_employees set ${sql({ name, phone, status, role, store_id, shift_id })} where id = ${id} returning *`;
+  let notified = false;
+  if (cur.status === "pending" && status === "active") {
+    const r = await push(emp.line_user_id, [{ type: "text", text: `${emp.name} 你好，你的艾格森小幫手帳號已開通 🎉\n點下方選單就能打卡、請假。` }]);
+    notified = r.ok;
+  }
+  return { employee: emp, notified };
+}
+
+// ---------- 店面與班別 ----------
+async function listStores(ctx: Ctx) {
+  guard(ctx, "active");
+  const sql = db();
+  const stores = await sql`select * from egson_stores order by active desc, created_at`;
+  const shifts = await sql`select * from egson_shifts order by start_time`;
+  return stores.map((s) => ({ ...s, shifts: shifts.filter((h) => h.store_id === s.id) }));
+}
+
+async function saveStore(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const v = {
+    name: str(input.name, "店名", 40, true),
+    address: str(input.address, "地址", 120),
+    lat: input.lat == null || input.lat === "" ? null : num(input.lat, "緯度", -90, 90),
+    lng: input.lng == null || input.lng === "" ? null : num(input.lng, "經度", -180, 180),
+    radius_m: Math.round(num(input.radius_m ?? 100, "打卡範圍", 20, 1000)),
+    active: input.active !== false,
+  };
+  const sql = db();
+  if (input.id) {
+    const [s] = await sql`update egson_stores set ${sql(v)} where id = ${uuid(input.id)} returning *`;
+    if (!s) throw new AppError("找不到店面", 404);
+    return s;
+  }
+  const [s] = await sql`insert into egson_stores ${sql(v)} returning *`;
+  return s;
+}
+
+async function saveShift(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  if (!isHM(input.start_time) || !isHM(input.end_time)) throw new AppError("請填寫上下班時間");
+  const v = {
+    store_id: uuid(input.store_id, "店面"),
+    name: str(input.name, "班別名稱", 20, true),
+    start_time: input.start_time, end_time: input.end_time,
+    grace_min: Math.round(num(input.grace_min ?? 5, "遲到寬限", 0, 120)),
+    active: input.active !== false,
+  };
+  const sql = db();
+  if (input.id) {
+    const [s] = await sql`update egson_shifts set ${sql(v)} where id = ${uuid(input.id)} returning *`;
+    if (!s) throw new AppError("找不到班別", 404);
+    return s;
+  }
+  const [s] = await sql`insert into egson_shifts ${sql(v)} returning *`;
+  return s;
+}
+
+// ---------- 出勤報表、補登 ----------
+async function report(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
+  const { first, last } = monthRange(month);
+  const sql = db();
+  const employees = await sql`select e.id, e.name, e.status, e.role, s.name as store_name, sh.name as shift_name, sh.start_time, sh.end_time
+    from egson_employees e left join egson_stores s on s.id = e.store_id left join egson_shifts sh on sh.id = e.shift_id
+    where e.status <> 'pending' order by e.created_at`;
+  const records = await sql`select a.employee_id, a.kind, a.at, a.work_date, a.flag, a.note, a.distance_m, c.name as created_by_name
+    from egson_attendance a left join egson_employees c on c.id = a.created_by
+    where a.work_date between ${first} and ${last} order by a.at`;
+  const leaves = await sql`select l.employee_id, l.start_date, l.end_date, l.start_time, l.end_time, l.urgent, t.name as type_name
+    from egson_leaves l join egson_leave_types t on t.id = l.type_id
+    where l.status = 'approved' and l.start_date <= ${last} and l.end_date >= ${first}`;
+  return { month, first, last, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves };
+}
+
+async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const empId = uuid(input.employee_id, "員工");
+  const kind = input.kind === "in" || input.kind === "out" ? input.kind : null;
+  if (!kind) throw new AppError("請選擇上班或下班");
+  if (!isDate(input.date) || !isHM(input.time)) throw new AppError("請填寫日期和時間");
+  const note = str(input.note, "補登原因", 200, true);
+  const at = atLocal(input.date, input.time);
+  if (at.getTime() > ctx.now.getTime()) throw new AppError("不能補登未來的時間");
+  const sql = db();
+  const [emp] = await sql`select id, store_id from egson_employees where id = ${empId}`;
+  if (!emp) throw new AppError("找不到這位員工", 404);
+  const [rec] = await sql`insert into egson_attendance ${sql({
+    employee_id: emp.id, store_id: emp.store_id, kind, at: at.toISOString(), work_date: input.date, flag: "manual", note, created_by: me.id,
+  })} returning *`;
+  return rec;
+}
+
+// ---------- 制度規範、獎勵活動 ----------
+async function listArticles(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const cat = input.category === "rewards" ? "rewards" : "rules";
+  const all = input.all === true && isMgr(me);
+  return all
+    ? db()`select * from egson_articles where category = ${cat} order by pinned desc, updated_at desc`
+    : db()`select * from egson_articles where category = ${cat} and published order by pinned desc, updated_at desc`;
+}
+
+async function saveArticle(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const v = {
+    category: input.category === "rewards" ? "rewards" : "rules",
+    title: str(input.title, "標題", 60, true),
+    body: str(input.body, "內容", 5000),
+    pinned: input.pinned === true,
+    published: input.published !== false,
+    updated_at: ctx.now.toISOString(),
+  };
+  const sql = db();
+  if (input.id) {
+    const [a] = await sql`update egson_articles set ${sql(v)} where id = ${uuid(input.id)} returning *`;
+    if (!a) throw new AppError("找不到這篇文章", 404);
+    return a;
+  }
+  const [a] = await sql`insert into egson_articles ${sql(v)} returning *`;
+  return a;
+}
+
+async function deleteArticle(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  await db()`delete from egson_articles where id = ${uuid(input.id)}`;
+  return { ok: true };
+}
+
+// ---------- 假別、設定 ----------
+async function saveLeaveType(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const v = { name: str(input.name, "假別名稱", 20, true), sort: Math.round(num(input.sort ?? 50, "排序", 0, 999)), active: input.active !== false };
+  const sql = db();
+  try {
+    if (input.id) return (await sql`update egson_leave_types set ${sql(v)} where id = ${uuid(input.id)} returning *`)[0];
+    return (await sql`insert into egson_leave_types ${sql(v)} returning *`)[0];
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") throw new AppError("已經有同名的假別");
+    throw e;
+  }
+}
+
+async function saveSettings(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "owner");
+  const days = Math.round(num(input.leave_notice_days, "提前天數", 0, 60));
+  await db()`insert into egson_settings (key, value) values ('leave_notice_days', ${JSON.stringify(days)}::jsonb)
+    on conflict (key) do update set value = excluded.value`;
+  return { leave_notice_days: days };
+}
+
+async function me(ctx: Ctx) {
+  const sql = db();
+  const notice = Number(await setting("leave_notice_days", 7));
+  const leaveTypes = await sql`select id, name, sort, active from egson_leave_types order by sort, name`;
+  const base = { lineName: ctx.user.name, notice, leaveTypes, today: localDate(ctx.now) };
+  const e = ctx.emp;
+  if (!e || e.status !== "active") return { ...base, employee: e ? { name: e.name, status: e.status, role: e.role } : null };
+  const store = e.store_id ? (await sql`select id, name, address, lat, lng, radius_m from egson_stores where id = ${e.store_id}`)[0] ?? null : null;
+  const shift = e.shift_id ? (await sql`select id, name, start_time, end_time, grace_min from egson_shifts where id = ${e.shift_id}`)[0] ?? null : null;
+  const pending = isMgr(e)
+    ? (await sql`select (select count(*) from egson_leaves where status = 'pending')::int as leaves,
+        (select count(*) from egson_employees where status = 'pending')::int as employees`)[0]
+    : null;
+  return { ...base, employee: { ...e, roleLabel: ROLE_LABEL[e.role] }, store, shift, attendance: await today(e, ctx.now), pending };
+}
+
+export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
+  me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
+  listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
+  report, addManualAttendance, saveArticle, deleteArticle, saveLeaveType, saveSettings,
+};
+
+export async function loadEmployee(lineUserId: string) {
+  const [e] = await db()<Employee[]>`select * from egson_employees where line_user_id = ${lineUserId}`;
+  return e ?? null;
+}
+
+export { reviewLeave as reviewLeaveAction, isMgr };

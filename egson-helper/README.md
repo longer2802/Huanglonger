@@ -1,0 +1,60 @@
+# 艾格森小幫手（LINE 官方帳號 Bot）
+
+員工在 LINE 官方帳號「艾格森-小小妤」裡就能打卡、請假、看出勤紀錄、制度規範與獎勵活動；店長／老闆在同一個 LINE 裡審核假單、管理員工與店面、看出勤報表。
+
+## 功能（第一階段）
+
+| 功能 | 說明 |
+|---|---|
+| 員工綁定 | 員工填姓名送出 → 店長開通並指派店面、班別。老闆第一次用「管理員設定碼」綁定（只能用一次）。 |
+| 打卡 | 手機定位，需在店面範圍內（預設 100 公尺）才能打卡；依固定班別自動判斷遲到（含寬限分鐘）、早退；支援跨夜班。 |
+| 請假 | 需提前 N 天（預設 7 天）自己申請；不到 N 天要親自向店長說明，由店長代登記（標示「臨時」、直接核准）。 |
+| 審核 | 新假單會推播給店長，可直接在 LINE 按「核准／不核准」，或到店長後台處理；結果推播給員工。 |
+| 店長後台 | 假單、員工（開通、停用、權限）、出勤月報表（可匯出 Excel CSV）、補登打卡、店面與班別、制度／獎勵文章、假別與設定、建立圖文選單。 |
+| 制度規範／獎勵活動 | 店長發布純文字文章，員工在選單點開閱讀。 |
+| 進銷存 | 開發中（第三階段）。 |
+
+## 架構
+
+- 前端：React + Vite + Tailwind，透過 LINE LIFF 在 LINE 內開啟，以 LIFF ID token 驗證身分（後端向 LINE 驗證，不信任前端傳的 ID）。
+- 後端：Vercel Functions（`api/app.ts`、`api/webhook.ts`、`api/health.ts`），區域 hnd1。
+- 資料庫：Supabase `workflow-board` 專案中的 `egson_` 開頭資料表（`db/schema.sql`），以專用帳號 `egson_app` 連線，該帳號只能存取 egson_ 資料表（`db/app_role.sql`）。
+
+## 環境變數（Vercel）
+
+| 名稱 | 說明 |
+|---|---|
+| `DATABASE_URL` | egson_app 的 Supabase 連線池連線字串（sensitive） |
+| `LINE_CHANNEL_SECRET` | Messaging API 頻道的 Channel secret（webhook 簽章驗證） |
+| `LINE_CHANNEL_ACCESS_TOKEN` | Messaging API 的長期 Channel access token（回覆、推播、圖文選單） |
+| `LINE_LOGIN_CHANNEL_ID` | LINE Login 頻道的 Channel ID（驗證 LIFF ID token） |
+| `VITE_LIFF_ID` | LIFF ID（前端與選單連結使用，公開值） |
+| `ADMIN_SETUP_CODE` | 老闆第一次綁定用的設定碼（至少 6 字） |
+
+部署後打開 `/api/health` 可檢查設定是否齊全（只顯示有沒有設定，不顯示內容）。
+
+## 訊息費用
+
+員工點選單、機器人回覆關鍵字都屬於「回覆」，不計入官方帳號每月免費訊息則數。會用到額度的只有主動推播：新假單通知店長、審核結果通知員工、帳號開通通知、店長代登記通知。若當月額度用完，畫面會提示「通知失敗，請另外告知」，資料仍會正常儲存。
+
+## 測試
+
+```bash
+# 後端整合測試（需本機 Postgres，套用 db/schema.sql 與 db/app_role.sql）
+TEST_DATABASE_URL=postgresql://egson_app:...@localhost:55432/egson \
+TEST_ADMIN_DATABASE_URL=postgresql://postgres@localhost:55432/egson npx vitest run
+# 瀏覽器端到端（iPhone 14 模擬、假定位）：先以 EGSON_DEV_AUTH=1 LINE_CHANNEL_ACCESS_TOKEN=mock 啟動 vite
+BASE=http://localhost:5190 node tests/e2e/flow.cjs
+```
+
+## 尚未在實機驗證的項目
+
+- iPhone／Android 的 LINE 內建瀏覽器定位權限詢問與精準度（已用模擬器與假定位測試）。
+- LIFF 實際登入、ID token 驗證、LINE 推播與圖文選單建立（需正式金鑰，上線後由老闆實機確認）。
+- CSV 在 LINE 內建瀏覽器下載（建議用電腦開啟後台匯出）。
+- 手機定位可被刻意偽造（改機或假定位 App）；打卡紀錄會保留距離，供店長查核。
+
+## 注意
+
+- 出勤紀錄依勞基法需保存 5 年，資料庫不會自動刪除；停用離職員工即可，不要刪除。
+- 病假、喪假等法定假別，依法不得只因未提前申請而拒絕，請由店長代登記。
