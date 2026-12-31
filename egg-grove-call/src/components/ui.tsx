@@ -2,15 +2,23 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
 import { create } from './toastBus'
 
-/** 品牌文字 Logo：蛋形幾何佔位（原創，非品牌角色） */
-export function Mark({ size = 40, src }: { size?: number; src?: string | null }) {
-  if (src) return <img src={src} alt="艾格森蛋餅" width={size} height={size} className="rounded-xl object-contain" style={{ width: size, height: size }} />
+export const APP_NAME = '移動叫號機'
+
+/** App 圖示：手機＋叫號數字＋聲波（原創）；店家上傳 Logo 時改用店家 Logo */
+export function Mark({ size = 40, src, alt = '' }: { size?: number; src?: string | null; alt?: string }) {
+  if (src) return <img src={src} alt={alt} width={size} height={size} className="shrink-0 rounded-xl object-contain" style={{ width: size, height: size }} />
+  return <AppIcon size={size} />
+}
+
+export function AppIcon({ size = 40 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden className="shrink-0">
-      <rect width="48" height="48" rx="12" fill="#214E3B" />
-      <ellipse cx="24" cy="26" rx="12" ry="14" fill="#FFF9EE" />
-      <circle cx="24" cy="29" r="6" fill="#F6C453" />
-      <path d="M24 6c5 1 8 4 8 8-4 0-7-2-8-8z" fill="#47745B" />
+    <svg width={size} height={size} viewBox="0 0 512 512" aria-hidden className="shrink-0">
+      <rect width="512" height="512" rx="112" fill="#214E3B" />
+      <rect x="118" y="104" width="176" height="304" rx="40" fill="#FFF9EE" />
+      <rect x="138" y="150" width="136" height="204" rx="18" fill="#F6C453" />
+      <rect x="182" y="124" width="48" height="10" rx="5" fill="#214E3B" opacity=".35" />
+      <path d="M198 190h28v124h22v24h-72v-24h22v-92l-20 9v-25z" fill="#214E3B" />
+      <path d="M346 214a60 60 0 0 1 0 84M384 176a114 114 0 0 1 0 160" fill="none" stroke="#FFF9EE" strokeWidth="26" strokeLinecap="round" />
     </svg>
   )
 }
@@ -18,7 +26,7 @@ export function Mark({ size = 40, src }: { size?: number; src?: string | null })
 export function Brand({ name, brand, logo, small }: { name: string; brand: string; logo?: string | null; small?: boolean }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <Mark size={small ? 34 : 42} src={logo} />
+      <Mark size={small ? 34 : 42} src={logo} alt={name} />
       <div className="min-w-0 leading-tight">
         <div className={`truncate font-black text-forest ${small ? 'text-[17px]' : 'text-xl'}`}>{name}</div>
         <div className="num text-xs font-bold tracking-wide text-leaf">{brand}</div>

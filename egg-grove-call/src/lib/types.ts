@@ -91,6 +91,8 @@ export interface StoreSettings {
   voice: VoiceSettings
   ads: AdSettings
   logoDataUrl?: string | null
+  /** 店家已完成初始登錄（店名、標語、Logo） */
+  setupDone?: boolean
 }
 
 export interface DisplayDevice {

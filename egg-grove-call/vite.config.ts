@@ -34,9 +34,9 @@ export default defineConfig({
       registerType: 'prompt',
       includeAssets: ['icons/favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
-        name: '艾格熊智慧叫號機 Egg Grove Call',
-        short_name: '艾格熊叫號',
-        description: '艾格森蛋餅的取餐叫號系統：手機叫號、電視看板即時同步並語音播報。',
+        name: '移動叫號機',
+        short_name: '移動叫號機',
+        description: '店家取餐叫號系統：手機叫號、電視看板即時同步並語音播報。',
         lang: 'zh-Hant-TW',
         start_url: '/',
         scope: '/',

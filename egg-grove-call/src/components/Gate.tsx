@@ -4,7 +4,7 @@ import QRCode from 'qrcode'
 import { KeyRound, LogIn, MonitorSmartphone, ShieldCheck } from 'lucide-react'
 import { useApp } from '../app/store'
 import type { Role } from '../lib/types'
-import { Banner, Brand } from './ui'
+import { Banner, APP_NAME, Brand } from './ui'
 import { toast } from './toastBus'
 
 const TTL = 10 * 60_000
@@ -23,7 +23,7 @@ export function Gate({ allow, kind, children }: { allow: Role[]; kind: 'display'
   if (user && role && allow.includes(role)) return <>{children}</>
   return (
     <main className="mx-auto max-w-md px-4 py-6">
-      <Brand name={settings.storeName} brand={settings.brand} logo={settings.logoDataUrl} />
+      <Brand name={settings.storeName} brand={settings.brand ? `${settings.brand}・${APP_NAME}` : APP_NAME} logo={settings.logoDataUrl} />
       <div className="mt-5 space-y-3">
         {!user && <SignIn kind={kind} />}
         {user && role === null && owner === null && !user.anonymous && <ClaimOwner />}

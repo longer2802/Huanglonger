@@ -36,11 +36,11 @@ function Settings() {
       <Section title="店家資訊">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="店名"><input className="field" value={d.storeName} maxLength={30} onChange={(e) => put('storeName', e.target.value)} /></Field>
-          <Field label="英文品牌"><input className="field" value={d.brand} maxLength={30} onChange={(e) => put('brand', e.target.value)} /></Field>
+          <Field label="英文名稱（可留空）"><input className="field" value={d.brand} maxLength={30} onChange={(e) => put('brand', e.target.value)} /></Field>
           <Field label="品牌標語" wide><input className="field" value={d.slogan} maxLength={40} onChange={(e) => put('slogan', e.target.value)} /></Field>
-          <Field label="品牌 Logo（之後提供艾格熊素材再上傳）" wide>
+          <Field label="店家 Logo（建議正方形圖片）" wide>
             <div className="flex items-center gap-3">
-              {d.logoDataUrl ? <img src={d.logoDataUrl} alt="Logo" className="h-14 w-14 rounded-xl object-contain" /> : <span className="text-sm text-ink/50">目前使用文字 Logo</span>}
+              {d.logoDataUrl ? <img src={d.logoDataUrl} alt="Logo" className="h-14 w-14 rounded-xl object-contain" /> : <span className="text-sm text-ink/50">目前使用移動叫號機圖示</span>}
               <label className="btn btn-ghost cursor-pointer"><ImagePlus size={18} aria-hidden />上傳<input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) put('logoDataUrl', await shrinkImage(f, 256, 'image/png')) }} /></label>
               {d.logoDataUrl && <button className="btn btn-ghost" onClick={() => put('logoDataUrl', null)}>移除</button>}
             </div>

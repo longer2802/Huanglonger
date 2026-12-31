@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 import { BarChart3, Clock, MonitorPlay, Mic, QrCode, Settings, Smartphone, Users } from 'lucide-react'
 import { useApp, useNow } from '../app/store'
-import { Banner, Brand } from '../components/ui'
+import { APP_NAME, Banner, Brand } from '../components/ui'
+import { StoreSetup } from '../components/StoreSetup'
 import { hoursStatus } from '../lib/time'
 import { hasCloudConfig } from '../backend'
 
@@ -19,7 +20,8 @@ export function HomePage() {
   ]
   return (
     <main className="mx-auto max-w-2xl px-4 pb-10 pt-[max(env(safe-area-inset-top),16px)]">
-      <Brand name={settings.storeName} brand={`${settings.brand}・艾格熊智慧叫號機`} logo={settings.logoDataUrl} />
+      {role === 'admin' && !settings.setupDone && <StoreSetup />}
+      <Brand name={settings.storeName} brand={settings.brand ? `${settings.brand}・${APP_NAME}` : APP_NAME} logo={settings.logoDataUrl} />
       <p className="mt-2 text-[15px] text-leaf">{settings.slogan}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-sm font-bold">
         <span className="chip bg-mist text-forest"><Clock size={14} aria-hidden />{h.label}</span>

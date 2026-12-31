@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useApp, useNow } from '../app/store'
-import { Mark } from '../components/ui'
+import { APP_NAME, Mark } from '../components/ui'
 import { showNo } from '../lib/numerals'
 import { hhmm } from '../lib/time'
 import type { PublicBoard } from '../lib/types'
@@ -17,7 +17,7 @@ export function StatusPage() {
   const stale = b && now - b.updatedAt > 30 * 60_000
   return (
     <main className="mx-auto max-w-md px-4 pb-10 pt-6 text-center">
-      <div className="flex items-center justify-center gap-2"><Mark size={40} /><h1 className="text-xl font-black text-forest">{b?.storeName ?? '艾格森蛋餅'}・取餐進度</h1></div>
+      <div className="flex items-center justify-center gap-2"><Mark size={40} /><h1 className="text-xl font-black text-forest">{b?.storeName ?? APP_NAME}・取餐進度</h1></div>
       {b === undefined ? <p className="mt-10 text-leaf">讀取中…</p> : !b ? <p className="mt-10 text-ink/60">目前沒有取餐資訊。</p> : (
         <>
           <div className="card mt-5 p-5">
