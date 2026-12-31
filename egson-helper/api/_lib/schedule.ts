@@ -2,14 +2,16 @@ import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 /**
- * 讀取 Firebase 排班系統（schedule-shift / ShiftCanvas）的班表。只讀、不寫。
+ * 讀取 Firebase 排班系統（schedule-shift / ShiftCanvas）的班表；唯一會寫入的是「請假事件」：
+ * 假單核准後在 users/{uid}/events 新增當天的事件（例如「柯榆諠 事假」），假單取消時刪掉。
+ * 事件 id 一律以 egson-leave- 開頭，只會動自己建立的事件，不會修改或刪除班表、員工或其他事件。
  *
  * 排班系統的資料放在 Firestore：
  *   users/{uid}/employees/{id}   員工（name、position…）
  *   users/{uid}/schedules/{id}   班表（date "yyyy-MM-dd"、employeeId、startTime "HH:mm"、endTime "HH:mm"、notes）
  *
  * 環境變數（只放在 Vercel，不進前端）：
- *   FIREBASE_SERVICE_ACCOUNT  服務帳戶金鑰 JSON（建議只給「Cloud Datastore 檢視者」唯讀權限）
+ *   FIREBASE_SERVICE_ACCOUNT  服務帳戶金鑰 JSON（要同步請假事件需「Cloud Datastore 使用者」；只給「檢視者」時只能讀，請假同步會顯示失敗）
  *   FIREBASE_UID              選填。排班系統登入帳號的 uid；沒填會自動找（只有一個帳號時）
  *   FIREBASE_DATABASE_ID      選填，預設 (default)
  * 測試：FIREBASE_SERVICE_ACCOUNT=mock 時改讀 mockSchedule（或 SCHEDULE_MOCK_FILE 指定的 JSON）。
@@ -18,7 +20,8 @@ import { readFileSync } from "node:fs";
 export type SchedEmployee = { id: string; name: string; position: string };
 export type SchedShift = { id: string; employeeId: string; employeeName: string; date: string; startTime: string; endTime: string; notes: string };
 
-export const mockSchedule: { employees: SchedEmployee[]; shifts: SchedShift[]; fail?: string } = { employees: [], shifts: [] };
+export type SchedEvent = { id: string; date: string; title: string; description: string };
+export const mockSchedule: { employees: SchedEmployee[]; shifts: SchedShift[]; fail?: string; events: Map<string, SchedEvent>; writeFail?: string } = { employees: [], shifts: [], events: new Map() };
 
 const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -81,8 +84,9 @@ async function fs(path: string, init?: { method?: string; body?: unknown }) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = (Array.isArray(j) ? j[0]?.error?.message : j?.error?.message) ?? "";
-    if (r.status === 403) throw new Error("Firebase 金鑰沒有讀取 Firestore 的權限，請給這個服務帳戶「Cloud Datastore 檢視者」角色");
-    throw new Error(`讀取排班表失敗（${r.status}）${msg}`.slice(0, 200));
+    const write = init?.method === "PATCH" || init?.method === "DELETE";
+    if (r.status === 403) throw new Error(write ? "Firebase 金鑰沒有寫入權限，請把服務帳戶的角色改成「Cloud Datastore 使用者」" : "Firebase 金鑰沒有讀取 Firestore 的權限，請給這個服務帳戶「Cloud Datastore 檢視者」角色");
+    throw new Error(`${write ? "寫入" : "讀取"}排班表失敗（${r.status}）${msg}`.slice(0, 200));
   }
   return j;
 }
@@ -206,4 +210,38 @@ export async function loadSchedule(first: string, last: string): Promise<{ ok: t
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
+}
+
+// ---------- 請假同步：寫入／刪除排班系統的「事件」 ----------
+
+export const LEAVE_EVENT_PREFIX = "egson-leave-";
+export const leaveEventId = (leaveId: string, date: string) => `${LEAVE_EVENT_PREFIX}${leaveId}-${date.replace(/-/g, "")}`;
+
+/** 新增或覆蓋事件（同一個 id 重複寫不會變成兩筆） */
+export async function putEvents(events: SchedEvent[]) {
+  if (events.some((e) => !e.id.startsWith(LEAVE_EVENT_PREFIX))) throw new Error("只能寫入小幫手自己的請假事件");
+  if (isMock()) {
+    const m = mockData();
+    if (m.writeFail ?? mockSchedule.writeFail) throw new Error(m.writeFail ?? mockSchedule.writeFail);
+    for (const e of events) mockSchedule.events.set(e.id, e);
+    return;
+  }
+  const uid = await ownerUid();
+  await Promise.all(events.map((e) => fs(`/users/${encodeURIComponent(uid)}/events/${encodeURIComponent(e.id)}`, {
+    method: "PATCH",
+    body: { fields: { id: { stringValue: e.id }, date: { stringValue: e.date }, title: { stringValue: e.title }, description: { stringValue: e.description } } },
+  })));
+}
+
+/** 刪除事件（不存在也算成功） */
+export async function deleteEvents(ids: string[]) {
+  if (ids.some((id) => !id.startsWith(LEAVE_EVENT_PREFIX))) throw new Error("只能刪除小幫手自己的請假事件");
+  if (isMock()) {
+    const m = mockData();
+    if (m.writeFail ?? mockSchedule.writeFail) throw new Error(m.writeFail ?? mockSchedule.writeFail);
+    for (const id of ids) mockSchedule.events.delete(id);
+    return;
+  }
+  const uid = await ownerUid();
+  await Promise.all(ids.map((id) => fs(`/users/${encodeURIComponent(uid)}/events/${encodeURIComponent(id)}`, { method: "DELETE" })));
 }

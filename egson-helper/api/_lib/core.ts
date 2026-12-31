@@ -1,7 +1,7 @@
 import { db, AppError } from "./db.js";
 import { imageUrl, sniffImage } from "./img.js";
 import { summarizeDay, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch } from "./hours.js";
-import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, type SchedShift } from "./schedule.js";
+import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, putEvents, deleteEvents, leaveEventId, type SchedShift } from "./schedule.js";
 import { push, liffUrl, type LineUser } from "./line.js";
 import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
 
@@ -96,7 +96,7 @@ type LeaveRow = {
   id: string; employee_id: string; employee_name: string; line_user_id: string; type_id: string; type_name: string;
   start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string;
   urgent: boolean; status: string; reviewer_name: string | null; reviewed_at: Date | null; review_note: string; created_at: Date;
-  schedule_emp_id: string | null;
+  schedule_emp_id: string | null; schedule_sync: string;
 };
 const leaveSelect = () => db()`
   select l.*, e.name as employee_name, e.line_user_id, e.schedule_emp_id, t.name as type_name, r.name as reviewer_name
@@ -104,6 +104,41 @@ const leaveSelect = () => db()`
   join egson_employees e on e.id = l.employee_id
   join egson_leave_types t on t.id = l.type_id
   left join egson_employees r on r.id = l.reviewer_id`;
+
+/**
+ * 把假單同步到排班系統的「事件」：核准 → 每天一筆「姓名 假別」；取消／退回 → 刪掉。
+ * 失敗不影響假單本身，只記下原因，店長可以在假單頁按「重新同步」。
+ */
+const MAX_SYNC_DAYS = 31;
+async function syncLeave(id: string): Promise<string> {
+  if (!scheduleConfigured()) return "";
+  const sql = db();
+  const [l] = await sql<LeaveRow[]>`${leaveSelect()} where l.id = ${id}`;
+  if (!l) return "";
+  const days: string[] = [];
+  for (let d = l.start_date; d <= l.end_date && days.length <= MAX_SYNC_DAYS; d = addDays(d, 1)) days.push(d);
+  let state: string;
+  try {
+    if (l.status === "approved") {
+      if (days.length > MAX_SYNC_DAYS) throw new Error(`假期超過 ${MAX_SYNC_DAYS} 天，請到排班系統手動標記`);
+      const time = l.start_time ? `（${l.start_time.slice(0, 5)}–${l.end_time!.slice(0, 5)}）` : "";
+      await putEvents(days.map((d) => ({
+        id: leaveEventId(l.id, d), date: d, title: `${l.employee_name} ${l.type_name}${time}`,
+        description: `艾格森小幫手自動同步${l.reason ? `・原因：${l.reason}` : ""}。取消假單會自動刪除，請勿手動修改。`,
+      })));
+      state = "ok";
+    } else {
+      if (!l.schedule_sync || l.schedule_sync === "removed") return l.schedule_sync;
+      await deleteEvents(days.map((d) => leaveEventId(l.id, d)));
+      state = "removed";
+    }
+  } catch (e) {
+    state = `error:${(e as Error).message}`.slice(0, 300);
+    console.error("syncLeave", id, (e as Error).message);
+  }
+  await sql`update egson_leaves set schedule_sync = ${state} where id = ${id}`;
+  return state;
+}
 
 // ---------- 權限 ----------
 type Need = "any" | "active" | "manager" | "owner";
@@ -282,7 +317,8 @@ async function createLeaveFor(ctx: Ctx, input: Record<string, unknown>) {
   const r = emp.status === "active"
     ? await push(emp.line_user_id, [{ type: "text", text: `${me.name}已幫你登記${urgent ? "臨時" : ""}${leave.type_name}：${leaveSpan(leave)}\n原因：${leave.reason}` }])
     : { ok: false };
-  return { leave: { ...leave, conflicts: await leaveConflicts(leave) }, notified: r.ok };
+  const schedule_sync = await syncLeave(leave.id);
+  return { leave: { ...leave, schedule_sync, conflicts: await leaveConflicts(leave) }, notified: r.ok };
 }
 
 async function reviewLeave(ctx: Ctx, input: Record<string, unknown>) {
@@ -300,6 +336,7 @@ async function reviewLeave(ctx: Ctx, input: Record<string, unknown>) {
     const st = { approved: "已核准", rejected: "已退回", cancelled: "已被員工取消", pending: "" }[cur.status];
     throw new AppError(`這張假單${st}${cur.reviewer_name ? `（${cur.reviewer_name}）` : ""}，不用再處理`, 409, "already");
   }
+  if (decision === "approved") await syncLeave(id);
   const [leave] = await sql<LeaveRow[]>`${leaveSelect()} where l.id = ${id}`;
   const ok = decision === "approved";
   const r = await push(leave.line_user_id, [{ type: "text",
@@ -318,11 +355,35 @@ async function cancelLeave(ctx: Ctx, input: Record<string, unknown>) {
   if (!l) throw new AppError("找不到這張假單", 404);
   if (l.status === "pending" || (l.status === "approved" && l.start_date > localDate(ctx.now))) {
     await sql`update egson_leaves set status = 'cancelled' where id = ${id}`;
+    await syncLeave(id);
     if (l.status === "approved")
       await notifyMany(await managersToNotify(), [{ type: "text", text: `${me.name} 取消了已核准的${l.type_name}（${leaveSpan(l)}）` }]);
     return { ok: true };
   }
   throw new AppError("這張假單已經開始或已處理，不能取消；有問題請直接找店長");
+}
+
+/**
+ * 請假行事曆：所有在職夥伴都看得到當月每天誰請假（已核准、待審核），方便評估自己能不能請。
+ * 只給姓名與全天／時段，不給假別和原因（例如病假屬於個人隱私）。
+ */
+async function leaveCalendar(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const month = isMonth(input.month) ? input.month : localDate(ctx.now).slice(0, 7);
+  const { first, last } = monthRange(month);
+  const rows = await db()<{ employee_id: string; name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; status: string }[]>`
+    select l.employee_id, e.name, l.start_date, l.end_date, l.start_time, l.end_time, l.status
+    from egson_leaves l join egson_employees e on e.id = l.employee_id
+    where l.status in ('approved','pending') and e.status = 'active' and l.start_date <= ${last} and l.end_date >= ${first}
+    order by l.start_date, e.name`;
+  const days: { date: string; items: { name: string; time: string | null; status: string; mine: boolean }[] }[] = [];
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    const items = rows.filter((r) => r.start_date <= d && r.end_date >= d).map((r) => ({
+      name: r.name, time: r.start_time ? `${r.start_time.slice(0, 5)}–${r.end_time!.slice(0, 5)}` : null, status: r.status, mine: r.employee_id === me.id,
+    }));
+    if (items.length) days.push({ date: d, items });
+  }
+  return { month, today: localDate(ctx.now), days };
 }
 
 async function myLeaves(ctx: Ctx) {
@@ -578,6 +639,14 @@ async function scheduleStatus(ctx: Ctx) {
   }
 }
 
+async function resyncLeave(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  if (!scheduleConfigured()) throw new AppError("還沒連接排班表");
+  const state = await syncLeave(uuid(input.id, "假單"));
+  if (state.startsWith("error:")) throw new AppError(`同步失敗：${state.slice(6)}`);
+  return { schedule_sync: state };
+}
+
 /** 店長後台「排班表」：一週 7 天，每位夥伴每天的班（排班表或固定班別）和假 */
 async function roster(ctx: Ctx, input: Record<string, unknown>) {
   guard(ctx, "manager");
@@ -754,7 +823,7 @@ async function me(ctx: Ctx) {
 export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
-  report, addManualAttendance, scheduleStatus, roster, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
+  report, addManualAttendance, scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
 };
 
 export async function loadEmployee(lineUserId: string) {

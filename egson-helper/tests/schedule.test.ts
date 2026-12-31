@@ -1,7 +1,7 @@
 /** Firestore REST 讀取：用假的 fetch 驗證金鑰簽章、查詢內容與資料解析（不連網路）。 */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { scheduleEmployees, scheduleShifts, clearScheduleCache, daySchedule } from "../api/_lib/schedule";
+import { scheduleEmployees, scheduleShifts, clearScheduleCache, daySchedule, putEvents, deleteEvents } from "../api/_lib/schedule";
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const SA = { project_id: "studio-test", client_email: "reader@studio-test.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }).toString() };
@@ -24,6 +24,7 @@ beforeEach(() => {
       { document: doc("users/UID9/schedules/s2", { employeeId: "e1", date: "2027-03-02", startTime: "壞掉", endTime: "14:00" }) },
       { readTime: "2027-03-01T00:00:00Z" },
     ]);
+    if (url.includes("/users/UID9/events/")) return ok({});
     return new Response("{}", { status: 404 });
   });
 });
@@ -72,5 +73,23 @@ describe("一天的班", () => {
     expect(daySchedule([s("2027-03-02", "16:00", "20:00"), s("2027-03-02", "06:00", "10:00")], "e1", "2027-03-02")).toMatchObject({ start: "06:00", end: "20:00", overnight: false });
     expect(daySchedule([s("2027-03-02", "18:00", "02:00"), s("2027-03-02", "06:00", "10:00")], "e1", "2027-03-02")).toMatchObject({ start: "06:00", end: "02:00", overnight: true });
     expect(daySchedule([s("2027-03-02", "06:00", "10:00")], "e1", "2027-03-03")).toBeNull();
+  });
+});
+
+describe("Firestore 寫入請假事件", () => {
+  it("用固定 id PATCH 到 users/{uid}/events（重複寫是覆蓋），刪除用 DELETE", async () => {
+    await putEvents([{ id: "egson-leave-L1-20270315", date: "2027-03-15", title: "王小明 事假", description: "x" }]);
+    const w = calls.find((c) => c.init?.method === "PATCH")!;
+    expect(w.url).toBe("https://firestore.googleapis.com/v1/projects/studio-test/databases/(default)/documents/users/UID9/events/egson-leave-L1-20270315");
+    expect(JSON.parse(w.init.body).fields).toEqual({ id: { stringValue: "egson-leave-L1-20270315" }, date: { stringValue: "2027-03-15" }, title: { stringValue: "王小明 事假" }, description: { stringValue: "x" } });
+    await deleteEvents(["egson-leave-L1-20270315"]);
+    expect(calls.find((c) => c.init?.method === "DELETE")!.url).toContain("/users/UID9/events/egson-leave-L1-20270315");
+  });
+  it("只能動小幫手自己的事件；沒有寫入權限時說明要改成「Cloud Datastore 使用者」", async () => {
+    await expect(deleteEvents(["holiday-123"])).rejects.toThrow(/只能刪除/);
+    await expect(putEvents([{ id: "abc", date: "2027-03-15", title: "", description: "" }])).rejects.toThrow(/只能寫入/);
+    process.env.FIREBASE_UID = "UID9";
+    vi.stubGlobal("fetch", async (url: string) => url.endsWith("/token") ? new Response(JSON.stringify({ access_token: "t" })) : new Response(JSON.stringify({ error: { message: "denied" } }), { status: 403 }));
+    await expect(putEvents([{ id: "egson-leave-L1-20270315", date: "2027-03-15", title: "", description: "" }])).rejects.toThrow(/Cloud Datastore 使用者/);
   });
 });

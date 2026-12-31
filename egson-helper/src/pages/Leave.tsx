@@ -1,10 +1,69 @@
 import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { Me } from "../App";
 import { api, ApiError } from "../api";
-import { Page, ErrorBox, Spinner, LEAVE_STATUS, span, md, useToast } from "../ui";
+import { Page, ErrorBox, Spinner, LEAVE_STATUS, span, md, wd, useToast, shiftMonth } from "../ui";
 
 type L = { id: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; review_note: string };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+
+type Cal = { month: string; today: string; days: { date: string; items: { name: string; time: string | null; status: string; mine: boolean }[] }[] };
+
+/** 請假行事曆：大家都看得到當月每天誰請假（不顯示假別和原因） */
+function LeaveCalendar({ me, onPick, version }: { me: Me; onPick: (d: string) => void; version: number }) {
+  const [month, setMonth] = useState(me.today.slice(0, 7));
+  const [cal, setCal] = useState<Cal | null>(null);
+  const [err, setErr] = useState("");
+  const [sel, setSel] = useState<string | null>(null);
+  useEffect(() => { setCal(null); setErr(""); api<Cal>("leaveCalendar", { month }).then(setCal).catch((e) => setErr(e.message)); }, [month, version]);
+  const [y, m] = month.split("-").map(Number);
+  const first = `${month}-01`;
+  const lead = new Date(first + "T00:00:00Z").getUTCDay();
+  const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
+  const itemsOf = (d: string) => cal?.days.find((x) => x.date === d)?.items ?? [];
+  const selItems = sel ? itemsOf(sel) : [];
+  const minDate = addDays(me.today, me.notice);
+  return (
+    <div className="card space-y-2 p-3">
+      <div className="flex items-center">
+        <h2 className="flex-1 font-bold">請假行事曆</h2>
+        <button className="btn-ghost h-9 min-h-9 w-9 p-0" onClick={() => { setMonth(shiftMonth(month, -1)); setSel(null); }} aria-label="上個月"><ChevronLeft size={18} /></button>
+        <span className="w-20 text-center text-sm font-semibold">{y}/{m}</span>
+        <button className="btn-ghost h-9 min-h-9 w-9 p-0" onClick={() => { setMonth(shiftMonth(month, 1)); setSel(null); }} aria-label="下個月"><ChevronRight size={18} /></button>
+      </div>
+      {err ? <ErrorBox text={err} /> : !cal ? <Spinner /> : (
+        <>
+          <div className="grid grid-cols-7 gap-1 text-center text-[11px]">
+            {"日一二三四五六".split("").map((w) => <div key={w} className="py-1 font-semibold text-[var(--mute)]">{w}</div>)}
+            {cells.map((d, i) => {
+              if (!d) return <div key={"x" + i} />;
+              const it = itemsOf(d);
+              const active = sel === d;
+              return (
+                <button key={d} onClick={() => setSel(active ? null : d)} aria-label={`${md(d)} ${it.length ? `${it.length} 人請假` : "沒有人請假"}`}
+                  className={`min-h-[58px] rounded-lg border px-0.5 py-1 text-left align-top ${active ? "border-[var(--brand)] ring-1 ring-[var(--brand)]" : "border-[var(--line)]"} ${d === me.today ? "bg-[var(--brand)]/5" : "bg-white"} ${d < me.today ? "opacity-50" : ""}`}>
+                  <div className={`text-center text-xs font-semibold ${d === me.today ? "text-[var(--brand)]" : ""}`}>{Number(d.slice(8))}</div>
+                  {it.slice(0, 2).map((x, k) => (
+                    <div key={k} className={`mt-0.5 truncate rounded px-0.5 text-[10px] leading-4 ${x.status === "pending" ? "bg-yellow-100 text-yellow-800" : "bg-red-100 text-red-700"} ${x.mine ? "font-bold" : ""}`}>{x.name}</div>
+                  ))}
+                  {it.length > 2 && <div className="text-center text-[10px] text-[var(--mute)]">+{it.length - 2}</div>}
+                </button>
+              );
+            })}
+          </div>
+          {sel ? (
+            <div className="rounded-xl bg-gray-50 p-3 text-sm">
+              <div className="font-semibold">{md(sel)}（{wd(sel)}）{selItems.length ? `${selItems.length} 人請假` : "沒有人請假"}</div>
+              {selItems.map((x, k) => <div key={k}>{x.name}{x.mine ? "（我）" : ""}・{x.time ?? "全天"}{x.status === "pending" ? "・待審核" : ""}</div>)}
+              {sel >= minDate && <button className="mt-2 text-sm font-semibold text-[var(--brand)]" onClick={() => onPick(sel)}>我要請這天 →</button>}
+            </div>
+          ) : <div className="text-xs text-[var(--mute)]">點日期看當天誰請假。紅色＝已核准，黃色＝待審核。只顯示姓名，不顯示假別和原因。</div>}
+        </>
+      )}
+    </div>
+  );
+}
 
 export default function Leave({ me }: { me: Me }) {
   const toast = useToast();
@@ -14,8 +73,9 @@ export default function Leave({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ text: string; code: string } | null>(null);
   const [list, setList] = useState<L[] | null>(null);
-  const loadList = () => api<L[]>("myLeaves").then(setList).catch(() => setList([]));
-  useEffect(() => { loadList(); }, []);
+  const [calVer, setCalVer] = useState(0);
+  const loadList = () => { setCalVer((v) => v + 1); return api<L[]>("myLeaves").then(setList).catch(() => setList([])); };
+  useEffect(() => { api<L[]>("myLeaves").then(setList).catch(() => setList([])); }, []);
   const set = (k: string, v: unknown) => setF((p) => ({ ...p, [k]: v, ...(k === "start_date" && (v as string) > p.end_date ? { end_date: v as string } : {}) }));
 
   const submit = async () => {
@@ -50,7 +110,8 @@ export default function Leave({ me }: { me: Me }) {
         請假需<b>提前 {me.notice} 天</b>申請（最早可請 {md(minDate)} 以後的假）。<br />
         臨時請假（不到 {me.notice} 天）請<b>親自向店長說明原因</b>，由店長幫你登記。
       </div>
-      <div className="card space-y-4">
+      <LeaveCalendar me={me} version={calVer} onPick={(d) => { setF((p) => ({ ...p, start_date: d, end_date: d })); document.getElementById("leave-form")?.scrollIntoView({ behavior: "smooth" }); }} />
+      <div id="leave-form" className="card space-y-4">
         <div>
           <label className="label">假別</label>
           <div className="flex flex-wrap gap-2">

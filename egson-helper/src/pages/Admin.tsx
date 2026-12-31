@@ -10,7 +10,7 @@ type Emp = { id: string; name: string; phone: string; line_name: string; role: s
 type SchedStatus = { configured: boolean; ok: boolean; error: string; employees: { id: string; name: string; position: string }[]; links: { id: string; name: string; schedule_emp_id: string | null }[] };
 type Shift = { id: string; store_id: string; name: string; start_time: string; end_time: string; grace_min: number | null; active: boolean };
 type Store = { id: string; name: string; address: string; lat: number | null; lng: number | null; radius_m: number | null; active: boolean; shifts: Shift[] };
-type Lv = { id: string; employee_id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null };
+type Lv = { id: string; employee_id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null; schedule_sync?: string };
 
 const TABS = [
   ["leaves", "假單"], ["roster", "排班表"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
@@ -116,6 +116,7 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
               <div className="flex items-center gap-2"><b>{l.employee_name}</b>{l.type_name}{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}</div>
               <div className="text-[var(--mute)]">{span(l)}{l.reviewer_name ? `・審核 ${l.reviewer_name}` : ""}</div>
               <Conflicts c={l.conflicts} />
+              <SyncState l={l} onDone={() => { upcoming.load(); all.load(); }} />
             </div>
           ))}
         </div>
@@ -144,6 +145,7 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
               <div className="flex items-center gap-2"><b>{l.employee_name}</b>{l.type_name}{l.urgent && <span className="chip bg-red-100 text-red-700">臨時</span>}<span className={`chip ml-auto ${LEAVE_STATUS[l.status]?.cls}`}>{LEAVE_STATUS[l.status]?.text}</span></div>
               <div className="text-[var(--mute)]">{span(l)}{l.reviewer_name ? `・審核 ${l.reviewer_name}` : ""}</div>
               <Conflicts c={l.conflicts} />
+              <SyncState l={l} onDone={() => { upcoming.load(); all.load(); }} />
             </div>
           ))}
         </div>
@@ -226,6 +228,26 @@ function Roster({ me }: { me: Me }) {
         </>
       )}
     </>
+  );
+}
+
+/** 假單同步到排班系統事件的狀態 */
+function SyncState({ l, onDone }: { l: Lv; onDone: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const st = l.schedule_sync ?? "";
+  if (l.status !== "approved" || !st) return null;
+  if (st === "ok") return <div className="text-xs text-emerald-700">✓ 已同步到排班表事件</div>;
+  if (!st.startsWith("error:")) return null;
+  const retry = async () => {
+    setBusy(true);
+    try { await api("resyncLeave", { id: l.id }); toast("已同步到排班表"); onDone(); } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex items-center gap-2 rounded-lg bg-red-50 px-2 py-1.5 text-xs text-red-700">
+      <span className="flex-1">⚠️ 沒有同步到排班表：{st.slice(6)}</span>
+      <button className="btn-ghost h-8 min-h-8 shrink-0 px-2 text-xs" disabled={busy} onClick={retry}>{busy ? "同步中…" : "重新同步"}</button>
+    </div>
   );
 }
 
@@ -814,7 +836,7 @@ function ScheduleCard() {
         : !s.data.configured ? <p className="text-sm text-[var(--mute)]">還沒連接。老闆在 Vercel 設定 FIREBASE_SERVICE_ACCOUNT 後，這裡會顯示排班表的員工；之後到「員工」把每位夥伴對應過去。沒連接時用固定班別判斷。</p>
         : !s.data.ok ? <ErrorBox text={`讀不到排班表：${s.data.error}`} retry={s.load} />
         : <p className="text-sm">✅ 已連接，排班表有 {s.data.employees.length} 位員工；已對應 {linked} 位夥伴。{linked < s.data.links.length ? "到「員工」點夥伴就能選對應的排班表員工。" : ""}</p>}
-      <p className="text-xs text-[var(--mute)]">小幫手只會「讀」排班表，不會修改。打卡時依當天排班判斷遲到、早退與加班；報表會標出有排班沒打卡的日子；請假時提醒店長那幾天有排班。</p>
+      <p className="text-xs text-[var(--mute)]">打卡時依當天排班判斷遲到、早退與加班；報表會標出有排班沒打卡的日子；請假時提醒店長那幾天有排班。小幫手唯一會寫進排班系統的是「請假事件」：假單核准後在那幾天加上「姓名 假別」，取消就刪掉；不會修改班表或其他資料。寫入需要服務帳戶有「Cloud Datastore 使用者」角色。</p>
     </div>
   );
 }

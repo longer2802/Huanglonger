@@ -419,6 +419,41 @@ describe("排班表（Firebase schedule-shift）", () => {
     const later = await at("Umgr", "2027-03-06T02:00:00Z", "listLeaves", { status: "upcoming" });
     expect(later.map((l: any) => l.start_date)).not.toContain("2027-03-05");
   });
+  it("假單核准 → 寫進排班系統的事件；取消 → 刪除；寫入失敗可重新同步", async () => {
+    const [p] = (await at("Umgr", "2027-03-06T02:00:00Z", "listLeaves", { status: "pending" })).filter((l: any) => l.start_date === "2027-03-15");
+    mockSchedule.events.clear();
+    await at("Umgr", "2027-03-06T02:00:00Z", "reviewLeave", { id: p.id, decision: "approve" });
+    const evs = [...mockSchedule.events.values()].sort((a, b) => a.date.localeCompare(b.date));
+    expect(evs.map((e) => e.date)).toEqual(["2027-03-15", "2027-03-16", "2027-03-17"]);
+    expect(evs[0]).toMatchObject({ title: "王小明 事假", id: `egson-leave-${p.id}-20270315` });
+    expect(evs[0].description).toContain("旅遊");
+    const up = await at("Umgr", "2027-03-06T02:00:00Z", "listLeaves", { status: "upcoming" });
+    expect(up.find((l: any) => l.id === p.id).schedule_sync).toBe("ok");
+    // 重複核准不會多寫
+    await at("Umgr", "2027-03-06T02:00:00Z", "resyncLeave", { id: p.id });
+    expect(mockSchedule.events.size).toBe(3);
+    // 寫入失敗：假單照樣核准，記下原因；修好後重新同步
+    mockSchedule.writeFail = "Firebase 金鑰沒有寫入權限，請把服務帳戶的角色改成「Cloud Datastore 使用者」";
+    const half = await at("Umgr", "2027-03-06T02:00:00Z", "createLeaveFor", { employee_id: staffId, type_id: typeId, start_date: "2027-03-08", end_date: "2027-03-08", start_time: "10:00", end_time: "14:00", reason: "看牙醫" });
+    expect(half.leave.status).toBe("approved");
+    expect(half.leave.schedule_sync).toMatch(/^error:.*Cloud Datastore 使用者/);
+    expect((await call("Umgr", "resyncLeave", { id: half.leave.id })).error).toMatch(/同步失敗/);
+    mockSchedule.writeFail = undefined;
+    expect((await call("Umgr", "resyncLeave", { id: half.leave.id })).data.schedule_sync).toBe("ok");
+    expect(mockSchedule.events.get(`egson-leave-${half.leave.id}-20270308`)!.title).toBe("王小明 事假（10:00–14:00）");
+    // 員工取消已核准的假 → 事件刪掉，其他事件不動
+    await at("Ustaff", "2027-03-06T02:00:00Z", "cancelLeave", { id: p.id });
+    expect([...mockSchedule.events.keys()]).toEqual([`egson-leave-${half.leave.id}-20270308`]);
+  });
+  it("請假行事曆：所有夥伴看得到當月誰請假（只有姓名、時段，不給假別和原因）", async () => {
+    const c = await at("Ustaff", "2027-03-06T02:00:00Z", "leaveCalendar", { month: "2027-03" });
+    expect(c.days.find((d: any) => d.date === "2027-03-05").items).toEqual([{ name: "王小明", time: null, status: "approved", mine: true }]);
+    expect(c.days.find((d: any) => d.date === "2027-03-08").items[0]).toMatchObject({ time: "10:00–14:00" });
+    expect(c.days.find((d: any) => d.date === "2027-03-15")).toBeUndefined(); // 已取消的不列
+    expect(JSON.stringify(c)).not.toMatch(/病假|事假|看牙醫|reason/);
+    const other = await at("Umgr", "2027-03-06T02:00:00Z", "leaveCalendar", { month: "2027-03" });
+    expect(other.days.find((d: any) => d.date === "2027-03-05").items[0].mine).toBe(false);
+  });
   it("排班表讀不到時：打卡照常，改用固定班別判斷；報表提示讀取失敗", async () => {
     mockSchedule.fail = "讀取排班表失敗（503）";
     clearScheduleCache();
