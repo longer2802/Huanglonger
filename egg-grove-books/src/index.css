@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+
+/* ===== 艾格森內帳 Design System（沿用商務設計系統）：米白・深墨綠・石墨灰 ===== */
+@theme {
+  --color-bg: #f6f4ef;
+  --color-surface: #ffffff;
+  --color-sunken: #efece5;
+  --color-line: #e3dfd6;
+  --color-ink: #1e2320;
+  --color-ink-2: #4b524d;
+  --color-muted: #747a75;
+  --color-brand: #1f4d3a;
+  --color-brand-2: #2e6b4e;
+  --color-brand-soft: #e4ede7;
+  --color-pos: #2e6b4e;
+  --color-neg: #a3432f;
+  --color-neg-soft: #f6e6e1;
+  --color-warn: #8a5d0c;
+  --color-warn-soft: #f7efdc;
+  --radius-card: 16px;
+  --radius-ctl: 12px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', system-ui, sans-serif;
+}
+
+:root { color-scheme: light; }
+html, body, #root { min-height: 100%; }
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+.num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+input[type='number']::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input, textarea, select, button { font: inherit; }
+/* iOS 輸入框 16px 以上避免自動放大 */
+input, textarea, select { font-size: max(16px, 1em); }
+
+.pt-safe { padding-top: max(env(safe-area-inset-top), 12px); }
+.pb-safe { padding-bottom: max(env(safe-area-inset-bottom), 8px); }
+
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+.sheet-in { animation: sheet-in .2s ease-out both; }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.fade-in { animation: fade-in .18s ease-out both; }
+@keyframes pulse-dot { 0%, 100% { transform: scale(1); opacity: 1 } 50% { transform: scale(1.35); opacity: .55 } }
+.rec-dot { animation: pulse-dot 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet-in, .fade-in, .rec-dot { animation: none !important; }
+}
