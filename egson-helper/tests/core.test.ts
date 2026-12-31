@@ -257,7 +257,7 @@ describe("報表、制度文章、webhook 其他事件", () => {
     expect((await call("Umgr", "reorderArticles", { ids })).ok).toBe(true);
     outbox.length = 0;
     await webhook([{ type: "postback", replyToken: "rp", source: { userId: "Ustaff" }, postback: { data: "menu=rules" } }]);
-    const msg = outbox[0].messages[0];
+    const msg = outbox[0].messages[0] as any;
     expect(msg.type).toBe("flex");
     const pages = msg.contents.contents;
     expect(pages.map((b: any) => b.body.contents[1].text)).toEqual(["產品 SOP", "請假規定"]); // 草稿不出現
@@ -271,7 +271,7 @@ describe("報表、制度文章、webhook 其他事件", () => {
     // 打字也可以；沒開通的人只會收到綁定提示
     outbox.length = 0;
     await webhook([{ type: "message", replyToken: "rq", source: { userId: "Ustaff" }, message: { type: "text", text: "小約定" } }]);
-    expect(outbox[0].messages[0].type).toBe("flex");
+    expect((outbox[0].messages[0] as any).type).toBe("flex");
     outbox.length = 0;
     await webhook([{ type: "postback", replyToken: "rr", source: { userId: "Ustranger" }, postback: { data: "menu=rules" } }]);
     expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
