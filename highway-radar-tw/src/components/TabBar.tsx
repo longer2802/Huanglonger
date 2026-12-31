@@ -13,6 +13,8 @@ const TABS = [
 
 export default function TabBar() {
   const path = usePathname()
+  // 即時導航是全螢幕畫面
+  if (path.startsWith('/drive')) return null
   return (
     <nav aria-label="主要功能" className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--line)] bg-[var(--card)]/95 backdrop-blur" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <ul className="mx-auto flex max-w-[720px]">

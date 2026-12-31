@@ -113,3 +113,19 @@ describe('封閉路段、時間相依與異常車速', () => {
     for (const ed of edgeSet) expect(pairs.has(`${G.g.edges.to[ed]}>${G.g.edges.from[ed]}`)).toBe(false)
   })
 })
+
+describe('出入口只在真正的匝道或道路盡頭', () => {
+  it('主線中間的點（一進一出、前後是不同鄰點）不算入口或出口，不會憑空上下國道', () => {
+    const e = G.g.edges
+    const interior = (v: number) => {
+      if (G.indeg[v] !== 1 || G.outStart[v + 1] - G.outStart[v] !== 1) return false
+      let from = -1
+      for (let ed = 0; ed < G.m && from < 0; ed++) if (e.to[ed] === v) from = e.from[ed]
+      return from !== e.to[G.outEdges[G.outStart[v]]]
+    }
+    const sample = (list: number[]) => list.filter((_, i) => i % 7 === 0)
+    expect(sample(G.entries).filter(interior)).toEqual([])
+    expect(sample(G.exits).filter(interior)).toEqual([])
+    expect(G.entries.length).toBeLessThan(G.n / 4)
+  })
+})

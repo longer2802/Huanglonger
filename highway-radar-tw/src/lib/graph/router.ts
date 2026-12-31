@@ -48,12 +48,6 @@ export function buildGraph(g: GraphFile): Graph {
   const outEdges = new Int32Array(m)
   for (let e = 0; e < m; e++) outEdges[fill[g.edges.from[e]]++] = e
   const outdeg = (v: number) => outStart[v + 1] - outStart[v]
-  // 雙向道路的盡頭（只連到一個鄰點）也算出入口
-  const neighbors = (v: number) => {
-    const s = new Set<number>()
-    for (let k = outStart[v]; k < outStart[v + 1]; k++) s.add(g.edges.to[outEdges[k]])
-    return s
-  }
   // 主路網：國道1號主線上一點的強連通分量；只保留「開得進主路網」的入口、「從主路網開得到」的出口，
   // 排除與國道不相連的零星高架橋或快速道路片段
   const r1 = g.refs.indexOf('國道1號')
@@ -91,7 +85,8 @@ export function buildGraph(g: GraphFile): Graph {
   const entries: number[] = []
   const exits: number[] = []
   for (let v = 0; v < n; v++) {
-    const dead = indeg[v] === 1 && outdeg(v) === 1 && neighbors(v).size === 1
+    // 雙向道路的盡頭：唯一的來向與去向是同一個鄰點（只比較去向會把主線中間的每個點都當成出入口）
+    const dead = indeg[v] === 1 && outdeg(v) === 1 && g.edges.from[inEdges[inStart[v]]] === g.edges.to[outEdges[outStart[v]]]
     if (((indeg[v] === 0 && outdeg(v) > 0) || dead) && toCore[v]) entries.push(v)
     if (((outdeg(v) === 0 && indeg[v] > 0) || dead) && fromCore[v]) exits.push(v)
   }

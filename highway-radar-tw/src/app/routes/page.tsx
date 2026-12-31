@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { Cctv, ChevronDown, Copy, ExternalLink, Gauge, Info, Navigation, Repeat2, Share2, ShieldAlert, Star, TriangleAlert } from 'lucide-react'
+import { Cctv, ChevronDown, Construction, Copy, ExternalLink, Gauge, Info, Navigation, Radio, Repeat2, Share2, ShieldAlert, Star, TriangleAlert } from 'lucide-react'
 import RoadBadge from '@/components/RoadBadge'
 import { LivePill } from '@/components/LiveBadge'
 import { loadPlan, saveTrip } from '@/lib/store'
@@ -31,6 +31,7 @@ export default function RoutesPage() {
   const [open, setOpen] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const [openedAt] = useState(() => Date.now())
+  const [ext, setExt] = useState<{ app: 'google' | 'apple'; url: string; routeId: string } | null>(null)
   // 沿途監視器：第一次展開路段時才下載清單
   const [cams, setCams] = useState<Camera[] | null>(null)
   const [camErr, setCamErr] = useState<string | null>(null)
@@ -161,6 +162,7 @@ export default function RoutesPage() {
             {rec.entry.name ?? '附近入口'}・<b>下國道：</b>
             {rec.exit.name ?? '附近出口'}
           </p>
+          {plan.controls && <ControlsNote c={plan.controls} alerts={rec.alerts} />}
           <div>
             <p className="flex items-center gap-1">
               <ShieldAlert size={17} aria-hidden />
@@ -170,7 +172,7 @@ export default function RoutesPage() {
             <p className="mt-0.5 text-sm sub">{rec.confidence.reasons.join('；')}</p>
           </div>
         </div>
-        <NavButtons r={rec} onCopy={() => navigator.clipboard?.writeText(text(rec)).then(() => say('已複製路線'))} onShare={() => (navigator.share ? navigator.share({ title: '國道先知路線', text: text(rec) }).catch(() => {}) : navigator.clipboard?.writeText(text(rec)).then(() => say('已複製路線')))} onSave={() => saveTrip({ id: `${plan.originName}→${plan.destName}`, title: `${plan.originName} → ${plan.destName}`, origin: { name: plan.originName, ...plan.origin }, dest: { name: plan.destName, ...plan.dest }, createdAt: Date.now() }).then(() => say('已儲存到我的收藏'))} />
+        <NavButtons r={rec} onExternal={setExt} onCopy={() => navigator.clipboard?.writeText(text(rec)).then(() => say('已複製路線'))} onShare={() => (navigator.share ? navigator.share({ title: '國道先知路線', text: text(rec) }).catch(() => {}) : navigator.clipboard?.writeText(text(rec)).then(() => say('已複製路線')))} onSave={() => saveTrip({ id: `${plan.originName}→${plan.destName}`, title: `${plan.originName} → ${plan.destName}`, origin: { name: plan.originName, ...plan.origin }, dest: { name: plan.destName, ...plan.dest }, createdAt: Date.now() }).then(() => say('已儲存到我的收藏'))} />
       </section>
 
       <div className="mt-3">
@@ -202,6 +204,12 @@ export default function RoutesPage() {
                   <p className="mt-1 text-sm sub">
                     {r.strategy}・{r.lengthKm.toFixed(0)} 公里{r.extraKm > 1 ? `（多 ${r.extraKm.toFixed(0)} 公里）` : ''}・轉換 {r.transfers.length} 次・壅塞 {r.congestedKm.toFixed(1)} 公里
                   </p>
+                  {r.alerts?.map((a) => (
+                    <p key={a} className="mt-0.5 flex items-start gap-1 text-sm text-[#8a6a00] dark:text-warn">
+                      <Construction size={15} className="mt-0.5 shrink-0" aria-hidden />
+                      {a}
+                    </p>
+                  ))}
                 </div>
                 <div className="text-right">
                   <p className="text-xl font-black">{dur(r.totalMin)}</p>
@@ -227,7 +235,8 @@ export default function RoutesPage() {
           {plan.notes.map((n) => (
             <li key={n}>{n}</li>
           ))}
-          <li>外部導航（Google 地圖、Apple 地圖）會自行重新規劃，路線可能與本 App 推薦不同。Apple 地圖不支援途經點，只能帶入起終點。</li>
+          <li>{plan.controls?.message ?? '這次規劃沒有納入交通管制資料'}</li>
+          <li>外部導航（Google 地圖、Apple 地圖）會自行重新規劃，路線可能與本 App 推薦不同，也不會依本 App 的路況與管制即時改道。Apple 地圖不支援途經點，只能帶入起終點。</li>
         </ul>
       </section>
       {cam && cams && (
@@ -237,6 +246,7 @@ export default function RoutesPage() {
           </div>
         </div>
       )}
+      {ext && <ExternalNavDialog app={ext.app} url={ext.url} driveHref={`/drive?r=${ext.routeId}`} onClose={() => setExt(null)} />}
       {toast && (
         <p className="fixed inset-x-4 bottom-24 z-50 mx-auto max-w-sm rounded-xl bg-navy px-4 py-3 text-center font-bold text-white shadow-lg" role="status">
           {toast}
@@ -246,15 +256,19 @@ export default function RoutesPage() {
   )
 }
 
-function NavButtons({ r, onCopy, onShare, onSave }: { r: RouteOut; onCopy: () => void; onShare: () => void; onSave: () => void }) {
+function NavButtons({ r, onExternal, onCopy, onShare, onSave }: { r: RouteOut; onExternal: (x: { app: 'google' | 'apple'; url: string; routeId: string }) => void; onCopy: () => void; onShare: () => void; onSave: () => void }) {
   return (
     <div className="grid grid-cols-2 gap-2 border-t border-[var(--line)] p-3">
-      <a href={r.nav.google} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-        <Navigation size={20} aria-hidden /> Google 導航
-      </a>
-      <a href={r.nav.apple} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
+      <Link href={`/drive?r=${r.id}`} className="btn btn-primary col-span-2 text-lg">
+        <Radio size={22} aria-hidden /> 開始即時導航
+      </Link>
+      <p className="col-span-2 -mt-1 text-center text-[13px] sub">開車途中依即時路況、封閉與高乘載自動重新規劃</p>
+      <button type="button" className="btn btn-ghost" onClick={() => onExternal({ app: 'google', url: r.nav.google, routeId: r.id })}>
+        <Navigation size={20} aria-hidden /> Google 地圖
+      </button>
+      <button type="button" className="btn btn-ghost" onClick={() => onExternal({ app: 'apple', url: r.nav.apple, routeId: r.id })}>
         <ExternalLink size={20} aria-hidden /> Apple 地圖
-      </a>
+      </button>
       <div className="col-span-2 grid grid-cols-3 gap-2">
         <button type="button" className="btn btn-ghost !px-2 text-[15px]" onClick={onCopy}>
           <Copy size={18} aria-hidden /> 複製
@@ -266,7 +280,69 @@ function NavButtons({ r, onCopy, onShare, onSave }: { r: RouteOut; onCopy: () =>
           <Star size={18} aria-hidden /> 儲存
         </button>
       </div>
-      <p className="col-span-2 text-center text-[13px] sub">Google 地圖會帶入 {r.nav.waypoints} 個途經點，引導走這條路線</p>
+    </div>
+  )
+}
+
+/** 交通管制：已避開哪些封閉／高乘載，沿途還有哪些施工 */
+function ControlsNote({ c, alerts }: { c: NonNullable<PlanResult['controls']>; alerts?: string[] }) {
+  const warn = c.avoided.length > 0 || !c.ok
+  return (
+    <div className={`rounded-xl px-3 py-2 ${warn ? 'bg-warn/15' : 'bg-ok/10'}`}>
+      <p>
+        <Construction size={17} className="-mt-0.5 mr-1 inline" aria-hidden />
+        <b>封閉與高乘載：</b>
+        {c.message}
+      </p>
+      {c.avoided.length > 0 && (
+        <ul className="mt-1 list-disc pl-5 text-sm">
+          {c.avoided.map((a) => (
+            <li key={a}>原本最快的走法會遇到：{a}</li>
+          ))}
+        </ul>
+      )}
+      {alerts?.map((a) => (
+        <p key={a} className="mt-1 text-sm">
+          {a}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+/** 交接外部導航前提醒：外部地圖不會依本 App 的即時路況與管制改道 */
+function ExternalNavDialog({ app, url, driveHref, onClose }: { app: 'google' | 'apple'; url: string; driveHref: string; onClose: () => void }) {
+  const name = app === 'google' ? 'Google 地圖' : 'Apple 地圖'
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', k)
+    return () => removeEventListener('keydown', k)
+  }, [onClose])
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="ext-t" aria-describedby="ext-d" className="card w-full max-w-md p-5">
+        <h2 id="ext-t" className="flex items-center gap-2 text-xl font-black">
+          <TriangleAlert className="text-jam" aria-hidden /> 改用 {name} 前請注意
+        </h2>
+        <div id="ext-d" className="mt-2 space-y-1.5 text-[15px]">
+          <p>
+            <b>{name}無法依國道先知的即時路況、封閉與高乘載管制即時修正路線。</b>
+          </p>
+          <p className="sub">{app === 'google' ? 'Google 地圖會依途經點帶入這條路線，但開車途中會用它自己的資料重新規劃。' : 'Apple 地圖只能帶入起終點，會自行選擇路線，可能和推薦路線不同。'}</p>
+          <p className="sub">想要開車途中自動改道，請用「國道先知 即時導航」。</p>
+        </div>
+        <div className="mt-4 grid gap-2">
+          <Link href={driveHref} className="btn btn-primary text-lg">
+            <Radio size={20} aria-hidden /> 改用即時導航
+          </Link>
+          <a href={url} target="_blank" rel="noopener noreferrer" className="btn btn-ghost" onClick={onClose}>
+            <ExternalLink size={18} aria-hidden /> 我了解，仍要開啟 {name}
+          </a>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            取消
+          </button>
+        </div>
+      </div>
     </div>
   )
 }

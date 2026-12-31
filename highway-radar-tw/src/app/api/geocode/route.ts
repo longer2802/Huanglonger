@@ -8,6 +8,6 @@ export async function GET(req: Request) {
     const places = await geocode(q)
     return Response.json({ places }, { headers: { 'cache-control': 'public, s-maxage=86400, stale-while-revalidate=86400' } })
   } catch {
-    return Response.json({ error: '地址搜尋暫時無法使用，可以改用目前位置或示範行程' }, { status: 502 })
+    return Response.json({ error: '地址搜尋暫時無法使用，可以改用目前位置或最近查詢' }, { status: 502 })
   }
 }

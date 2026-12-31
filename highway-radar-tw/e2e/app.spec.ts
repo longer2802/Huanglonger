@@ -1,16 +1,23 @@
 import { expect, test, type Page } from '@playwright/test'
 
+// 以分享連結帶入起終點（取代舊的示範行程按鈕）
+const KH_TP = '/?o=22.6394,120.3025&d=25.0478,121.517&on=%E9%AB%98%E9%9B%84%E8%BB%8A%E7%AB%99&dn=%E5%8F%B0%E5%8C%97%E8%BB%8A%E7%AB%99'
+const KH_TC = '/?o=22.6394,120.3025&d=24.1372,120.6864&on=%E9%AB%98%E9%9B%84%E8%BB%8A%E7%AB%99&dn=%E5%8F%B0%E4%B8%AD%E8%BB%8A%E7%AB%99'
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 
-test('首頁：品牌、資料狀態、示範行程；沒有水平捲動', async ({ page }) => {
+test('首頁：品牌、資料狀態、標語與出發時間各一行、沒有示範行程；沒有水平捲動', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('國道先知')
   await expect(page.locator('header img[src="/icon-192"]')).toBeVisible()
-  // 示範行程：高雄 → 台中、高雄 → 台北（不再有屏東九如）
-  await expect(page.getByRole('button', { name: '高雄 → 台中' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '高雄 → 台北' })).toBeVisible()
-  await expect(page.getByText('屏東九如')).toHaveCount(0)
-  await expect(page.getByText('幾點出發？走哪一條？哪裡換國道？')).toBeVisible()
+  await expect(page.getByText('示範行程')).toHaveCount(0)
+  const slogan = page.getByText('幾點出發？走哪一條？哪裡換國道？')
+  await expect(slogan).toBeVisible()
+  // 標語一行：高度不超過一行字
+  expect((await slogan.boundingBox())!.height).toBeLessThan(26)
+  // 出發時間四個選項在同一行
+  const ys = await Promise.all(['現在出發', '今天稍晚', '明天早上', '自訂時間'].map(async (n) => (await page.getByRole('button', { name: n }).boundingBox())!.y))
+  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(2)
+  await expect(page.getByLabel(/車上 3 人以上/)).not.toBeChecked()
   // 尚未設定 TDX 金鑰：明確顯示「尚無即時資料」，不假裝有即時路況
   await expect(page.getByText('尚無即時資料')).toBeVisible()
   await expect(page.getByText(/尚未設定 TDX 金鑰/)).toBeVisible()
@@ -19,8 +26,8 @@ test('首頁：品牌、資料狀態、示範行程；沒有水平捲動', async
 })
 
 test('驗收：高雄 → 台北，比較國1、國3與轉換方案，可交接 Google 地圖', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: '高雄 → 台北' }).click()
+  await page.goto(KH_TP)
+  await expect(page.getByLabel('目的地')).toHaveValue('台北車站')
   await page.getByRole('button', { name: '立即分析最佳路線' }).click()
   await expect(page).toHaveURL(/\/routes$/, { timeout: 45_000 })
   await expect(page.getByText('最佳建議路線')).toBeVisible()
@@ -36,7 +43,16 @@ test('驗收：高雄 → 台北，比較國1、國3與轉換方案，可交接 
   // 跨道路轉換方案（國10、國1、國3 之間）
   expect(labels.some((l) => l.split('>').length >= 2)).toBe(true)
   expect(text).toMatch(/轉換 [1-9] 次/)
-  const g = await page.getByRole('link', { name: /Google 導航/ }).getAttribute('href')
+  // 封閉與高乘載：一定有說明（已避開、不受影響，或取不到資料）
+  await expect(page.getByText(/封閉與高乘載：/)).toBeVisible()
+  // 交接外部地圖前先提醒：無法即時修正路線
+  await page.getByRole('button', { name: 'Google 地圖' }).click()
+  const dlg = page.getByRole('alertdialog')
+  await expect(dlg).toContainText('無法依國道先知的即時路況、封閉與高乘載管制即時修正路線')
+  await expect(dlg.getByRole('link', { name: '改用即時導航' })).toHaveAttribute('href', /\/drive\?r=r\d+/)
+  const g = await dlg.getByRole('link', { name: /仍要開啟 Google 地圖/ }).getAttribute('href')
+  await dlg.getByRole('button', { name: '取消' }).click()
+  await expect(dlg).toHaveCount(0)
   const u = new URL(g!)
   expect(u.hostname).toBe('www.google.com')
   expect(u.searchParams.get('api')).toBe('1')
@@ -76,8 +92,8 @@ test('使用者拒絕 GPS：提示改為輸入地點', async ({ page, context })
 })
 
 test('網路中斷：分析失敗時顯示原因', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: '高雄 → 台中' }).click()
+  await page.goto(KH_TC)
+  await expect(page.getByLabel('目的地')).toHaveValue('台中車站')
   await page.route('**/api/route', (r) => r.abort())
   await page.getByRole('button', { name: '立即分析最佳路線' }).click()
   await expect(page.getByRole('alert').filter({ hasText: '網路連線中斷' })).toBeVisible()
@@ -190,8 +206,8 @@ test('路線分析：每段路況可看沿途監視器（同方向、依行進�
   })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
   await page.route('https://cctvn.freeway.gov.tw/**', (r) => r.fulfill({ body: png, contentType: 'image/png' }))
-  await page.goto('/')
-  await page.getByRole('button', { name: '高雄 → 台北' }).click()
+  await page.goto(KH_TP)
+  await expect(page.getByLabel('目的地')).toHaveValue('台北車站')
   await page.getByRole('button', { name: '立即分析最佳路線' }).click()
   await expect(page).toHaveURL(/\/routes$/, { timeout: 45_000 })
   await page.getByRole('button', { name: '最快抵達' }).click()
@@ -215,4 +231,49 @@ test('路線分析：每段路況可看沿途監視器（同方向、依行進�
   await viewer.getByRole('button', { name: '關閉監視器影像' }).click()
   await expect(viewer).toHaveCount(0)
   await noOverflow(page)
+})
+
+test('即時導航：GPS 跟隨顯示下一個動作；偏離路線時自動從目前位置重新規劃', async ({ page, context }) => {
+  type R = { id: string; geometry: [number, number][]; roads: string[] }
+  const bodies: { origin: { lat: number; lon: number }; heading?: number }[] = []
+  let first: { recommendId: string; routes: R[] } | null = null
+  await page.route('**/api/route', async (r) => {
+    bodies.push(r.request().postDataJSON())
+    const res = await r.fetch()
+    const j = await res.json()
+    first ??= j
+    await r.fulfill({ response: res, json: j })
+  })
+  await context.grantPermissions(['geolocation'])
+  await page.goto(KH_TP)
+  await page.getByRole('button', { name: '立即分析最佳路線' }).click()
+  await expect(page).toHaveURL(/\/routes$/, { timeout: 45_000 })
+  // 站在推薦路線上（約 3 成處）
+  const rec = first!.routes.find((x) => x.id === first!.recommendId)!
+  const g = rec.geometry
+  const at = g[Math.floor(g.length * 0.3)]
+  await context.setGeolocation({ latitude: at[1], longitude: at[0], accuracy: 10 })
+  await page.getByRole('link', { name: '開始即時導航' }).click()
+  await expect(page).toHaveURL(/\/drive\?r=r\d+/)
+  await expect(page.getByRole('navigation', { name: '主要功能' })).toHaveCount(0)
+  await expect(page.getByText(/每 3 分鐘依最新路況、封閉與高乘載管制重新規劃/)).toBeVisible()
+  await page.getByRole('button', { name: '開始導航' }).click()
+  const banner = page.getByRole('region', { name: '下一個動作' })
+  await expect(banner).toContainText(/(公里|公尺)/)
+  await expect(banner).toContainText(/(轉|下國道)/)
+  await expect(page.getByRole('button', { name: '結束' })).toBeVisible()
+  // 偏離路線：往東開出 5 公里以上，連續 3 次定位
+  for (let i = 1; i <= 4; i++) {
+    await context.setGeolocation({ latitude: at[1] + i * 0.002, longitude: at[0] + 0.05 + i * 0.002, accuracy: 10 })
+    await page.waitForTimeout(400)
+  }
+  await expect(page.getByRole('status').filter({ hasText: /已偏離路線，重新規劃/ })).toBeVisible({ timeout: 45_000 })
+  const last = bodies.at(-1)!
+  expect(bodies.length).toBeGreaterThanOrEqual(2)
+  // 從目前位置重新規劃，並帶著行進方向
+  expect(last.origin.lon).toBeGreaterThan(at[0] + 0.04)
+  expect(typeof last.heading).toBe('number')
+  await noOverflow(page)
+  await page.getByRole('button', { name: '結束' }).click()
+  await expect(page.getByRole('button', { name: '開始導航' })).toBeVisible()
 })

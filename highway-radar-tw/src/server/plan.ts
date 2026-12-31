@@ -1,9 +1,11 @@
 import 'server-only'
-import { haversine, simplify } from '@/lib/graph/format'
-import { candidates, limitSpeed, nearby, type Candidate, type Graph, type SpeedProvider, type SpeedSource } from '@/lib/graph/router'
+import { haversine, isLink, simplify } from '@/lib/graph/format'
+import { candidates, limitSpeed, nearby, search, type Candidate, type Graph, type SpeedProvider, type SpeedSource } from '@/lib/graph/router'
+import { blocks, overlaps, type Control } from '@/lib/controls'
 import { googleMapsUrl, appleMapsUrl, MAX_WAYPOINTS, type LatLon } from '@/lib/navlinks'
 import type { Confidence, LiveStatus, PlanResult, RouteOut } from '@/lib/types'
 import { accessTimes } from './access'
+import { controlsOnPath, edgeControls, trafficControls, withControls } from './controls'
 import { graph } from './graph'
 import { liveProvider, tdxConfigured, tdxLive, tdxStatic } from './tdx'
 
@@ -83,16 +85,73 @@ function waypoints(G: Graph, c: Candidate): LatLon[] {
   return pts
 }
 
-export async function plan(origin: LatLon, dest: LatLon, departAt: number): Promise<PlanResult> {
+const bearing = (a: [number, number], b: [number, number]) => {
+  const r = Math.PI / 180
+  const y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r)
+  const x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r)
+  return (Math.atan2(y, x) / r + 360) % 360
+}
+/**
+ * 開車中重新規劃：GPS 若就在國道／快速公路主線上（120 公尺內、行進方向相差 50 度內），
+ * 從那條主線「往前」接續，不會叫你先下交流道再上來。
+ */
+export function snapOnRoad(G: Graph, p: [number, number], heading: number): { node: number; accessS: number; road: string } | null {
+  const e = G.g.edges
+  const c = G.g.coords
+  let best: { node: number; accessS: number; road: string; d: number } | null = null
+  for (let ed = 0; ed < G.m; ed++) {
+    if (isLink(e.cls[ed])) continue
+    const f = G.g.nodes[e.from[ed]]
+    if (Math.abs(f[1] - p[1]) > 0.05 || Math.abs(f[0] - p[0]) > 0.05) continue
+    for (let i = e.g0[ed]; i < e.g1[ed] - 1; i++) {
+      const a: [number, number] = [c[i * 2], c[i * 2 + 1]]
+      const b: [number, number] = [c[i * 2 + 2], c[i * 2 + 3]]
+      const kx = Math.cos((p[1] * Math.PI) / 180)
+      const dx = (b[0] - a[0]) * kx
+      const dy = b[1] - a[1]
+      const L = dx * dx + dy * dy
+      const t = L ? Math.max(0, Math.min(1, (((p[0] - a[0]) * kx) * dx + (p[1] - a[1]) * dy) / L)) : 0
+      const q: [number, number] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+      const dist = haversine(p, q)
+      if (dist > 120 || (best && dist >= best.d)) continue
+      const diff = Math.abs(((bearing(a, b) - heading + 540) % 360) - 180)
+      if (diff > 50) continue
+      // 剩下到這條邊終點的距離
+      let rest = haversine(q, b)
+      for (let k = i + 1; k < e.g1[ed] - 1; k++) rest += haversine([c[k * 2], c[k * 2 + 1]], [c[k * 2 + 2], c[k * 2 + 3]])
+      best = { node: e.to[ed], accessS: rest / (Math.max(30, e.kmh[ed]) / 3.6), road: G.g.refs[e.ref[ed]], d: dist }
+    }
+  }
+  return best && { node: best.node, accessS: best.accessS, road: best.road }
+}
+
+export interface PlanOptions {
+  /** 車上 3 人以上：高乘載管制時仍可以進入 */
+  hov?: boolean
+  /** 開車中重新規劃：目前行進方向（度，正北為 0） */
+  heading?: number
+}
+
+/** 交通管制資料最多等 6 秒，取不到就照常規劃並說明 */
+async function controlsQuick(): Promise<{ list: Control[]; ok: boolean }> {
+  try {
+    return { list: await Promise.race([trafficControls(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000))]), ok: true }
+  } catch {
+    return { list: [], ok: false }
+  }
+}
+
+export async function plan(origin: LatLon, dest: LatLon, departAt: number, opt: PlanOptions = {}): Promise<PlanResult> {
   const o: [number, number] = [origin.lon, origin.lat]
   const d: [number, number] = [dest.lon, dest.lat]
   if (haversine(o, d) < 1000) throw new PlanError('起點與終點太近（相距不到 1 公里），不需要走國道', 'same-place')
   const G = graph()
-  const ins = nearby(G, G.entries, o, 8)
+  const onRoad = opt.heading !== undefined && Number.isFinite(opt.heading) ? snapOnRoad(G, o, opt.heading) : null
+  const ins = onRoad ? [] : nearby(G, G.entries, o, 8)
   const outs = nearby(G, G.exits, d, 8)
-  if (!ins.length) throw new PlanError('起點附近 40 公里內找不到可以駛入的國道或快速公路', 'no-entry')
+  if (!onRoad && !ins.length) throw new PlanError('起點附近 40 公里內找不到可以駛入的國道或快速公路', 'no-entry')
   if (!outs.length) throw new PlanError('終點附近 40 公里內找不到可以駛離的國道或快速公路', 'no-exit')
-  const [acc, sp] = await Promise.all([
+  const [acc, sp, ctl] = await Promise.all([
     accessTimes(
       o,
       ins.map((x) => G.g.nodes[x.node]),
@@ -100,14 +159,24 @@ export async function plan(origin: LatLon, dest: LatLon, departAt: number): Prom
       d,
     ),
     speedSource(G),
+    controlsQuick(),
   ])
-  const cs = candidates(G, {
-    sources: ins.map((x, i) => ({ node: x.node, accessS: acc.to[i] })),
+  const hov = Boolean(opt.hov)
+  // 只考慮行程期間（出發到 8 小時內）有效的管制
+  const inTrip = ctl.list.filter((c) => overlaps(c, departAt, departAt + 8 * 3600_000))
+  const banned = edgeControls(G, inTrip.filter((c) => blocks(c, hov)))
+  const speed = withControls(sp.speed, banned)
+  const base = {
+    sources: onRoad ? [{ node: onRoad.node, accessS: onRoad.accessS }] : ins.map((x, i) => ({ node: x.node, accessS: acc.to[i] })),
     targets: outs.map((x, i) => ({ node: x.node, egressS: acc.from[i] })),
     departAt,
-    speed: sp.speed,
-  })
-  if (!cs.length) throw new PlanError('找不到可行的國道路線（可能是路段封閉或資料不足）', 'no-route')
+  }
+  const cs = candidates(G, { ...base, speed })
+  if (!cs.length) throw new PlanError(banned.size ? '受交通管制（封閉或高乘載）影響，目前找不到可行的國道路線' : '找不到可行的國道路線（可能是路段封閉或資料不足）', 'no-route')
+  // 不考慮管制時的最快路線會碰到哪些管制 → 這些就是「已幫你避開」的項目
+  const naive = banned.size ? search(G, { ...base, speed: sp.speed }) : null
+  const avoided = naive ? controlsOnPath(G, naive, departAt, sp.speed, banned).map((c) => c.text) : []
+  const info = edgeControls(G, inTrip.filter((c) => !blocks(c, hov)))
 
   const minDist = Math.min(...cs.map((c) => c.ev.lengthM))
   const routes: RouteOut[] = cs.map((c, i) => {
@@ -159,6 +228,7 @@ export async function plan(origin: LatLon, dest: LatLon, departAt: number): Prom
       coverage: c.ev.coverage,
       confidence: confidence(c, departAt, sp.live, acc.source),
       geometry: simplify(line, 0.0002).map(([x, y]) => [+x.toFixed(5), +y.toFixed(5)] as [number, number]),
+      alerts: controlsOnPath(G, c.path, departAt, speed, info).map((x) => (x.kind === 'hov' ? `${x.text}；你已設定車上 3 人以上，可以通行` : `沿途施工：${x.text}`)),
       nav: { google: googleMapsUrl(origin, dest, waypoints(G, c)), apple: appleMapsUrl(origin, dest), waypoints: waypoints(G, c).length },
     }
   })
@@ -180,6 +250,20 @@ export async function plan(origin: LatLon, dest: LatLon, departAt: number): Prom
     dest,
     departAt,
     generatedAt: Date.now(),
+    hov,
+    startOnRoad: onRoad?.road,
+    controls: {
+      ok: ctl.ok,
+      active: inTrip.length,
+      avoided,
+      message: !ctl.ok
+        ? '暫時取不到高公局封閉與高乘載資料，這次規劃沒有納入交通管制'
+        : avoided.length
+          ? `已避開 ${avoided.length} 項交通管制`
+          : inTrip.some((c) => blocks(c, hov))
+            ? '已檢查封閉與高乘載管制，路線不受影響'
+            : '行程期間沒有會擋住路的封閉或高乘載管制',
+    },
     live: sp.live,
     recommendId: recommend.id,
     reason,
@@ -188,7 +272,8 @@ export async function plan(origin: LatLon, dest: LatLon, departAt: number): Prom
     notes: [
       '只沿 OSM 有向路網行駛：不逆向、不跨越分隔島、不使用不存在的交流道。',
       acc.source === 'osrm' ? '起終點到國道的一般道路時間由 OSM 路網估算，不含市區即時路況。' : '起終點到國道的一般道路時間以直線距離粗估。',
-      '第一版尚未納入歷史同期車速、交通管制與事故，出發時間越晚、預估越不準。',
+      '已納入高公局公告的匝道封閉、主線封閉（施工封閉 RSS）與連假疏導新聞稿的封閉入口、高乘載管制，依「抵達該路段的時間」判斷；臨時事故與未公告的管制不在內。',
+      '尚未納入歷史同期車速，出發時間越晚、預估越不準。',
     ],
     graphBuiltAt: G.g.meta.builtAt,
   }

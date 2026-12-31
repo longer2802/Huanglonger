@@ -52,6 +52,8 @@ export interface RouteOut {
   confidence: Confidence
   geometry: [number, number][]
   nav: { google: string; apple: string; waypoints: number }
+  /** 沿途仍可通行但要注意的管制（車道封閉、已符合高乘載） */
+  alerts?: string[]
 }
 export interface PlanResult {
   origin: LatLon
@@ -65,4 +67,9 @@ export interface PlanResult {
   routes: RouteOut[]
   notes: string[]
   graphBuiltAt: string
+  /** 是否以「車上 3 人以上」規劃 */
+  hov?: boolean
+  /** 開車中重新規劃：目前所在的國道／快速公路 */
+  startOnRoad?: string
+  controls?: { ok: boolean; active: number; avoided: string[]; message: string }
 }
