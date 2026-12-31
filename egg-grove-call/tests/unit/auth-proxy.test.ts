@@ -4,8 +4,8 @@ import { sameOriginAuth } from '../../src/backend/firebase'
 import { authTarget } from '../../server.mjs'
 
 describe('同網域登入（iPhone 一直要求登入的修正）', () => {
-  it('App Hosting 網址改用自己網域登入；其他網址維持 firebaseapp.com', () => {
-    expect(sameOriginAuth('egg-grove-call--studio-1.asia-east1.hosted.app')).toBe(true)
+  it('預設維持 firebaseapp.com；設定 VITE_AUTH_SAME_ORIGIN=1 才改用自己網域', () => {
+    expect(sameOriginAuth('egg-grove-call--studio-1.asia-east1.hosted.app')).toBe(false)
     expect(sameOriginAuth('egg-grove-call.vercel.app')).toBe(false)
     expect(sameOriginAuth('localhost')).toBe(false)
     expect(sameOriginAuth('call.example.com', '1')).toBe(true)

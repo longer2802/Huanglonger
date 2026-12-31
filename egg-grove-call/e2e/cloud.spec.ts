@@ -12,7 +12,7 @@ async function rest(method: string, path: string, body?: unknown) {
   return r.json()
 }
 /** 模擬店主在設定頁核准配對（店主登入需要 Google，這裡用模擬器管理權限代替那一步） */
-async function approve(code: string, role: 'display' | 'staff') {
+async function approve(code: string, role: 'display' | 'staff' | 'admin') {
   const req = await rest('GET', `egc/stores/${S}/pairing/${code}`)
   expect(req?.uid).toBeTruthy()
   await rest('PUT', `egc/stores/${S}/members/${req.uid}`, { role, name: req.deviceName, addedAt: Date.now() })
@@ -111,4 +111,17 @@ test('短暫斷線：遙控器停用叫號並提示，恢復後正常', async ({
   await p.getByTestId('btn-next').click()
   await expect(tv.getByTestId('current-number')).toHaveText('01', { timeout: 15_000 })
   for (const c of [tvc, pc]) await c.close()
+})
+
+test('iPhone 不用 Google 登入：在語音設定頁用配對成為管理者，重新整理後仍保持登入', async ({ browser }) => {
+  const [c, p] = await device(browser, '/voice', 390, 844)
+  await p.getByRole('button', { name: /用配對方式成為管理者/ }).click()
+  await p.getByRole('button', { name: '產生配對碼' }).click()
+  const code = (await p.getByTestId('pair-code').innerText()).trim()
+  await approve(code, 'admin')
+  await expect(p.getByText('語音包（真人錄音）')).toBeVisible({ timeout: 15_000 })
+  await p.reload()
+  await expect(p.getByText('語音包（真人錄音）')).toBeVisible({ timeout: 15_000 })
+  await expect(p.getByRole('button', { name: /管理者用 Google 登入/ })).toHaveCount(0)
+  await c.close()
 })

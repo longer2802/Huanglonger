@@ -27,8 +27,8 @@ export function Gate({ allow, kind, children }: { allow: Role[]; kind: 'display'
       <div className="mt-5 space-y-3">
         {!user && <SignIn kind={kind} />}
         {user && role === null && owner === null && !user.anonymous && <ClaimOwner />}
-        {user && role === null && (owner !== null || user.anonymous) && kind !== 'admin' && <PairRequest kind={kind} />}
-        {user && role === null && kind === 'admin' && owner !== null && <Banner>這個帳號不是管理者。請店主到「系統設定 → 成員」把你加為管理者。</Banner>}
+        {user && role === null && (owner !== null || user.anonymous) && (kind !== 'admin' || user.anonymous) && <PairRequest kind={kind} />}
+        {user && role === null && kind === 'admin' && owner !== null && !user.anonymous && <Banner>這個帳號不是管理者。請店主到「系統設定 → 成員」把你加為管理者。</Banner>}
         {user && role && !allow.includes(role) && (
           <Banner>這台裝置的角色是「{role === 'display' ? '顯示看板' : role === 'staff' ? '店員' : '管理者'}」，不能使用這個頁面。</Banner>
         )}
@@ -49,9 +49,8 @@ function SignIn({ kind }: { kind: string }) {
       <h1 className="text-lg font-black">{kind === 'display' ? '啟用這台顯示看板' : kind === 'remote' ? '啟用這支叫號手機' : '管理者登入'}</h1>
       <p className="text-[15px] text-ink/75">為了保護叫號權限，每台裝置都要經過管理者核准。</p>
       <button className="btn btn-primary w-full" onClick={() => go(be.auth.signInGoogle)}><LogIn size={20} aria-hidden />管理者用 Google 登入</button>
-      {kind !== 'admin' && (
-        <button className="btn btn-ghost w-full" onClick={() => go(be.auth.signInAnon)}><MonitorSmartphone size={20} aria-hidden />這台裝置申請配對（不需帳號）</button>
-      )}
+      <button className="btn btn-ghost w-full" onClick={() => go(be.auth.signInAnon)}><MonitorSmartphone size={20} aria-hidden />{kind === 'admin' ? '用配對方式成為管理者（不需 Google 登入）' : '這台裝置申請配對（不需帳號）'}</button>
+      {kind === 'admin' && <p className="text-xs text-ink/60">iPhone 主畫面 App 建議用配對：在已登入的電腦「系統設定 → 裝置配對」輸入配對碼，角色選「管理者」。</p>}
     </div>
   )
 }
@@ -76,7 +75,7 @@ function ClaimOwner() {
 
 function PairRequest({ kind }: { kind: 'display' | 'remote' | 'admin' }) {
   const { be, svc, user } = useApp()
-  const [name, setName] = useState(kind === 'display' ? '櫃台電視' : '店員手機')
+  const [name, setName] = useState(kind === 'display' ? '櫃台電視' : kind === 'admin' ? '店長手機' : '店員手機')
   const [code, setCode] = useState<string | null>(null)
   const [exp, setExp] = useState(0)
   const [qr, setQr] = useState('')

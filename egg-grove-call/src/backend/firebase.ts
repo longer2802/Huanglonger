@@ -19,8 +19,9 @@ const standalone = () => typeof window !== 'undefined' &&
  * 網站自己的伺服器（server.mjs）會把 /__/auth/* 轉給 Firebase，登入就能在同一個網域完成。
  * 不同網域時，iPhone Safari 會擋掉跨網站儲存，重新導向登入回來後會變成「沒登入」，一直要求重新登入。
  */
-export function sameOriginAuth(host: string, flag?: string) {
-  return flag === '1' || host.endsWith('.hosted.app')
+// 需要先在 Google Cloud 的 OAuth 用戶端加上 https://<網域>/__/auth/handler，所以預設關閉，設 VITE_AUTH_SAME_ORIGIN=1 才啟用
+export function sameOriginAuth(_host: string, flag?: string) {
+  return flag === '1'
 }
 
 export function firebaseBackend(config: FirebaseOptions, emulator: boolean): Backend {
@@ -71,8 +72,8 @@ export function firebaseBackend(config: FirebaseOptions, emulator: boolean): Bac
     current: () => toUser(fa.currentUser),
     async signInGoogle() {
       const p = new GoogleAuthProvider()
-      // 主畫面 App 模式不能開彈出視窗，直接用重新導向
-      if (standalone()) { await signInWithRedirect(fa, p); return }
+      // 主畫面 App 模式：同網域登入時改用重新導向（跨網域的重新導向在 iPhone 會失敗，所以仍先試彈出視窗）
+      if (standalone() && sameOriginAuth(location.hostname, import.meta.env.VITE_AUTH_SAME_ORIGIN)) { await signInWithRedirect(fa, p); return }
       try { await signInWithPopup(fa, p) } catch (e) {
         // iOS 主畫面 App 或封鎖彈出視窗時改用重新導向
         if ((e as { code?: string }).code === 'auth/popup-blocked') await signInWithRedirect(fa, p)
