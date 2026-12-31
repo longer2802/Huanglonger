@@ -5,10 +5,6 @@
     "hnd1"
   ],
   "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "highway-radar-tw-live": true,
-      "highway-radar-tw-preview": true
-    }
+    "deploymentEnabled": false
   }
 }

@@ -52,10 +52,6 @@
     }
   ],
   "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "travelflag-live": true,
-      "travelflag-preview": true
-    }
+    "deploymentEnabled": false
   }
 }

@@ -51,10 +51,6 @@
     }
   ],
   "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "motiontype-live": true,
-      "motiontype-preview": true
-    }
+    "deploymentEnabled": false
   }
 }

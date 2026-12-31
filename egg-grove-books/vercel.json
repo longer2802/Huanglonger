@@ -35,10 +35,6 @@
     }
   ],
   "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "egg-grove-books-live": true,
-      "egg-grove-books-preview": true
-    }
+    "deploymentEnabled": false
   }
 }
