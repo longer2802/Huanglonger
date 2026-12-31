@@ -1,5 +1,5 @@
 # Firebase App Hosting 設定（Blaze 方案）
-# 建置：npm run build（Vite 輸出到 dist/）；執行：npm start（sirv 提供靜態檔與 SPA 路由）
+# 建置：npm run build（Vite 輸出到 dist/）；執行：npm start（server.mjs 提供靜態檔、SPA 路由，並把 /__/auth 登入轉給 Firebase）
 # Firebase 網頁設定（VITE_FIREBASE_*）請在 Firebase 主控台 → App Hosting → 後端 → 設定 → 環境 裡新增，
 # 不要寫在這個檔案（這個檔案會進 GitHub）。
 runConfig:

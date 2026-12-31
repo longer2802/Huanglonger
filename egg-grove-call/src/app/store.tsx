@@ -10,6 +10,8 @@ interface Ctx {
   svc: Service
   storeId: string
   user: AppUser | null
+  /** 登入狀態是否已從裝置還原（還原前不要顯示登入畫面） */
+  authReady: boolean
   /** undefined = 讀取中 */
   role: Role | null | undefined
   owner: string | null | undefined
@@ -46,7 +48,8 @@ function Inner({ be, children }: { be: Backend; children: ReactNode }) {
   const [connected, setConnected] = useState(true)
   const dev = useMemo(deviceId, [])
 
-  useEffect(() => be.auth.onUser(setUser), [be])
+  const [authReady, setAuthReady] = useState(false)
+  useEffect(() => be.auth.onUser((u) => { setUser(u); setAuthReady(true) }), [be])
   useEffect(() => be.db.onConnected(setConnected), [be])
   // 本機 Demo：自動建立店主（只存在這個瀏覽器）
   useEffect(() => {
@@ -68,7 +71,7 @@ function Inner({ be, children }: { be: Backend; children: ReactNode }) {
     return () => { a(); b() }
   }, [be, role, svc])
 
-  const v: Ctx = { be, svc, storeId, user, role, owner, settings, counter, connected, deviceId: dev }
+  const v: Ctx = { be, svc, storeId, user, authReady, role, owner, settings, counter, connected, deviceId: dev }
   return <C.Provider value={v}>{children}</C.Provider>
 }
 

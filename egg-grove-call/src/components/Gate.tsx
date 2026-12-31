@@ -17,7 +17,8 @@ function code6() {
 
 /** 權限守門：未登入 → 登入／申請配對；不是成員 → 配對碼；角色不符 → 說明 */
 export function Gate({ allow, kind, children }: { allow: Role[]; kind: 'display' | 'remote' | 'admin'; children: ReactNode }) {
-  const { user, role, owner, be, settings } = useApp()
+  const { user, authReady, role, owner, be, settings } = useApp()
+  if (!authReady) return <div className="grid min-h-dvh place-items-center text-leaf">確認登入中…</div>
   if (user && role === undefined) return <div className="grid min-h-dvh place-items-center text-leaf">確認權限中…</div>
   if (user && role && allow.includes(role)) return <>{children}</>
   return (
