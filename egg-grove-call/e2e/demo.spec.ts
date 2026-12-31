@@ -1,0 +1,193 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { writeFileSync, mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { encodeWav } from '../src/audio/pcm'
+
+// 本機 Demo 模式：同一個瀏覽器（context）的分頁之間同步
+async function setup(context: BrowserContext, opt: { blocked?: boolean } = {}) {
+  await context.addInitScript((b) => {
+    const w = window as unknown as Record<string, unknown>
+    w.__egcFakeSpeech = true
+    if (b) w.__egcForceAudioBlocked = true
+  }, !!opt.blocked)
+}
+async function openTv(context: BrowserContext) {
+  const tv = await context.newPage()
+  await tv.setViewportSize({ width: 1920, height: 1080 })
+  await tv.goto('/display')
+  await tv.getByRole('button', { name: /開始營業／啟用語音/ }).click()
+  await expect(tv.getByTestId('role-chip')).toHaveText('主要播報裝置')
+  return tv
+}
+async function openPhone(context: BrowserContext) {
+  const ph = await context.newPage()
+  await ph.setViewportSize({ width: 390, height: 844 })
+  await ph.goto('/remote')
+  await expect(ph.getByTestId('btn-next')).toBeVisible()
+  return ph
+}
+const spoken = (tv: Page) => tv.evaluate(() => ((window as unknown as { __egcSpoken?: string[] }).__egcSpoken ?? []))
+async function noHScroll(p: Page) {
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+}
+
+test('首頁：本機 Demo 明確標示，不冒充跨裝置同步；手機直式不出現水平捲動', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/')
+  await expect(page.getByText('尚未連接雲端')).toBeVisible()
+  for (const t of ['開啟手機遙控器', '開啟取餐顯示看板', '配對顯示裝置', '語音設定', '營業設定', '查看叫號紀錄']) await expect(page.getByText(t)).toBeVisible()
+  await noHScroll(page)
+})
+
+test('手機叫 001，看板同步顯示並播報；連續快速叫 10 次依序不重疊；重新整理不重播', async ({ context }) => {
+  await setup(context)
+  const tv = await openTv(context)
+  const ph = await openPhone(context)
+  await ph.getByTestId('btn-next').click()
+  await expect(tv.getByTestId('current-number')).toHaveText('001')
+  await expect.poll(() => spoken(tv)).toContain('叮咚！一號，您的餐點已經完成，可以過來取餐囉！')
+  await expect(ph.getByTestId('remote-current')).toHaveText('001')
+  for (let i = 0; i < 9; i++) { await ph.getByTestId('btn-next').click(); await ph.waitForTimeout(380) }
+  await expect(ph.getByTestId('remote-next')).toHaveText('011')
+  await expect.poll(async () => (await spoken(tv)).length, { timeout: 60_000 }).toBe(20)
+  const s = await spoken(tv)
+  const order = s.filter((_, i) => i % 2 === 0).map((x) => x.replace(/^叮咚！(.+?)號.*$/, '$1'))
+  expect(order).toEqual(['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'])
+  await expect(tv.getByTestId('current-number')).toHaveText('010')
+  await expect(ph.getByTestId('queued')).toHaveText('0')
+  // 重新整理看板：不重播歷史
+  await tv.reload()
+  await tv.getByRole('button', { name: /開始營業／啟用語音/ }).click()
+  await expect(tv.getByTestId('current-number')).toHaveText('010')
+  await tv.waitForTimeout(2500)
+  expect(await spoken(tv)).toEqual([])
+  await noHScroll(ph)
+})
+
+test('指定跳號、重新叫號不新增待取餐、完成取餐後從看板移除', async ({ context }) => {
+  await setup(context)
+  const tv = await openTv(context)
+  const ph = await openPhone(context)
+  await ph.getByTestId('btn-next').click()
+  for (const k of ['5', '3']) await ph.getByRole('button', { name: k, exact: true }).click()
+  await expect(ph.getByTestId('typed')).toHaveText('053')
+  await ph.getByTestId('btn-call-now').click()
+  await expect(tv.getByTestId('current-number')).toHaveText('053', { timeout: 15_000 })
+  await expect(ph.getByTestId('remote-next')).toHaveText('002')
+  await ph.getByRole('button', { name: '重新叫號', exact: true }).click()
+  await expect(ph.getByTestId('pickup-list').locator('li')).toHaveCount(2)
+  await expect(ph.getByTestId('pickup-list')).toContainText('重叫 1 次')
+  await expect(tv.getByTestId('waiting')).toContainText('001', { timeout: 15_000 })
+  await ph.getByRole('button', { name: '001 已取餐' }).click()
+  await expect(ph.getByTestId('pickup-list').locator('li')).toHaveCount(1)
+  await expect(tv.getByTestId('waiting')).not.toContainText('001')
+  // 取消完成
+  await ph.getByRole('button', { name: /001 取消完成/ }).click()
+  await expect(ph.getByTestId('pickup-list').locator('li')).toHaveCount(2)
+})
+
+test('看板音訊被瀏覽器封鎖：看板提示，遙控器也收到「聲音尚未啟用」', async ({ context }) => {
+  await setup(context, { blocked: true })
+  const tv = await context.newPage()
+  await tv.goto('/display')
+  await tv.getByRole('button', { name: /開始營業／啟用語音/ }).click()
+  await expect(tv.getByRole('button', { name: /聲音尚未啟用/ })).toBeVisible()
+  const ph = await openPhone(context)
+  await ph.getByTestId('btn-next').click()
+  await expect(tv.getByTestId('current-number')).toHaveText('001')
+  await expect(ph.getByRole('alert').filter({ hasText: '聲音尚未啟用' })).toBeVisible({ timeout: 15_000 })
+  await expect(ph.getByRole('alert').filter({ hasText: '看板聲音未啟用' })).toBeVisible()
+})
+
+test('廣告輪播中有新叫號立即中斷；設定儲存後看板套用', async ({ context }) => {
+  await setup(context)
+  const st = await context.newPage()
+  await st.goto('/settings')
+  await st.getByText('沒有新叫號時顯示宣傳圖片').click()
+  await st.getByLabel('閒置多久開始（秒）').fill('10')
+  await st.locator('input[type=file][multiple]').setInputFiles({ name: '新品.png', mimeType: 'image/png', buffer: readFileSync('public/icons/icon-512.png') })
+  await expect(st.getByAltText('新品')).toBeVisible()
+  await st.getByRole('button', { name: '儲存設定' }).click()
+  await expect(st.getByText('設定已儲存')).toBeVisible()
+  const tv = await openTv(context)
+  await expect(tv.getByAltText('新品')).toBeVisible({ timeout: 20_000 })
+  const ph = await openPhone(context)
+  await ph.getByTestId('btn-next').click()
+  await expect(tv.getByTestId('current-number')).toHaveText('001', { timeout: 5000 })
+  await expect(tv.getByAltText('新品')).toHaveCount(0)
+})
+
+test('真人錄音：15 個片段上傳後組合播報；語音包匯出後可在另一台裝置匯入', async ({ browser }) => {
+  const a = await browser.newContext()
+  await setup(a)
+  const v = await a.newPage()
+  await v.goto('/voice')
+  await v.getByRole('button', { name: '新增' }).click()
+  await v.getByRole('button', { name: '建立' }).click()
+  await expect(v.getByText('錄音中心：阿榮店長版')).toBeVisible()
+  const dir = mkdtempSync(join(tmpdir(), 'egc-'))
+  const wav = join(dir, 'clip.wav')
+  writeFileSync(wav, Buffer.from(encodeWav(Float32Array.from({ length: 6000 }, (_, i) => Math.sin(i / 6) * 0.5), 22050)))
+  for (const k of ['intro', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'ten', 'hundred', 'hao', 'outro']) {
+    await v.getByTestId(`clip-${k}`).locator('input[type=file]').setInputFiles(wav)
+    await expect(v.getByTestId(`clip-${k}`)).toContainText('秒')
+  }
+  await expect(v.getByText('基本片段 15/15')).toBeVisible()
+  // 切到真人錄音模式並儲存
+  await v.getByRole('button', { name: '真人錄音' }).click()
+  await v.locator('select').first().selectOption({ label: '阿榮店長版（15/15）' })
+  await v.getByRole('button', { name: '儲存語音設定' }).click()
+  await expect(v.getByText('語音設定已儲存')).toBeVisible()
+  // 看板用錄音播報（不是系統語音）
+  const tv = await openTv(a)
+  const ph = await openPhone(a)
+  await ph.getByTestId('btn-next').click()
+  await expect(tv.getByTestId('current-number')).toHaveText('001')
+  await expect(ph.getByTestId('recent').locator('li').first()).toContainText('已播報', { timeout: 20_000 })
+  expect(await spoken(tv)).toEqual([])
+  // 匯出
+  const [dl] = await Promise.all([v.waitForEvent('download'), v.getByRole('button', { name: '匯出' }).click()])
+  const file = join(dir, 'pack.json')
+  await dl.saveAs(file)
+  expect(JSON.parse(readFileSync(file, 'utf8')).kind).toBe('voice-pack')
+  // 另一台裝置（全新的瀏覽器資料）匯入
+  const b = await browser.newContext()
+  const w = await b.newPage()
+  await w.goto('/voice')
+  await w.locator('label:has-text("匯入語音包") input[type=file]').setInputFiles(file)
+  await expect(w.getByText('已匯入「阿榮店長版」')).toBeVisible()
+  await expect(w.getByText('基本片段 15/15')).toBeVisible()
+  await a.close(); await b.close()
+})
+
+test('叫號紀錄：區分叫號事件、不同號碼與完成取餐；每日重新開始要二次確認且保留紀錄', async ({ context }) => {
+  await setup(context)
+  const ph = await openPhone(context)
+  for (let i = 0; i < 3; i++) { await ph.getByTestId('btn-next').click(); await ph.waitForTimeout(380) }
+  await ph.getByRole('button', { name: '重新叫號', exact: true }).click()
+  await ph.waitForTimeout(400)
+  await ph.getByRole('button', { name: '001 已取餐' }).click()
+  await ph.getByRole('button', { name: '每日重新開始' }).click()
+  await ph.getByRole('button', { name: '下一步' }).click()
+  await expect(ph.getByRole('alertdialog')).toContainText('再確認一次')
+  await ph.getByRole('button', { name: '重新開始', exact: true }).click()
+  await expect(ph.getByTestId('remote-next')).toHaveText('001')
+  const h = await context.newPage()
+  await h.goto('/history')
+  const stats = h.getByTestId('stats')
+  await expect(stats).toContainText('叫號事件4')
+  await expect(stats).toContainText('不同取餐號碼3')
+  await expect(stats).toContainText('完成取餐1')
+  await expect(stats).toContainText('重複叫號1')
+})
+
+test('顧客查詢頁只顯示公開號碼', async ({ context }) => {
+  await setup(context)
+  const ph = await openPhone(context)
+  await ph.getByTestId('btn-next').click()
+  const s = await context.newPage()
+  await s.goto('/status')
+  await expect(s.getByTestId('public-current')).toHaveText('001', { timeout: 10_000 })
+  await expect(s.getByRole('button', { name: /下一號/ })).toHaveCount(0)
+})
