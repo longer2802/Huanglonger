@@ -65,6 +65,10 @@ test('跨裝置：電視與手機各自配對後，手機叫號、電視即時�
   // 顧客查詢頁（不登入）
   const [gc, g] = await device(browser, '/status', 390, 844)
   await expect(g.getByTestId('public-current')).toHaveText('01', { timeout: 15_000 })
+  // 只顯示目前叫號的連結（LINE 官方帳號選單用）
+  await g.goto('/now')
+  await expect(g.getByTestId('now-number')).toHaveText('01', { timeout: 15_000 })
+  await expect(g.getByRole('textbox')).toHaveCount(0)
 
   // 看板重新整理不重播
   await tv.reload()

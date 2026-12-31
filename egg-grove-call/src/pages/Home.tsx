@@ -1,8 +1,9 @@
 import { Link } from 'react-router'
-import { BarChart3, Clock, MonitorPlay, Mic, QrCode, Settings, Smartphone, Users } from 'lucide-react'
+import { BarChart3, Copy, ExternalLink, Link2, Clock, MonitorPlay, Mic, QrCode, Settings, Smartphone, Users } from 'lucide-react'
 import { useApp, useNow } from '../app/store'
 import { APP_NAME, Banner, Brand } from '../components/ui'
 import { StoreSetup } from '../components/StoreSetup'
+import { toast } from '../components/toastBus'
 import { hoursStatus } from '../lib/time'
 import { hasCloudConfig } from '../backend'
 
@@ -44,11 +45,33 @@ export function HomePage() {
           </Link>
         ))}
       </nav>
+      <CustomerLink />
       <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm text-leaf">
         <Link to="/status" className="underline">顧客取餐查詢頁</Link>
         {user && <button className="underline" onClick={() => void be.auth.signOut()}>登出</button>}
         <span className="text-ink/40">版本 {__APP_VERSION__}</span>
       </div>
     </main>
+  )
+}
+
+/** 給線上點餐客人的「現在幾號」連結：可放在 LINE 官方帳號選單 */
+function CustomerLink() {
+  const url = `${location.origin}/now`
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); toast.ok('已複製連結，可以貼到 LINE 官方帳號的選單') }
+    catch { toast.err('無法自動複製，請長按連結手動複製') }
+  }
+  return (
+    <section className="card mt-3 p-4" data-testid="customer-link">
+      <h2 className="flex items-center gap-2 text-[17px] font-black"><Link2 size={20} aria-hidden className="text-forest" />線上客人看叫號的連結</h2>
+      <p className="mt-1 text-sm text-ink/60">點進去只顯示「現在叫號」，不用登入。可放在 LINE 官方帳號選單、Google 商家或點餐頁。</p>
+      <div className="num mt-2 select-all break-all rounded-xl bg-mist px-3 py-2 text-[15px] font-bold text-forest">{url}</div>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <button className="btn btn-primary" onClick={() => void copy()}><Copy size={18} aria-hidden />複製連結</button>
+        <a className="btn btn-ghost" href="/now" target="_blank" rel="noopener"><ExternalLink size={18} aria-hidden />打開看看</a>
+      </div>
+      <p className="mt-2 text-xs text-ink/50">號碼會在叫號手機或電視看板開著時自動更新。</p>
+    </section>
   )
 }

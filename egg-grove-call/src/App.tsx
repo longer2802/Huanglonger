@@ -7,6 +7,7 @@ import { HomePage } from './pages/Home'
 import { RemotePage } from './pages/Remote'
 import { DisplayPage } from './pages/Display'
 import { StatusPage } from './pages/Status'
+import { NowPage } from './pages/Now'
 
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })))
 const VoicePage = lazy(() => import('./pages/Voice').then((m) => ({ default: m.VoicePage })))
@@ -25,6 +26,7 @@ export function App() {
             <Route path="/voice" element={<VoicePage />} />
             <Route path="/history" element={<HistoryPage />} />
             <Route path="/status" element={<StatusPage />} />
+            <Route path="/now" element={<NowPage />} />
             <Route path="*" element={<HomePage />} />
           </Routes>
         </Suspense>
