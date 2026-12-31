@@ -40,6 +40,9 @@ describe('語音包', () => {
     expect(plan(f, 105).keys).toEqual(['intro', 'd1', 'hundred', 'd0', 'd5', 'hao', 'outro'])
     f.clips.n058 = wav
     expect(plan(f, 58).keys).toEqual(['intro', 'n058', 'outro'])
+    // 舊版存成兩碼的鍵也能用
+    f.clips.n07 = wav
+    expect(plan(f, 7).keys).toEqual(['intro', 'n07', 'outro'])
   })
   it('匯出 → 匯入（跨裝置）內容一致；拒絕不明檔案', () => {
     const f = full()

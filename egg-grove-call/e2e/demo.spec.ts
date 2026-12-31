@@ -223,3 +223,34 @@ test('iPhone Safari 規則：語音要在點擊當下解鎖，叮咚之後的系
   await page.getByRole('button', { name: /試聽 58/ }).click()
   await expect.poll(() => page.evaluate(() => (window as unknown as { __mockSpoken: string[] }).__mockSpoken), { timeout: 10_000 }).toContain('叮咚！五十八號，您的餐點已經完成，可以過來取餐囉！')
 })
+
+test('一次錄 1～20 號：上傳整段錄音自動切成 20 段，存成完整號碼並用於播報', async ({ page }) => {
+  await setup(page.context())
+  await page.goto('/voice')
+  await page.getByRole('button', { name: '新增' }).click()
+  await page.getByRole('button', { name: '建立' }).click()
+  const box = page.getByTestId('batch-record')
+  await box.getByLabel('結束號碼').fill('20')
+  // 模擬念「一號…二十號」：每個號碼 2～3 個音節，號碼之間停 0.8 秒
+  const R = 22050, parts: number[] = []
+  const push = (sec: number, f: (t: number) => number) => { for (let i = 0; i < Math.floor(sec * R); i++) parts.push(f(i / R)) }
+  push(0.4, () => 0)
+  for (let k = 1; k <= 20; k++) {
+    for (let s = 0; s < (k <= 10 ? 2 : 3); s++) { push(0.2, (t) => Math.sin(2 * Math.PI * 200 * t) * 0.5 * Math.sin((Math.PI * t) / 0.2)); push(0.08, () => 0) }
+    push(0.8, () => 0)
+  }
+  await box.getByTestId('batch-upload').setInputFiles({ name: '一到二十.wav', mimeType: 'audio/wav', buffer: Buffer.from(encodeWav(Float32Array.from(parts), R)) })
+  await expect(box.getByTestId('batch-summary')).toContainText('切出 20 段／預期 20 段，數量正確')
+  await expect(box.getByTestId('batch-list').locator('li')).toHaveCount(20)
+  if (process.env.SHOT) { await page.setViewportSize({ width: 390, height: 844 }); await box.screenshot({ path: process.env.SHOT }) }
+  // 合併再切開仍可調整
+  await box.getByRole('button', { name: '第 1 段和下一段合併' }).click()
+  await expect(box.getByTestId('batch-summary')).toContainText('切出 19 段')
+  await box.getByRole('button', { name: '切開第 1 段' }).click()
+  await expect(box.getByTestId('batch-summary')).toContainText('切出 20 段')
+  await box.getByRole('button', { name: /存入 01～20 號/ }).click()
+  await expect(page.getByText('完整號碼 20 個')).toBeVisible()
+  await expect(page.getByTestId('clip-n007')).toContainText('秒')
+  await page.getByLabel('整組試播號碼').fill('7')
+  await expect(page.getByRole('button', { name: /試播（.*07/ })).toBeVisible()
+})

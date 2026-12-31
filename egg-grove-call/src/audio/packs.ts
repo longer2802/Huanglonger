@@ -41,7 +41,9 @@ export function progress(p: VoicePack) {
 
 /** 一個號碼要用哪些片段：有完整號碼錄音就優先使用（仍加開場、結尾）；缺片段回傳 missing */
 export function plan(p: VoicePack, n: number): { keys: string[]; missing: string[] } {
-  const full = `n${pad3(n)}`
+  // 舊版曾存成兩碼（n58），一併相容
+  const legacy = `n${String(n).padStart(2, '0')}`
+  const full = !p.clips[`n${pad3(n)}`] && n < 100 && p.clips[legacy] ? legacy : `n${pad3(n)}`
   const keys: string[] = p.clips[full]
     ? [...(p.clips.intro ? ['intro'] : []), full, ...(p.clips.outro ? ['outro'] : [])]
     : announceClips(n, { intro: !!p.clips.intro, outro: !!p.clips.outro })

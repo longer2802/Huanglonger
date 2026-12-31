@@ -12,8 +12,9 @@ import { decodeWav, durationSec, encodeWav, normalize } from '../audio/pcm'
 import { deletePack, exportPack, importPack, newPack, plan, PRESET_PACK_NAMES, progress, savePack, type VoicePack } from '../audio/packs'
 import { uploadPack } from '../audio/cloudPacks'
 import { Recorder, recordSupport, toWav } from '../audio/recorder'
+import { BatchRecord } from './BatchRecord'
 import { onVoicesChanged, speechSupported, voices } from '../audio/speech'
-import { CLIP_KEYS, CLIP_LABEL, showNo, speechText, toChinese } from '../lib/numerals'
+import { CLIP_KEYS, CLIP_LABEL, pad3, showNo, speechText, toChinese } from '../lib/numerals'
 import type { VoiceSettings } from '../lib/types'
 
 export function VoicePage() {
@@ -254,6 +255,8 @@ function Studio({ p, onChanged }: { p: VoicePack; onChanged: () => void }) {
       </div>
       <ul className="mt-2 space-y-1.5">{CLIP_KEYS.map((k) => row(k, CLIP_LABEL[k]))}</ul>
 
+      <BatchRecord p={p} gain={gain} onChanged={onChanged} />
+
       <div className="mt-4 border-t border-line pt-3">
         <h4 className="font-black">完整號碼錄音（選用，優先於組合）</h4>
         <div className="mt-2 flex items-end gap-2">
@@ -261,14 +264,14 @@ function Studio({ p, onChanged }: { p: VoicePack; onChanged: () => void }) {
           <span className="pb-3 text-sm text-ink/60">{Number(fullNo) ? `念「${toChinese(Number(fullNo))}號」` : ''}</span>
         </div>
         <ul className="mt-2 space-y-1.5">
-          {Number(fullNo) >= 1 && !p.clips[`n${showNo(Number(fullNo))}`] && row(`n${showNo(Number(fullNo))}`, showNo(Number(fullNo)))}
-          {fullKeys.map((k) => row(k, k.slice(1)))}
+          {Number(fullNo) >= 1 && !p.clips[`n${pad3(Number(fullNo))}`] && row(`n${pad3(Number(fullNo))}`, showNo(Number(fullNo)))}
+          {fullKeys.map((k) => row(k, showNo(Number(k.slice(1)))))}
         </ul>
       </div>
 
       <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-line pt-3">
         <label className="block"><span className="label">整組試播號碼</span><input inputMode="numeric" className="field num mt-1 !w-24" value={testNo} onChange={(e) => setTestNo(e.target.value.replace(/\D/g, '').slice(0, 3))} /></label>
-        <button className="btn btn-yolk" onClick={testAll}><Play size={18} aria-hidden />試播（{plan(p, Math.min(999, Math.max(1, Number(testNo) || 1))).keys.map((k) => CLIP_LABEL[k as keyof typeof CLIP_LABEL] ?? k.slice(1)).join('＋')}）</button>
+        <button className="btn btn-yolk" onClick={testAll}><Play size={18} aria-hidden />試播（{plan(p, Math.min(999, Math.max(1, Number(testNo) || 1))).keys.map((k) => CLIP_LABEL[k as keyof typeof CLIP_LABEL] ?? showNo(Number(k.slice(1)))).join('＋')}）</button>
       </div>
     </div>
   )

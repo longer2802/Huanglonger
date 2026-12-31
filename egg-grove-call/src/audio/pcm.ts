@@ -75,3 +75,63 @@ export function fromBase64(b: string): ArrayBuffer {
   for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i)
   return u.buffer
 }
+
+export interface Segment { start: number; end: number }
+
+/** 每 10ms 一格的音量（RMS） */
+function frameEnergy(x: Float32Array, rate: number) {
+  const hop = Math.max(1, Math.floor(rate * 0.01))
+  const e = new Float32Array(Math.ceil(x.length / hop))
+  for (let f = 0; f < e.length; f++) {
+    let s = 0
+    const a = f * hop, b = Math.min(x.length, a + hop)
+    for (let i = a; i < b; i++) s += x[i] * x[i]
+    e[f] = Math.sqrt(s / Math.max(1, b - a))
+  }
+  return { e, hop }
+}
+
+/**
+ * 把一長段「一號、二號、…一百號」依停頓切成一段一段。
+ * 會自動找最適合的停頓長度，讓段數最接近 expected；段數太多時把間隔最短的兩段合併。
+ * 回傳的是取樣點位置（含少量前後緩衝）。
+ */
+export function splitBySilence(x: Float32Array, rate: number, expected: number): Segment[] {
+  const { e, hop } = frameEnergy(x, rate)
+  if (!e.length) return []
+  const sorted = Array.from(e).sort((a, b) => a - b)
+  const floor = sorted[Math.floor(sorted.length * 0.1)] ?? 0
+  const peak = sorted[Math.floor(sorted.length * 0.98)] ?? 0
+  if (peak < 1e-3) return []
+  const thr = Math.max(floor * 3, floor + (peak - floor) * 0.08, 0.004)
+  // 有聲的連續區塊
+  const runs: Segment[] = []
+  let s = -1
+  for (let f = 0; f <= e.length; f++) {
+    const on = f < e.length && e[f] >= thr
+    if (on && s < 0) s = f
+    if (!on && s >= 0) { runs.push({ start: s, end: f }); s = -1 }
+  }
+  const merge = (gapFrames: number) => {
+    const out: Segment[] = []
+    for (const r of runs) {
+      const last = out[out.length - 1]
+      if (last && r.start - last.end < gapFrames) last.end = r.end
+      else out.push({ ...r })
+    }
+    return out.filter((r) => r.end - r.start >= 12) // 短於 120ms 視為雜音
+  }
+  let best = merge(30)
+  for (let g = 15; g <= 120; g += 5) {
+    const m = merge(g)
+    if (Math.abs(m.length - expected) < Math.abs(best.length - expected) || (m.length === expected && best.length !== expected)) best = m
+    if (m.length < expected) break
+  }
+  while (best.length > expected) {
+    let k = 0
+    for (let i = 1; i < best.length - 1; i++) if (best[i + 1].start - best[i].end < best[k + 1].start - best[k].end) k = i
+    best.splice(k, 2, { start: best[k].start, end: best[k + 1].end })
+  }
+  const pad = Math.floor(rate * 0.06)
+  return best.map((r) => ({ start: Math.max(0, r.start * hop - pad), end: Math.min(x.length, r.end * hop + pad) }))
+}

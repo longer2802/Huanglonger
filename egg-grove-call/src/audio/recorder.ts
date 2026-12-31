@@ -41,6 +41,14 @@ export class Recorder {
 
 /** 任何格式的錄音／上傳音檔 → 解碼 → 單聲道 → 裁切頭尾靜音 → 音量正規化 → 22.05kHz WAV */
 export async function toWav(input: Blob | ArrayBuffer, opt: { gain?: number; trim?: boolean } = {}): Promise<ArrayBuffer> {
+  let x = await toMono(input)
+  if (opt.trim !== false) x = trimSilence(x, OUT_RATE)
+  if (x.length < OUT_RATE * 0.05) throw new Error('錄音太短或沒有聲音，請再錄一次')
+  return encodeWav(normalize(x, 0.89, opt.gain ?? 1), OUT_RATE)
+}
+
+/** 解碼成 22.05kHz 單聲道 */
+export async function toMono(input: Blob | ArrayBuffer): Promise<Float32Array> {
   const c = audioCtx()
   if (!c) throw new Error('瀏覽器不支援 Web Audio')
   const buf = input instanceof Blob ? await input.arrayBuffer() : input
@@ -50,8 +58,5 @@ export async function toWav(input: Blob | ArrayBuffer, opt: { gain?: number; tri
   const s = off.createBufferSource()
   s.buffer = decoded; s.connect(off.destination); s.start()
   const r = await off.startRendering()
-  let x: Float32Array = r.getChannelData(0)
-  if (opt.trim !== false) x = trimSilence(x, OUT_RATE)
-  if (x.length < OUT_RATE * 0.05) throw new Error('錄音太短或沒有聲音，請再錄一次')
-  return encodeWav(normalize(x, 0.89, opt.gain ?? 1), OUT_RATE)
+  return r.getChannelData(0)
 }
