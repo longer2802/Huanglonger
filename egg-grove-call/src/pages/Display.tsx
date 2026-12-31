@@ -109,9 +109,9 @@ function Display() {
 
   // 其他號碼：最多 8 個一頁，輪播
   const [page, setPage] = useState(0)
-  const pages = Math.max(1, Math.ceil(board.waiting.length / 8))
+  const pages = Math.max(1, Math.ceil(board.waiting.length / 6))
   useEffect(() => { const i = setInterval(() => setPage((p) => (p + 1) % pages), 6000); return () => clearInterval(i) }, [pages])
-  const shownWaiting = board.waiting.slice((page % pages) * 8, (page % pages) * 8 + 8)
+  const shownWaiting = board.waiting.slice((page % pages) * 6, (page % pages) * 6 + 6)
 
   // 廣告輪播：一段時間沒有新叫號才顯示
   const ads = useValue<Record<string, AdSlide>>(svc.paths.ads)
@@ -185,7 +185,7 @@ function Display() {
         ) : (
           <>
             <div className="text-[clamp(28px,4.2vh,80px)] font-black text-leaf">{cur ? '請取餐' : counter?.open === false ? '準備中' : '歡迎光臨'}</div>
-            <div key={`n${anim}`} className={`num font-extrabold leading-none text-forest ${anim ? 'pop' : ''}`} style={{ fontSize: cur && cur >= 100 ? 'min(46vh, 44vw)' : 'min(58vh, 68vw)' }} data-testid="current-number">
+            <div key={`n${anim}`} className={`num font-extrabold leading-none text-forest ${anim ? 'pop' : ''}`} style={{ fontSize: cur && cur >= 100 ? 'min(42vh, 44vw)' : 'min(52vh, 68vw)' }} data-testid="current-number">
               {cur ? showNo(cur) : '--'}
             </div>
             {board.speaking && <div className="mt-[1vh] flex items-center gap-2 text-[clamp(16px,2.4vh,40px)] font-bold text-orange"><Volume2 className="pulse" aria-hidden />正在播報</div>}
@@ -195,10 +195,10 @@ function Display() {
 
       <footer className="px-[3vw] pb-[2.5vh]">
         <div className="flex items-center gap-[1.5vw] rounded-3xl bg-white/80 px-[2vw] py-[1.6vh]" style={{ minHeight: '13vh' }}>
-          <div className="shrink-0 text-[clamp(16px,2.4vh,40px)] font-black text-leaf">{idle && cur ? <>請取餐 <span className="num text-forest">{showNo(cur)}</span>・</> : null}待取餐</div>
+          <div className="shrink-0 text-[clamp(18px,3.2vh,52px)] font-black text-leaf">{idle && cur ? <>請取餐 <span className="num text-forest">{showNo(cur)}</span>・</> : null}待取餐</div>
           <ul className="flex min-w-0 flex-1 flex-wrap gap-[1vw]" data-testid="waiting">
             {shownWaiting.length === 0 && <li className="text-[clamp(14px,2vh,32px)] text-ink/40">目前沒有</li>}
-            {shownWaiting.map((n) => <li key={n} className="num rounded-2xl bg-mist px-[1.4vw] py-[0.6vh] text-[clamp(24px,5.2vh,96px)] font-extrabold text-forest">{showNo(n)}</li>)}
+            {shownWaiting.map((n) => <li key={n} className="num rounded-2xl bg-mist px-[1.6vw] py-[0.4vh] font-extrabold leading-tight text-forest" style={{ fontSize: 'clamp(40px, min(10vh, 6.6vw), 180px)' }}>{showNo(n)}</li>)}
           </ul>
           {pages > 1 && <div className="num shrink-0 text-[clamp(12px,1.6vh,26px)] text-ink/50">{(page % pages) + 1}/{pages}</div>}
         </div>
