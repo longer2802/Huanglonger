@@ -7,7 +7,7 @@ import { Banner, Confirm, Section } from '../components/ui'
 import { toast } from '../components/toastBus'
 import { leaseAlive } from '../lib/queue'
 import { shrinkImage } from '../lib/image'
-import { pad3 } from '../lib/numerals'
+import { showNo } from '../lib/numerals'
 import { WEEKDAY_LABEL } from '../lib/time'
 import type { AdSlide, DisplayDevice, Member, PairingRequest, PrimaryLease, Role, StoreSettings } from '../lib/types'
 
@@ -78,7 +78,7 @@ function Settings() {
       <Section title="語音"><Link to="/voice" className="btn btn-ghost">前往語音設定與真人錄音</Link></Section>
 
       <Section title="重置">
-        <p className="text-sm text-ink/70">開始新的一輪叫號（從 {pad3(d.startNumber)} 號）。今天與過去的紀錄全部保留。換日會自動重新計號，通常不需要手動重置。</p>
+        <p className="text-sm text-ink/70">開始新的一輪叫號（從 {showNo(d.startNumber)} 號）。今天與過去的紀錄全部保留。換日會自動重新計號，通常不需要手動重置。</p>
         <button className="btn btn-danger mt-2" onClick={() => setConfirm(true)}><RotateCcw size={18} aria-hidden />手動重置號碼</button>
       </Section>
       <Confirm open={confirm} title="手動重置號碼？" body="號碼會從起始號碼重新開始。" step2="確定要重置嗎？" okLabel="重置" danger onClose={() => setConfirm(false)}

@@ -10,7 +10,7 @@ import { announce } from '../audio/announce'
 import { audioState, chime, unlockAudio, type AudioState } from '../audio/engine'
 import { primeSpeech, speak, speechSupported, voices } from '../audio/speech'
 import { QueueRunner, type RunnerState } from '../lib/runner'
-import { pad3, speechText } from '../lib/numerals'
+import { showNo, speechText } from '../lib/numerals'
 import { hhmm, hoursStatus } from '../lib/time'
 import type { AdSlide, StoreSettings } from '../lib/types'
 
@@ -185,8 +185,8 @@ function Display() {
         ) : (
           <>
             <div className="text-[clamp(28px,4.2vh,80px)] font-black text-leaf">{cur ? '請取餐' : counter?.open === false ? '準備中' : '歡迎光臨'}</div>
-            <div key={`n${anim}`} className={`num font-extrabold leading-none text-forest ${anim ? 'pop' : ''}`} style={{ fontSize: 'min(44vh, 36vw)' }} data-testid="current-number">
-              {cur ? pad3(cur) : '---'}
+            <div key={`n${anim}`} className={`num font-extrabold leading-none text-forest ${anim ? 'pop' : ''}`} style={{ fontSize: cur && cur >= 100 ? 'min(46vh, 44vw)' : 'min(58vh, 68vw)' }} data-testid="current-number">
+              {cur ? showNo(cur) : '--'}
             </div>
             {board.speaking && <div className="mt-[1vh] flex items-center gap-2 text-[clamp(16px,2.4vh,40px)] font-bold text-orange"><Volume2 className="pulse" aria-hidden />正在播報</div>}
           </>
@@ -195,10 +195,10 @@ function Display() {
 
       <footer className="px-[3vw] pb-[2.5vh]">
         <div className="flex items-center gap-[1.5vw] rounded-3xl bg-white/80 px-[2vw] py-[1.6vh]" style={{ minHeight: '13vh' }}>
-          <div className="shrink-0 text-[clamp(16px,2.4vh,40px)] font-black text-leaf">{idle && cur ? <>請取餐 <span className="num text-forest">{pad3(cur)}</span>・</> : null}待取餐</div>
+          <div className="shrink-0 text-[clamp(16px,2.4vh,40px)] font-black text-leaf">{idle && cur ? <>請取餐 <span className="num text-forest">{showNo(cur)}</span>・</> : null}待取餐</div>
           <ul className="flex min-w-0 flex-1 flex-wrap gap-[1vw]" data-testid="waiting">
             {shownWaiting.length === 0 && <li className="text-[clamp(14px,2vh,32px)] text-ink/40">目前沒有</li>}
-            {shownWaiting.map((n) => <li key={n} className="num rounded-2xl bg-mist px-[1.4vw] py-[0.6vh] text-[clamp(24px,5.2vh,96px)] font-extrabold text-forest">{pad3(n)}</li>)}
+            {shownWaiting.map((n) => <li key={n} className="num rounded-2xl bg-mist px-[1.4vw] py-[0.6vh] text-[clamp(24px,5.2vh,96px)] font-extrabold text-forest">{showNo(n)}</li>)}
           </ul>
           {pages > 1 && <div className="num shrink-0 text-[clamp(12px,1.6vh,26px)] text-ink/50">{(page % pages) + 1}/{pages}</div>}
         </div>
@@ -212,12 +212,12 @@ function Display() {
       </footer>
 
       {!hideBar && barVisible && (
-        <nav aria-label="看板操作" className="absolute right-3 top-3 flex gap-2 rounded-2xl bg-white/95 p-2 shadow-lg">
-          <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => toast.err('這個瀏覽器不支援全螢幕'))}><Maximize size={18} aria-hidden />全螢幕</button>
-          <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => { primeSpeech(); void speak(speechText(settings.voice.template, 58), settings.voice).then(() => toast.ok('語音測試完成'), () => toast.err('語音測試失敗：iPhone 請確認沒有開啟靜音模式，並再按一次')) }}><Megaphone size={18} aria-hidden />語音測試</button>
-          <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => void chime(settings.voice.volume)}><Volume2 size={18} aria-hidden />音量測試</button>
-          <button className="btn btn-ghost !min-h-10 !px-3 text-sm" onClick={() => { setHideBar(true); localStorage.setItem('egc-hide-bar', '1') }}><EyeOff size={18} aria-hidden />隱藏操作列</button>
-          <Link to="/settings" className="btn btn-ghost !min-h-10 !px-3 text-sm"><Gear size={18} aria-hidden />設定</Link>
+        <nav aria-label="看板操作" className="absolute inset-x-3 top-3 flex flex-wrap justify-end gap-2 rounded-2xl bg-white/95 p-2 shadow-lg sm:left-auto">
+          <button className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => toast.err('這個瀏覽器不支援全螢幕'))}><Maximize size={18} aria-hidden />全螢幕</button>
+          <button className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm" onClick={() => { primeSpeech(); void speak(speechText(settings.voice.template, 58), settings.voice).then(() => toast.ok('語音測試完成'), () => toast.err('語音測試失敗：iPhone 請確認沒有開啟靜音模式，並再按一次')) }}><Megaphone size={18} aria-hidden />語音測試</button>
+          <button className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm" onClick={() => void chime(settings.voice.volume)}><Volume2 size={18} aria-hidden />音量測試</button>
+          <button className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm" onClick={() => { setHideBar(true); localStorage.setItem('egc-hide-bar', '1') }}><EyeOff size={18} aria-hidden />隱藏操作列</button>
+          <Link to="/settings" className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm"><Gear size={18} aria-hidden />設定</Link>
         </nav>
       )}
       {hideBar && <button aria-label="顯示操作列" className="absolute right-2 top-2 rounded-full p-2 text-ink/20" onClick={() => { setHideBar(false); localStorage.setItem('egc-hide-bar', '0') }}><Eye size={18} /></button>}

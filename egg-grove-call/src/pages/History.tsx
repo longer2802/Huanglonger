@@ -5,7 +5,7 @@ import { useApp, useValue } from '../app/store'
 import { Gate } from '../components/Gate'
 import { Section } from '../components/ui'
 import { dailyStats, sortEvents } from '../lib/queue'
-import { pad3 } from '../lib/numerals'
+import { showNo } from '../lib/numerals'
 import { businessDate, durationLabel, hhmmss } from '../lib/time'
 import type { CallEvent, PendingPickup } from '../lib/types'
 
@@ -52,7 +52,7 @@ function History() {
           <table className="w-full min-w-[480px] text-sm">
             <thead><tr className="text-left text-xs text-leaf"><th className="py-1">序號</th><th>號碼</th><th>類型</th><th>時間</th><th>狀態</th><th>輪次</th></tr></thead>
             <tbody>
-              {[...events].reverse().map((e) => <tr key={e.eventId} className="border-t border-line"><td className="num py-1.5">{e.sequence}</td><td className="num font-bold">{pad3(e.number)}</td><td>{TYPE[e.type]}</td><td className="num">{hhmmss(e.createdAt)}</td><td>{ST[e.status]}{e.reason ? `（${e.reason}）` : ''}</td><td>{e.cycle}</td></tr>)}
+              {[...events].reverse().map((e) => <tr key={e.eventId} className="border-t border-line"><td className="num py-1.5">{e.sequence}</td><td className="num font-bold">{showNo(e.number)}</td><td>{TYPE[e.type]}</td><td className="num">{hhmmss(e.createdAt)}</td><td>{ST[e.status]}{e.reason ? `（${e.reason}）` : ''}</td><td>{e.cycle}</td></tr>)}
             </tbody>
           </table>
         </div>

@@ -13,7 +13,7 @@ import { deletePack, exportPack, importPack, newPack, plan, PRESET_PACK_NAMES, p
 import { uploadPack } from '../audio/cloudPacks'
 import { Recorder, recordSupport, toWav } from '../audio/recorder'
 import { onVoicesChanged, speechSupported, voices } from '../audio/speech'
-import { CLIP_KEYS, CLIP_LABEL, pad3, speechText, toChinese } from '../lib/numerals'
+import { CLIP_KEYS, CLIP_LABEL, showNo, speechText, toChinese } from '../lib/numerals'
 import type { VoiceSettings } from '../lib/types'
 
 export function VoicePage() {
@@ -82,7 +82,7 @@ function Voice() {
         </div>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="block"><span className="label">試聽號碼</span><input inputMode="numeric" className="field num mt-1 !w-24" value={testNo} onChange={(e) => setTestNo(e.target.value.replace(/\D/g, '').slice(0, 3))} /></label>
-          <button className="btn btn-yolk" onClick={test}><Volume2 size={18} aria-hidden />試聽 {pad3(Math.max(1, Number(testNo) || 58))}（{toChinese(Math.min(999, Math.max(1, Number(testNo) || 58)))}號）</button>
+          <button className="btn btn-yolk" onClick={test}><Volume2 size={18} aria-hidden />試聽 {showNo(Math.max(1, Number(testNo) || 58))}（{toChinese(Math.min(999, Math.max(1, Number(testNo) || 58)))}號）</button>
         </div>
       </Section>
 
@@ -261,7 +261,7 @@ function Studio({ p, onChanged }: { p: VoicePack; onChanged: () => void }) {
           <span className="pb-3 text-sm text-ink/60">{Number(fullNo) ? `念「${toChinese(Number(fullNo))}號」` : ''}</span>
         </div>
         <ul className="mt-2 space-y-1.5">
-          {Number(fullNo) >= 1 && !p.clips[`n${pad3(Number(fullNo))}`] && row(`n${pad3(Number(fullNo))}`, pad3(Number(fullNo)))}
+          {Number(fullNo) >= 1 && !p.clips[`n${showNo(Number(fullNo))}`] && row(`n${showNo(Number(fullNo))}`, showNo(Number(fullNo)))}
           {fullKeys.map((k) => row(k, k.slice(1)))}
         </ul>
       </div>

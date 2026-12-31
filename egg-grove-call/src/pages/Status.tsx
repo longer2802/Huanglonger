@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useApp, useNow } from '../app/store'
 import { Mark } from '../components/ui'
-import { pad3 } from '../lib/numerals'
+import { showNo } from '../lib/numerals'
 import { hhmm } from '../lib/time'
 import type { PublicBoard } from '../lib/types'
 
@@ -22,18 +22,18 @@ export function StatusPage() {
         <>
           <div className="card mt-5 p-5">
             <div className="text-lg font-black text-leaf">{b.open ? '現在叫號' : '目前未營業'}</div>
-            <div className="num text-8xl font-extrabold text-forest" data-testid="public-current">{b.current ? pad3(b.current) : '---'}</div>
+            <div className="num text-8xl font-extrabold text-forest" data-testid="public-current">{b.current ? showNo(b.current) : '---'}</div>
           </div>
           <div className="card mt-3 p-4">
             <div className="label">其他可取餐號碼</div>
             <div className="mt-2 flex flex-wrap justify-center gap-2">
-              {(b.waiting ?? []).length ? b.waiting.map((x) => <span key={x} className="num rounded-xl bg-mist px-3 py-1 text-2xl font-extrabold text-forest">{pad3(x)}</span>) : <span className="text-ink/50">沒有</span>}
+              {(b.waiting ?? []).length ? b.waiting.map((x) => <span key={x} className="num rounded-xl bg-mist px-3 py-1 text-2xl font-extrabold text-forest">{showNo(x)}</span>) : <span className="text-ink/50">沒有</span>}
             </div>
           </div>
           <label className="card mt-3 block p-4 text-left">
             <span className="label">我的號碼（只存在這支手機）</span>
             <input inputMode="numeric" maxLength={3} className="field num mt-1 text-2xl" value={mine} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 3); setMine(v); localStorage.setItem('egc-my-number', v) }} />
-            {!!n && <p className={`mt-2 text-lg font-black ${ready ? 'text-orange' : 'text-ink/60'}`}>{ready ? `${pad3(n)} 號可以取餐了！` : `${pad3(n)} 號還在準備中`}</p>}
+            {!!n && <p className={`mt-2 text-lg font-black ${ready ? 'text-orange' : 'text-ink/60'}`}>{ready ? `${showNo(n)} 號可以取餐了！` : `${showNo(n)} 號還在準備中`}</p>}
           </label>
           <p className="mt-3 text-xs text-ink/50">更新於 {hhmm(b.updatedAt)}{stale ? '（資料可能已過時）' : ''}</p>
         </>

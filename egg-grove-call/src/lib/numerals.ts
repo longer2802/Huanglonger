@@ -3,6 +3,11 @@
 export const MIN_NO = 1
 export const MAX_NO = 999
 
+/** 畫面顯示用：1～99 顯示兩碼（01、58），100 以上顯示三碼 */
+export function showNo(n: number): string {
+  return n < 100 ? String(n).padStart(2, '0') : String(n)
+}
+
 export function pad3(n: number): string {
   return String(n).padStart(3, '0')
 }

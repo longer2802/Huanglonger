@@ -52,7 +52,7 @@ test('跨裝置：電視與手機各自配對後，手機叫號、電視即時�
   await expect(ph.getByText(/看板在線/)).toBeVisible({ timeout: 15_000 })
 
   await ph.getByTestId('btn-next').click()
-  await expect(tv.getByTestId('current-number')).toHaveText('001', { timeout: 15_000 })
+  await expect(tv.getByTestId('current-number')).toHaveText('01', { timeout: 15_000 })
   await expect.poll(() => tv.evaluate(() => (window as unknown as { __egcSpoken?: string[] }).__egcSpoken ?? []), { timeout: 15_000 }).toContain('叮咚！一號，您的餐點已經完成，可以過來取餐囉！')
   await expect(ph.getByTestId('recent').locator('li').first()).toContainText('已播報', { timeout: 20_000 })
 
@@ -64,12 +64,12 @@ test('跨裝置：電視與手機各自配對後，手機叫號、電視即時�
 
   // 顧客查詢頁（不登入）
   const [gc, g] = await device(browser, '/status', 390, 844)
-  await expect(g.getByTestId('public-current')).toHaveText('001', { timeout: 15_000 })
+  await expect(g.getByTestId('public-current')).toHaveText('01', { timeout: 15_000 })
 
   // 看板重新整理不重播
   await tv.reload()
   await tv.getByRole('button', { name: /開始營業／啟用語音/ }).click()
-  await expect(tv.getByTestId('current-number')).toHaveText('001', { timeout: 15_000 })
+  await expect(tv.getByTestId('current-number')).toHaveText('01', { timeout: 15_000 })
   await tv.waitForTimeout(2500)
   expect(await tv.evaluate(() => (window as unknown as { __egcSpoken?: string[] }).__egcSpoken ?? [])).toEqual([])
   for (const c of [tvc, phc, xc, gc]) await c.close()
@@ -87,8 +87,8 @@ test('兩台看板：只有主要裝置發出聲音，另一台只同步畫面',
   const [pc, p] = await device(browser, '/remote', 390, 844)
   await pair(p, 'staff')
   await p.getByTestId('btn-next').click({ timeout: 15_000 })
-  await expect(a.getByTestId('current-number')).toHaveText('001', { timeout: 15_000 })
-  await expect(b.getByTestId('current-number')).toHaveText('001', { timeout: 15_000 })
+  await expect(a.getByTestId('current-number')).toHaveText('01', { timeout: 15_000 })
+  await expect(b.getByTestId('current-number')).toHaveText('01', { timeout: 15_000 })
   await p.waitForTimeout(3000)
   const said = (x: Page) => x.evaluate(() => (window as unknown as { __egcSpoken?: string[] }).__egcSpoken ?? [])
   expect((await said(a)).length).toBe(2)
@@ -109,6 +109,6 @@ test('短暫斷線：遙控器停用叫號並提示，恢復後正常', async ({
   await pc.setOffline(false)
   await expect(p.getByTestId('btn-next')).toBeEnabled({ timeout: 70_000 })
   await p.getByTestId('btn-next').click()
-  await expect(tv.getByTestId('current-number')).toHaveText('001', { timeout: 15_000 })
+  await expect(tv.getByTestId('current-number')).toHaveText('01', { timeout: 15_000 })
   for (const c of [tvc, pc]) await c.close()
 })

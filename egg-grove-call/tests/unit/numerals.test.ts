@@ -40,3 +40,10 @@ describe('中文讀音', () => {
     expect(keypad('12', 'clear')).toBe('')
   })
 })
+
+import { showNo } from '../../src/lib/numerals'
+describe('畫面顯示位數', () => {
+  it('1～99 兩碼，100 以上三碼', () => {
+    expect([showNo(1), showNo(9), showNo(58), showNo(99), showNo(100), showNo(999)]).toEqual(['01', '09', '58', '99', '100', '999'])
+  })
+})

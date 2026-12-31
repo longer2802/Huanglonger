@@ -8,7 +8,7 @@ import { Banner, Brand, Confirm, Dot } from '../components/ui'
 import { buzz, toast } from '../components/toastBus'
 import { suggestNext, type Kind } from '../lib/counter'
 import { CallError } from '../lib/service'
-import { keypad, pad3 } from '../lib/numerals'
+import { keypad, showNo } from '../lib/numerals'
 import { durationLabel, hhmmss, waitLevel } from '../lib/time'
 import type { CallEvent, PendingPickup } from '../lib/types'
 
@@ -71,7 +71,7 @@ function Remote() {
 
   const call = (kind: Kind, n: number | null) => run(async () => {
     const r = await svc.call(kind, n, user!.uid, settings)
-    toast.ok(`${r.recall ? '重新叫號' : '已叫號'} ${pad3(r.number)}`)
+    toast.ok(`${r.recall ? '重新叫號' : '已叫號'} ${showNo(r.number)}`)
     if (kind === 'specific') setInput('')
   }, undefined, true)
   const typed = input ? Number(input) : null
@@ -99,29 +99,29 @@ function Remote() {
         {!connected && <Banner tone="danger">網路中斷：叫號按鈕已停用，避免恢復連線後突然大量播報。</Banner>}
         {connected && !primaryOnline && <Banner>沒有主要播報看板在線，叫號不會發出聲音。請打開看板並按「開始營業／啟用語音」。</Banner>}
         {primaryOnline && !audioOk && <Banner tone="danger">看板畫面有更新，但<b>聲音尚未啟用</b>。請到看板點一下「啟用語音」。</Banner>}
-        {failed && <Banner tone="danger" action={<button className="btn btn-ghost !min-h-9 !px-3 text-sm" onClick={() => call('recall', failed.number)}>重叫</button>}>{pad3(failed.number)} 號{REASON[failed.reason ?? ''] ?? '播報失敗'}</Banner>}
+        {failed && <Banner tone="danger" action={<button className="btn btn-ghost !min-h-9 !px-3 text-sm" onClick={() => call('recall', failed.number)}>重叫</button>}>{showNo(failed.number)} 號{REASON[failed.reason ?? ''] ?? '播報失敗'}</Banner>}
         {today?.open === false && <Banner action={<button className="btn btn-ghost !min-h-9 !px-3 text-sm" onClick={() => run(() => svc.setOpen(true, settings.startNumber), '已開始營業')}>開始營業</button>}>目前為「結束營業」狀態</Banner>}
       </div>
 
       <section className="card mt-3 grid grid-cols-3 divide-x divide-line text-center" aria-label="叫號狀態">
-        <div className="py-3"><div className="text-xs font-bold text-leaf">目前叫號</div><div className="num text-4xl font-extrabold text-forest" data-testid="remote-current">{board.current ? pad3(board.current) : '---'}</div></div>
-        <div className="py-3"><div className="text-xs font-bold text-leaf">下一號</div><div className="num text-4xl font-extrabold text-ink/80" data-testid="remote-next">{next ? pad3(next) : '999'}</div></div>
+        <div className="py-3"><div className="text-xs font-bold text-leaf">目前叫號</div><div className="num text-4xl font-extrabold text-forest" data-testid="remote-current">{board.current ? showNo(board.current) : '---'}</div></div>
+        <div className="py-3"><div className="text-xs font-bold text-leaf">下一號</div><div className="num text-4xl font-extrabold text-ink/80" data-testid="remote-next">{next ? showNo(next) : '999'}</div></div>
         <div className="py-3"><div className="text-xs font-bold text-leaf">等待播報</div><div className="num text-4xl font-extrabold text-orange" data-testid="queued">{queued.length}</div></div>
       </section>
 
       <button className="btn btn-primary mt-3 h-24 w-full !rounded-2xl text-3xl" disabled={disabled} onClick={() => call('next', null)} data-testid="btn-next">
-        <SkipForward size={34} aria-hidden />下一號 <span className="num">{next ? pad3(next) : ''}</span>
+        <SkipForward size={34} aria-hidden />下一號 <span className="num">{next ? showNo(next) : ''}</span>
       </button>
       <div className="mt-2 grid grid-cols-3 gap-2">
         <button className="btn btn-yolk h-16 flex-col !gap-0.5 !px-1 text-[15px]" disabled={disabled || !lastCalled} onClick={() => lastCalled && call('recall', board.current ?? lastCalled)}><RefreshCcw size={22} aria-hidden />重新叫號</button>
         <button className="btn btn-ghost h-16 flex-col !gap-0.5 !px-1 text-[15px]" disabled={disabled || !lastCalled || (board.current ?? lastCalled ?? 0) <= 1} onClick={() => { const b = board.current ?? lastCalled ?? 0; if (b > 1) void call('previous', b - 1) }}><ChevronLeft size={22} aria-hidden />上一號</button>
-        <button className="btn btn-ghost h-16 flex-col !gap-0.5 !px-1 text-[15px]" disabled={disabled || !board.current} onClick={() => board.current && run(() => svc.setPicked(date, cycle, board.current!, true), `${pad3(board.current!)} 已取餐`)}><CheckCircle2 size={22} aria-hidden />已取餐</button>
+        <button className="btn btn-ghost h-16 flex-col !gap-0.5 !px-1 text-[15px]" disabled={disabled || !board.current} onClick={() => board.current && run(() => svc.setPicked(date, cycle, board.current!, true), `${showNo(board.current!)} 已取餐`)}><CheckCircle2 size={22} aria-hidden />已取餐</button>
       </div>
 
       <section className="card mt-3 p-3" aria-label="指定叫號">
         <div className="flex items-center justify-between">
           <span className="label">指定叫號（001～999，可跳號）</span>
-          <span className="num text-4xl font-extrabold text-forest" data-testid="typed">{input ? pad3(Number(input)) : '_ _ _'}</span>
+          <span className="num text-4xl font-extrabold text-forest" data-testid="typed">{input ? showNo(Number(input)) : '_ _ _'}</span>
         </div>
         <div className="mt-2 grid grid-cols-3 gap-2">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'].map((k) => (
@@ -131,7 +131,7 @@ function Remote() {
           ))}
         </div>
         <button className="btn mt-2 h-20 w-full !rounded-2xl bg-orange text-2xl text-white" disabled={disabled || !typed} onClick={() => typed && call('specific', typed)} data-testid="btn-call-now">
-          <Megaphone size={28} aria-hidden />立即叫號 {typed ? <span className="num">{pad3(typed)}</span> : null}
+          <Megaphone size={28} aria-hidden />立即叫號 {typed ? <span className="num">{showNo(typed)}</span> : null}
         </button>
       </section>
 
@@ -146,14 +146,14 @@ function Remote() {
         {waiting.length === 0 ? <p className="text-sm text-ink/50">沒有待取餐</p> : (
           <ul className="space-y-2" data-testid="pickup-list">
             {waiting.map((x) => <PickupRow key={x.number} x={x} now={now} warn={settings.warnMin} alert={settings.alertMin}
-              onRecall={() => call('recall', x.number)} onPicked={() => run(() => svc.setPicked(date, cycle, x.number, true), `${pad3(x.number)} 已取餐`)} disabled={disabled} />)}
+              onRecall={() => call('recall', x.number)} onPicked={() => run(() => svc.setPicked(date, cycle, x.number, true), `${showNo(x.number)} 已取餐`)} disabled={disabled} />)}
           </ul>
         )}
         {picked.length > 0 && (
           <div className="mt-3 border-t border-line pt-2">
             <div className="label mb-1">剛完成取餐</div>
             <div className="flex flex-wrap gap-2">
-              {picked.map((x) => <button key={x.number} className="btn btn-ghost !min-h-9 !px-3 text-sm" onClick={() => run(() => svc.setPicked(date, cycle, x.number, false), `${pad3(x.number)} 已改回待取餐`)}><Undo2 size={15} aria-hidden /><span className="num">{pad3(x.number)}</span> 取消完成</button>)}
+              {picked.map((x) => <button key={x.number} className="btn btn-ghost !min-h-9 !px-3 text-sm" onClick={() => run(() => svc.setPicked(date, cycle, x.number, false), `${showNo(x.number)} 已改回待取餐`)}><Undo2 size={15} aria-hidden /><span className="num">{showNo(x.number)}</span> 取消完成</button>)}
             </div>
           </div>
         )}
@@ -163,7 +163,7 @@ function Remote() {
         <ul className="divide-y divide-line" data-testid="recent">
           {[...events].reverse().slice(0, 12).map((e) => (
             <li key={e.eventId} className="flex items-center gap-2 py-2">
-              <span className="num w-14 text-2xl font-extrabold text-forest">{pad3(e.number)}</span>
+              <span className="num w-14 text-2xl font-extrabold text-forest">{showNo(e.number)}</span>
               <span className={`chip ${STATUS[e.status].cls}`}>{STATUS[e.status].label}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-ink/60">{e.type === 'recall' ? '重新叫號・' : e.type === 'specific' ? '指定・' : ''}{hhmmss(e.createdAt)}{e.reason ? `・${REASON[e.reason] ?? e.reason}` : ''}</span>
               {e.status === 'pending' && <button className="btn btn-ghost !min-h-9 !px-2.5 text-sm" onClick={() => run(() => svc.cancel(date, e.eventId), '已取消')}>取消</button>}
@@ -181,15 +181,15 @@ function Remote() {
             : <button className="btn btn-primary h-12" onClick={() => run(() => svc.setOpen(true, settings.startNumber), '已開始營業')}>開始營業</button>}
           <button className="btn btn-danger h-12" disabled={!isAdmin} onClick={() => setConfirm('restart')} title={isAdmin ? '' : '需要管理者'}><RotateCcw size={18} aria-hidden />每日重新開始</button>
         </div>
-        {!isAdmin && <p className="mt-2 text-xs text-ink/55">重新開始需要管理者權限。換日（台北時間）會自動從 {pad3(settings.startNumber)} 開始。</p>}
+        {!isAdmin && <p className="mt-2 text-xs text-ink/55">重新開始需要管理者權限。換日（台北時間）會自動從 {showNo(settings.startNumber)} 開始。</p>}
         <p className="mt-2 text-xs text-ink/45">裝置：{deviceId}・主要播報：{primary?.deviceId ?? '無'}</p>
       </Section>
 
       <Confirm open={confirm === 'clear'} title="清空待播清單？" body={`尚未播報的 ${queued.length} 筆叫號會取消，不會播出。待取餐清單不受影響。`} okLabel="清空" danger onClose={() => setConfirm(null)}
         onOk={() => run(async () => { const n = await svc.clearQueue(date, queued); toast.ok(`已取消 ${n} 筆`) })} />
-      <Confirm open={confirm === 'restart'} title="每日重新開始？" body={`號碼會從 ${pad3(settings.startNumber)} 重新開始。今天的叫號紀錄與統計都會保留。`} step2="確定要重新開始叫號嗎？這個動作無法復原。" okLabel="重新開始" danger onClose={() => setConfirm(null)}
+      <Confirm open={confirm === 'restart'} title="每日重新開始？" body={`號碼會從 ${showNo(settings.startNumber)} 重新開始。今天的叫號紀錄與統計都會保留。`} step2="確定要重新開始叫號嗎？這個動作無法復原。" okLabel="重新開始" danger onClose={() => setConfirm(null)}
         onOk={() => run(() => svc.restart(settings.startNumber), '已重新開始')} />
-      <Confirm open={confirm === 'wrap'} title="已經叫到 999 號" body={`要開始新的一輪，從 ${pad3(settings.startNumber)} 號重新叫號嗎？`} okLabel="從頭開始" onClose={() => setConfirm(null)}
+      <Confirm open={confirm === 'wrap'} title="已經叫到 999 號" body={`要開始新的一輪，從 ${showNo(settings.startNumber)} 號重新叫號嗎？`} okLabel="從頭開始" onClose={() => setConfirm(null)}
         onOk={() => run(() => svc.restart(settings.startNumber), '已開始新的一輪')} />
       <Confirm open={confirm === 'batch'} title="全部標為已取餐？" body={`${waiting.length} 個號碼會從看板移除。`} okLabel="全部已取" onClose={() => setConfirm(null)}
         onOk={() => run(async () => { for (const x of waiting) await svc.setPicked(date, cycle, x.number, true) }, '已全部完成取餐')} />
@@ -208,13 +208,13 @@ function PickupRow({ x, now, warn, alert, onRecall, onPicked, disabled }: { x: P
   const c = lv === 'alert' ? 'border-l-danger' : lv === 'warn' ? 'border-l-yolk' : 'border-l-leaf'
   return (
     <li className={`flex items-center gap-2 rounded-xl border border-line border-l-[6px] ${c} bg-white p-2`} data-level={lv}>
-      <span className="num w-16 text-3xl font-extrabold text-forest">{pad3(x.number)}</span>
+      <span className="num w-16 text-3xl font-extrabold text-forest">{showNo(x.number)}</span>
       <div className="min-w-0 flex-1 text-xs leading-5 text-ink/70">
         <div>等待 <b className="text-ink">{durationLabel(ms)}</b>{x.recallCount ? `・重叫 ${x.recallCount} 次` : ''}</div>
         <div>首次 {hhmmss(x.firstCalledAt)}・最近 {hhmmss(x.lastCalledAt)}</div>
       </div>
-      <button className="btn btn-ghost !min-h-12 !px-3" disabled={disabled} onClick={onRecall} aria-label={`重新叫號 ${pad3(x.number)}`}><RefreshCcw size={20} aria-hidden /></button>
-      <button className="btn btn-primary !min-h-12 !px-3" disabled={disabled} onClick={onPicked} aria-label={`${pad3(x.number)} 已取餐`}><CheckCircle2 size={20} aria-hidden /></button>
+      <button className="btn btn-ghost !min-h-12 !px-3" disabled={disabled} onClick={onRecall} aria-label={`重新叫號 ${showNo(x.number)}`}><RefreshCcw size={20} aria-hidden /></button>
+      <button className="btn btn-primary !min-h-12 !px-3" disabled={disabled} onClick={onPicked} aria-label={`${showNo(x.number)} 已取餐`}><CheckCircle2 size={20} aria-hidden /></button>
     </li>
   )
 }
