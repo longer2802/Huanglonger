@@ -50,6 +50,18 @@
 
 **第一次使用**：老闆本人打開網站 → 用 Google 登入 → 按「我是店主，認領這家店」。店主只能認領一次，之後無法被別人搶走。
 
+## 用 Firebase App Hosting 自動建置（Blaze 方案，不用終端機）
+
+1. Firebase 主控台 → 升級 **Blaze**（綁信用卡）。建議到 Google Cloud「帳單 → 預算與快訊」設一個每月 NT$100 的預算提醒（提醒不會自動停止服務）。
+2. 建置 → **App Hosting** → 開始使用 → 連結 GitHub，選 `longer2802/Huanglonger`。
+   - 應用程式根目錄：`egg-grove-call`
+   - 上線分支：`claude/boss-radar-v2`
+   - 自動推出：開啟（之後推送新程式就會自動重新建置）
+3. 建立後端後，到後端的「設定 → 環境」新增 5 個變數：`VITE_FIREBASE_API_KEY`、`VITE_FIREBASE_AUTH_DOMAIN`、`VITE_FIREBASE_DATABASE_URL`、`VITE_FIREBASE_PROJECT_ID`、`VITE_FIREBASE_APP_ID`，然後重新推出一次。
+4. Authentication → 設定 → 授權網域，加入 App Hosting 給的網址（`…hosted.app`）。
+
+`apphosting.yaml` 已設定沒人使用時縮到 0 台、最多 2 台，避免費用失控。一家早餐店的流量通常落在 App Hosting／Cloud Run 的免費額度內，但 Blaze 方案超過額度就會收費。
+
 ## 手機與電視配對教學
 
 1. 電視（或平板、筆電）打開 `https://你的網址/display`，按「這台裝置申請配對（不需帳號）」→ 輸入裝置名稱（例如「櫃台電視」）→「產生配對碼」，畫面出現 **6 位數配對碼**與 QR Code。

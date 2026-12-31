@@ -1,0 +1,10 @@
+# Firebase App Hosting 設定（Blaze 方案）
+# 建置：npm run build（Vite 輸出到 dist/）；執行：npm start（sirv 提供靜態檔與 SPA 路由）
+# Firebase 網頁設定（VITE_FIREBASE_*）請在 Firebase 主控台 → App Hosting → 後端 → 設定 → 環境 裡新增，
+# 不要寫在這個檔案（這個檔案會進 GitHub）。
+runConfig:
+  minInstances: 0   # 沒人用時縮到 0，不產生閒置費用
+  maxInstances: 2   # 上限 2 台，避免流量異常時費用暴增
+  cpu: 1
+  memoryMiB: 512
+  concurrency: 80
