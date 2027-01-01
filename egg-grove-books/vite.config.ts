@@ -14,7 +14,7 @@ export default defineConfig({
       manifest: {
         name: '我的店家內帳',
         short_name: '我的店家內帳',
-        description: '店家每月收入、支出（租金、貸款、薪水、攤提、稅金）、稅後盈餘、年度加總與收銀台預備金。資料只存在這台裝置。',
+        description: '店家每月收入、支出（租金、貸款、薪水、攤提、稅金）、稅後淨利、年度加總與收銀台預備金。資料只存在這台裝置。',
         lang: 'zh-Hant-TW',
         start_url: '/',
         scope: '/',
