@@ -76,7 +76,7 @@ export async function articlesCarousel(cat: Cat, origin: string, now = new Date(
 
 // ---------- 新人培訓 SOP ----------
 /** 重點圖改過後把版本加 1，LINE 才不會顯示舊的快取圖 */
-const SOP_IMG_VER = "2";
+const SOP_IMG_VER = "3";
 const CN = "一二三四五六七八九";
 
 /** 每個工作站一頁：重點圖（點圖或按鈕都進到那一站的學習進度） */

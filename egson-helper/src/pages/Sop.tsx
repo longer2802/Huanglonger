@@ -257,7 +257,7 @@ export default function Sop({ me }: { me: Me }) {
       {img && (
         <div className="fixed inset-0 z-50 flex flex-col bg-black" onClick={() => setImg(false)}>
           <div className="flex h-14 shrink-0 items-center justify-end px-2 text-white"><button className="flex h-11 w-11 items-center justify-center" aria-label="關閉"><X size={24} /></button></div>
-          <div className="flex-1 overflow-auto"><img src={`/sop/s${s.no}.jpg?v=2`} alt={`${s.name}重點`} className="mx-auto block w-full max-w-xl" /></div>
+          <div className="flex-1 overflow-auto"><img src={`/sop/s${s.no}.jpg?v=3`} alt={`${s.name}重點`} className="mx-auto block w-full max-w-xl" /></div>
         </div>
       )}
     </Page>

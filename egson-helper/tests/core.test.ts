@@ -310,7 +310,7 @@ describe("報表、制度文章、webhook 其他事件", () => {
     const st = msg.contents.contents;
     expect(st.length).toBe(7);
     expect(msg.altText).toBe("工作站 SOP：飲料調製區、吐司及厚片區、蛋餅備料區、分單及包裝區、櫃檯區、副煎台區、主煎台區");
-    expect(st[0].hero.url).toBe("http://localhost/sop/s1.jpg?v=2");
+    expect(st[0].hero.url).toBe("http://localhost/sop/s1.jpg?v=3");
     expect(st[6].footer.contents[0].action).toMatchObject({ label: "第七站・進入學習進度", uri: "https://liff.line.me/2000000000-abcdefgh/sop?s=7" });
     outbox.length = 0;
     await webhook([{ type: "postback", replyToken: "s2", source: { userId: "Ustaff" }, postback: { data: "menu=sop" } }]);

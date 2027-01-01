@@ -61,7 +61,7 @@ for s in d["stations"]:
     rows=(len(s["checks"])+1)//2+(len(s["errors"])+1)//2
     P,B,O,G=(76,62,0,30) if rows<7 else (64,54,-4,16)   # 項目多時行距縮小
     if s["checks"]:
-        text(dr,(M,y),"考核重點",fh,GREEN); y+=62
+        text(dr,(M,y),"學習重點",fh,GREEN); y+=62
         colw=(W-2*M-24)//2
         for i,c in enumerate(s["checks"]):
             cx=M+(i%2)*(colw+24); cy=y+(i//2)*P
