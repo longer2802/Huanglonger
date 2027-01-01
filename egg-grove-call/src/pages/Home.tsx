@@ -1,8 +1,10 @@
 import { Link } from 'react-router'
-import { BarChart3, Copy, ExternalLink, Link2, Clock, MonitorPlay, Mic, QrCode, Settings, Smartphone, Users } from 'lucide-react'
+import { BarChart3, Copy, ExternalLink, Link2, SlidersHorizontal, Clock, MonitorPlay, Mic, QrCode, Settings, Smartphone, Users } from 'lucide-react'
 import { useApp, useNow } from '../app/store'
 import { APP_NAME, Banner, Brand } from '../components/ui'
 import { StoreSetup } from '../components/StoreSetup'
+import { layoutQuery, normalizeLayout, NOW_DEFAULT, NOW_RANGE, type NowLayout } from '../lib/nowLayout'
+import { useState } from 'react'
 import { toast } from '../components/toastBus'
 import { hoursStatus } from '../lib/time'
 import { hasCloudConfig } from '../backend'
@@ -55,23 +57,64 @@ export function HomePage() {
   )
 }
 
-/** 給線上點餐客人的「現在幾號」連結：可放在 LINE 官方帳號選單 */
+/** 給線上點餐客人的「現在幾號」連結：可放在 LINE 官方帳號選單；管理者可調整排版 */
 function CustomerLink() {
-  const url = `${location.origin}/now`
+  const { settings, role, be, svc } = useApp()
+  const saved = normalizeLayout(settings.nowLayout)
+  const [edit, setEdit] = useState(false)
+  const [d, setD] = useState<NowLayout>(saved)
+  const L = edit ? d : saved
+  const url = `${location.origin}/now${layoutQuery(saved)}`
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); toast.ok('已複製連結，可以貼到 LINE 官方帳號的選單') }
     catch { toast.err('無法自動複製，請長按連結手動複製') }
   }
+  const save = async () => {
+    const changed = layoutQuery(d) !== layoutQuery(saved)
+    try {
+      await be.db.set(`${svc.paths.settings}/nowLayout`, d); setEdit(false)
+      toast.ok(changed ? '排版已儲存。連結已更新，請重新複製貼到 LINE 選單' : '排版已儲存')
+    } catch { toast.err('儲存失敗（需要管理者權限）') }
+  }
+  const put = <K extends keyof NowLayout>(k: K, v: NowLayout[K]) => setD((x) => normalizeLayout({ ...x, [k]: v }))
+  const sizes: { k: 'store' | 'label' | 'number' | 'waiting'; t: string }[] = [
+    { k: 'store', t: '店名' }, { k: 'label', t: '「現在叫號」文字' }, { k: 'number', t: '叫號數字' }, { k: 'waiting', t: '其他可取餐號碼' },
+  ]
   return (
     <section className="card mt-3 p-4" data-testid="customer-link">
       <h2 className="flex items-center gap-2 text-[17px] font-black"><Link2 size={20} aria-hidden className="text-forest" />線上客人看叫號的連結</h2>
       <p className="mt-1 text-sm text-ink/60">點進去只顯示「現在叫號」，不用登入。可放在 LINE 官方帳號選單、Google 商家或點餐頁。</p>
-      <div className="num mt-2 select-all break-all rounded-xl bg-mist px-3 py-2 text-[15px] font-bold text-forest">{url}</div>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <button className="btn btn-primary" onClick={() => void copy()}><Copy size={18} aria-hidden />複製連結</button>
-        <a className="btn btn-ghost" href="/now" target="_blank" rel="noopener"><ExternalLink size={18} aria-hidden />打開看看</a>
+      <div className="num mt-2 select-all break-all rounded-xl bg-mist px-3 py-2 text-[15px] font-bold text-forest" data-testid="customer-url">{url}</div>
+      <div className={`mt-2 grid gap-2 ${role === 'admin' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        <button className="btn btn-primary !px-2" onClick={() => void copy()}><Copy size={18} aria-hidden />複製連結</button>
+        <a className="btn btn-ghost !px-2" href={url} target="_blank" rel="noopener"><ExternalLink size={18} aria-hidden />打開看看</a>
+        {role === 'admin' && <button className="btn btn-ghost !px-2" aria-expanded={edit} onClick={() => { setD(saved); setEdit(!edit) }}><SlidersHorizontal size={18} aria-hidden />{edit ? '收合' : '調整排版'}</button>}
       </div>
-      <p className="mt-2 text-xs text-ink/50">號碼會在叫號手機或電視看板開著時自動更新。</p>
+      {edit && (
+        <div className="mt-3 space-y-3 rounded-xl border border-line p-3" data-testid="layout-editor">
+          {sizes.map(({ k, t }) => (
+            <label key={k} className="block"><span className="label">{t}：{L[k]}%</span>
+              <input type="range" className="mt-1 w-full accent-forest" min={NOW_RANGE[k][0]} max={NOW_RANGE[k][1]} step={5} value={L[k]} onChange={(e) => put(k, Number(e.target.value))} aria-label={`${t}大小`} /></label>
+          ))}
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-bold">
+            {([['showStore', '顯示店名'], ['showWaiting', '顯示其他可取餐號碼'], ['showTime', '顯示更新時間']] as const).map(([k, t]) => (
+              <label key={k} className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5 accent-forest" checked={L[k]} onChange={(e) => put(k, e.target.checked)} />{t}</label>
+            ))}
+          </div>
+          <div>
+            <span className="label">預覽（手機畫面）</span>
+            <div className="mx-auto mt-1 overflow-hidden rounded-2xl border border-line" style={{ width: 195, height: 422 }}>
+              <iframe title="顧客畫面預覽" src={`/now${layoutQuery(L) ? `${layoutQuery(L)}&preview=1` : '?preview=1'}`} style={{ width: 390, height: 844, transform: 'scale(.5)', transformOrigin: '0 0', border: 0 }} />
+            </div>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <button className="btn btn-ghost !px-2" onClick={() => setD(NOW_DEFAULT)}>恢復預設</button>
+            <button className="btn btn-ghost !px-2" onClick={() => setEdit(false)}>取消</button>
+            <button className="btn btn-primary !px-2" onClick={() => void save()}>儲存排版</button>
+          </div>
+        </div>
+      )}
+      <p className="mt-2 text-xs text-ink/50">號碼會在叫號手機或電視看板開著時自動更新。{role === 'admin' && '調整排版後連結會改變，要重新貼到 LINE 選單。'}</p>
     </section>
   )
 }

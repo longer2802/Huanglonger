@@ -50,6 +50,30 @@ test('每個頁面都有「首頁」按鈕，點了回到首頁', async ({ page,
   }
 })
 
+test('管理者調整顧客叫號頁排版：存檔後連結帶排版參數，/now 依設定放大與隱藏', async ({ page, context }) => {
+  await setup(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: '調整排版' }).click()
+  await page.getByLabel('叫號數字大小').fill('60')
+  await page.getByLabel('店名大小').fill('200')
+  await page.getByLabel('顯示更新時間').uncheck()
+  await page.getByRole('button', { name: '儲存排版' }).click()
+  await expect(page.getByText('排版已儲存')).toBeVisible()
+  const url = await page.getByTestId('customer-url').innerText()
+  expect(url).toContain('/now?s=200&n=60&ht=1')
+  await page.reload()
+  await expect(page.getByTestId('customer-url')).toHaveText(url)
+  await page.goto(url.replace(/^https?:\/\/[^/]+/, ''))
+  const size = (sel: string) => page.getByTestId(sel).evaluate((e) => parseFloat(getComputedStyle(e).fontSize))
+  expect(await size('now-store')).toBeCloseTo(36, 0)
+  expect(await size('now-number')).toBeLessThan(0.3 * 390)
+  await expect(page.getByText('畫面會自動更新')).toHaveCount(0)
+  await noHScroll(page)
+  await page.goto('/now?n=170&s=300')
+  await noHScroll(page)
+})
+
 test('初始登錄：店家填店名、標語、上傳 Logo 後，首頁與看板顯示；登錄卡不再出現', async ({ page, context }) => {
   await setup(context)
   await page.setViewportSize({ width: 390, height: 844 })

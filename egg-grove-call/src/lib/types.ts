@@ -93,6 +93,8 @@ export interface StoreSettings {
   logoDataUrl?: string | null
   /** 店家已完成初始登錄（店名、標語、Logo） */
   setupDone?: boolean
+  /** 顧客「現在叫號」頁排版（存在店家設定，連結參數由它產生） */
+  nowLayout?: import('./nowLayout').NowLayout
 }
 
 export interface DisplayDevice {

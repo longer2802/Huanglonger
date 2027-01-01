@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { layoutFromQuery } from '../lib/nowLayout'
 import { useApp, useNow } from '../app/store'
 import { APP_NAME, HomeButton } from '../components/ui'
 import { showNo } from '../lib/numerals'
@@ -13,21 +15,24 @@ export function NowPage() {
   useEffect(() => { document.title = b?.storeName ? `${b.storeName}・現在叫號` : `現在叫號｜${APP_NAME}` }, [b?.storeName])
   const now = useNow()
   const stale = !!b && now - b.updatedAt > 30 * 60_000
+  const [q] = useSearchParams()
+  const L = useMemo(() => layoutFromQuery(q), [q])
+  const preview = q.get('preview') === '1'
   return (
-    <main className="relative flex min-h-dvh flex-col items-center justify-center bg-cream px-4 py-8 text-center">
-      {user && role && <div className="absolute left-3 top-[max(env(safe-area-inset-top),12px)]"><HomeButton /></div>}
-      <div className="text-lg font-black text-forest">{b?.storeName ?? APP_NAME}</div>
+    <main className={`relative flex min-h-dvh flex-col items-center justify-center bg-cream px-4 text-center ${user && role && !preview ? 'pb-8 pt-20' : 'py-8'}`}>
+      {user && role && !preview && <div className="absolute left-3 top-[max(env(safe-area-inset-top),12px)]"><HomeButton /></div>}
+      {L.showStore && <div className="font-black leading-tight text-forest" style={{ fontSize: `${(18 * L.store) / 100}px` }} data-testid="now-store">{b?.storeName ?? APP_NAME}</div>}
       {b === undefined ? <p className="mt-10 text-leaf">讀取中…</p> : (
         <>
-          <div className="mt-6 text-2xl font-black text-leaf">{!b || !b.open ? '目前未營業' : '現在叫號'}</div>
-          <div className="num font-extrabold leading-none text-forest" style={{ fontSize: 'min(45vw, 40vh)' }} data-testid="now-number">{b?.current ? showNo(b.current) : '---'}</div>
-          {!!b?.waiting?.length && (
+          <div className="mt-6 font-black leading-tight text-leaf" style={{ fontSize: `${(24 * L.label) / 100}px` }}>{!b || !b.open ? '目前未營業' : '現在叫號'}</div>
+          <div className="num font-extrabold leading-none text-forest" style={{ fontSize: `min(${(45 * L.number) / 100}vw, ${(40 * L.number) / 100}vh)` }} data-testid="now-number">{b?.current ? showNo(b.current) : '---'}</div>
+          {L.showWaiting && !!b?.waiting?.length && (
             <div className="mt-6">
-              <div className="text-sm font-bold text-ink/60">也可以取餐</div>
-              <div className="mt-2 flex flex-wrap justify-center gap-2">{b.waiting.slice(0, 8).map((x) => <span key={x} className="num rounded-xl bg-mist px-3 py-1 text-2xl font-extrabold text-forest">{showNo(x)}</span>)}</div>
+              <div className="font-bold text-ink/60" style={{ fontSize: `${(14 * L.waiting) / 100}px` }}>也可以取餐</div>
+              <div className="mt-2 flex flex-wrap justify-center gap-2">{b.waiting.slice(0, 8).map((x) => <span key={x} className="num rounded-xl bg-mist px-[0.5em] py-[0.15em] font-extrabold text-forest" style={{ fontSize: `${(24 * L.waiting) / 100}px` }}>{showNo(x)}</span>)}</div>
             </div>
           )}
-          <p className="mt-8 text-xs text-ink/50">{b ? `畫面會自動更新・更新於 ${hhmm(b.updatedAt)}${stale ? '（資料可能已過時）' : ''}` : '店家開始營業後會顯示號碼'}</p>
+          {L.showTime && <p className="mt-8 text-xs text-ink/50">{b ? `畫面會自動更新・更新於 ${hhmm(b.updatedAt)}${stale ? '（資料可能已過時）' : ''}` : '店家開始營業後會顯示號碼'}</p>}
         </>
       )}
     </main>
