@@ -1,5 +1,5 @@
 import { AppError } from "./db.js";
-import { verifySignature, verifyIdToken, reply, liffUrl } from "./line.js";
+import { verifySignature, verifyIdToken, reply, push, liffUrl } from "./line.js";
 import { actions, loadEmployee, reviewLeaveAction, isMgr, type Ctx } from "./core.js";
 import { setupRichMenu } from "./richmenu.js";
 import { articlesCarousel, sopCarousel, CAT_NAME, RULES_NAME, type Cat } from "./carousel.js";
@@ -103,14 +103,17 @@ async function onEvent(ev: LineEvent, origin: string) {
 async function sendArticles(cat: Cat, uid: string, rt: string, origin: string) {
   const emp = await loadEmployee(uid);
   if (emp?.status !== "active") return void (await reply(rt, [linkMsg(`「${CAT_NAME[cat]}」是夥伴專屬內容，請先完成員工綁定並由店長開通。`, "員工綁定", "/")]));
-  await reply(rt, [await articlesCarousel(cat, origin)]);
+  const r = await reply(rt, [await articlesCarousel(cat, origin)]);
+  // 多頁訊息被 LINE 拒收時，一定要回點東西，不要讓夥伴以為壞掉（replyToken 用過就失效，改用推播）
+  if (!r.ok) await push(uid, [linkMsg(`${CAT_NAME[cat]}暫時無法顯示成多頁訊息，請點下面按鈕查看。`, "查看內容", cat === "rules" ? "/rules" : "/rewards")]);
 }
 
 /** 新人培訓 SOP 多頁訊息（夥伴專屬） */
 async function sendSop(uid: string, rt: string, origin: string) {
   const emp = await loadEmployee(uid);
   if (emp?.status !== "active") return void (await reply(rt, [linkMsg("「新人培訓 SOP」是夥伴專屬內容，請先完成員工綁定並由店長開通。", "員工綁定", "/")]));
-  await reply(rt, [sopCarousel(origin)]);
+  const r = await reply(rt, [sopCarousel(origin)]);
+  if (!r.ok) await push(uid, [linkMsg("工作站 SOP 暫時無法顯示成多頁訊息，請點下面按鈕進入學習進度。", "進入學習進度", "/sop")]);
 }
 
 /** LINE 平台呼叫的 webhook：先驗證簽章，確定是 LINE 送來的才處理 */

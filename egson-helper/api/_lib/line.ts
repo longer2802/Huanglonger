@@ -33,7 +33,9 @@ export async function reply(replyToken: string, messages: unknown[]) {
     outbox.push({ to: replyToken, messages, kind: "reply" });
     return { ok: true, status: 200, error: "" };
   }
-  return call("/v2/bot/message/reply", { replyToken, messages });
+  const r = await call("/v2/bot/message/reply", { replyToken, messages });
+  if (!r.ok) console.error("reply failed", r.status, r.error);
+  return r;
 }
 
 /** 主動推播會用到官方帳號每月免費則數，只在必要的通知使用 */
