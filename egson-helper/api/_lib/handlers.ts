@@ -120,7 +120,11 @@ async function sendSop(uid: string, rt: string, origin: string) {
 export async function handleWebhook(req: Request) {
   if (req.method !== "POST") return new Response("ok");
   const raw = await req.text();
-  if (!verifySignature(raw, req.headers.get("x-line-signature"))) return new Response("bad signature", { status: 401 });
+  if (!verifySignature(raw, req.headers.get("x-line-signature"))) {
+    // 常見原因：Vercel 的 LINE_CHANNEL_SECRET 跟 LINE 後台這個頻道的 Channel secret 不一樣
+    console.warn("webhook bad signature", { hasSig: !!req.headers.get("x-line-signature"), len: raw.length });
+    return new Response("bad signature", { status: 401 });
+  }
   let events: LineEvent[] = [];
   try {
     events = (JSON.parse(raw).events ?? []) as LineEvent[];
@@ -130,6 +134,7 @@ export async function handleWebhook(req: Request) {
   // LINE 只接受 https 圖片網址（本機測試除外）
   const u = new URL(req.url);
   const origin = `${u.hostname === "localhost" ? u.protocol : "https:"}//${u.host}`;
+  console.log("webhook events", events.map((e) => e.type).join(",") || "(verify)");
   for (const ev of events) {
     try {
       await onEvent(ev, origin);
