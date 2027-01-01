@@ -13,7 +13,7 @@ type Store = { id: string; name: string; address: string; lat: number | null; ln
 type Lv = { id: string; employee_id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null; schedule_sync?: string };
 
 const TABS = [
-  ["leaves", "假單"], ["roster", "排班表"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
+  ["leaves", "假單"], ["training", "培訓考核"], ["roster", "排班表"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const ROLE = { owner: "老闆", manager: "店長", staff: "員工" } as Record<string, string>;
@@ -41,11 +41,13 @@ export default function Admin({ me, reload }: { me: Me; reload: () => void }) {
         {TABS.map(([k, label]) => (
           <button key={k} onClick={() => setTab(k)} className={`shrink-0 border-b-2 px-3 py-3 text-sm font-semibold ${tab === k ? "border-[var(--brand)] text-[var(--brand)]" : "border-transparent text-[var(--mute)]"}`}>
             {label}{k === "leaves" && me.pending?.leaves ? <span className="chip ml-1 bg-red-600 text-white">{me.pending.leaves}</span> : null}
+            {k === "training" && me.pending?.training ? <span className="chip ml-1 bg-red-600 text-white">{me.pending.training}</span> : null}
             {k === "employees" && me.pending?.employees ? <span className="chip ml-1 bg-red-600 text-white">{me.pending.employees}</span> : null}
           </button>
         ))}
       </div>
       {tab === "leaves" && <Leaves me={me} onChange={reload} />}
+      {tab === "training" && <Training onChange={reload} />}
       {tab === "roster" && <Roster me={me} />}
       {tab === "employees" && <Employees me={me} onChange={reload} />}
       {tab === "report" && <Report me={me} />}
@@ -161,6 +163,108 @@ const mondayOf = (d: string) => { const t = new Date(d + "T00:00:00Z"); t.setUTC
 const plusDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
 /** 排班表：一週看誰上班、誰請假 */
+type TrainRv = { id: string; employee_name: string; station: string; station_name: string; request_level: "skilled" | "coach"; done: number; practicing: number; total: number; todo: string[];
+  days: number; note: string; status: string; reviewer_name: string | null; review_note: string; reviewed_at: string | null; created_at: string };
+type TrainAdmin = { stations: { key: string; no: number; name: string; total: number }[]; pending: TrainRv[]; recent: TrainRv[];
+  people: { id: string; name: string; stations: { station: string; level: "learner" | "skilled" | "coach"; done: number; total: number; pending: boolean }[] }[] };
+const LV = { learner: "生手", skilled: "熟手", coach: "教練" } as const;
+const LV_CLS = { learner: "bg-gray-100 text-gray-600", skilled: "bg-emerald-100 text-emerald-800", coach: "bg-amber-100 text-amber-800" } as const;
+
+/** 培訓考核：夥伴送出的工作站認證申請，店長核准（升級）或退回（寫下要加強的地方） */
+function Training({ onChange }: { onChange: () => void }) {
+  const toast = useToast();
+  const r = useLoad(() => api<TrainAdmin>("trainingAdmin"), []);
+  const [open, setOpen] = useState<string | null>(null);
+  const [note, setNote] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const decide = async (rv: TrainRv, decision: "approve" | "return") => {
+    setBusy(true);
+    try {
+      const x = await api("reviewTraining", { id: rv.id, decision, note: note[rv.id] ?? "" });
+      toast(`${decision === "approve" ? "已核准" : "已退回"}${x.notified ? "，已通知夥伴" : "（通知夥伴失敗）"}`, x.notified ? "ok" : "err");
+      r.load(); onChange();
+    } catch (e) { toast((e as Error).message, "err"); } finally { setBusy(false); }
+  };
+  if (r.err) return <ErrorBox text={r.err} retry={r.load} />;
+  const d = r.data;
+  if (!d) return <Spinner />;
+  const short = (n: string) => n.replace(/區$/, "").replace("及", "").slice(0, 4);
+  return (
+    <>
+      <h2 className="font-bold">待審核 {d.pending.length ? <span className="chip bg-red-600 text-white">{d.pending.length}</span> : null}</h2>
+      {d.pending.length === 0 ? <div className="card text-center text-sm text-[var(--mute)]">目前沒有待審核的認證申請</div> : d.pending.map((rv) => (
+        <div key={rv.id} className="card space-y-2">
+          <div className="flex items-center gap-2">
+            <b className="text-lg">{rv.employee_name}</b>
+            <span className="chip bg-[#2B4A36]/10 text-[#2B4A36]">{rv.station_name}</span>
+            <span className={`chip ml-auto ${LV_CLS[rv.request_level]}`}>申請{LV[rv.request_level]}</span>
+          </div>
+          <div className="flex items-center gap-2 text-sm">
+            <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-gray-100">
+              <div className="h-full bg-emerald-600" style={{ width: `${(rv.done / rv.total) * 100}%` }} />
+              <div className="h-full bg-amber-400" style={{ width: `${(rv.practicing / rv.total) * 100}%` }} />
+            </div>
+            <span>會了 <b>{rv.done}</b>/{rv.total}{rv.practicing ? `・練習中 ${rv.practicing}` : ""}</span>
+          </div>
+          <div className="text-sm text-[var(--mute)]">已實習 {rv.days} 天・{new Date(rv.created_at).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })} 送出</div>
+          {rv.note && <div className="rounded-lg bg-gray-50 p-2 text-sm">自評：{rv.note}</div>}
+          {rv.todo.length > 0 && (
+            <div>
+              <button className="text-sm font-semibold text-[var(--brand)]" onClick={() => setOpen(open === rv.id ? null : rv.id)}>{open === rv.id ? "收起" : `還沒勾「會了」的 ${rv.todo.length} 項`}</button>
+              {open === rv.id && <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm">{rv.todo.map((t) => <li key={t}>{t}</li>)}</ul>}
+            </div>
+          )}
+          <textarea className="input min-h-16 py-2 text-sm" maxLength={300} placeholder="考核回饋（退回時必填：需要加強的地方）" value={note[rv.id] ?? ""} onChange={(e) => setNote({ ...note, [rv.id]: e.target.value })} />
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn-ghost text-red-600" disabled={busy} onClick={() => decide(rv, "return")}><X size={18} />退回加強</button>
+            <button className="btn-primary" disabled={busy} onClick={() => decide(rv, "approve")}><Check size={18} />通過・升{LV[rv.request_level]}</button>
+          </div>
+        </div>
+      ))}
+
+      <h2 className="pt-2 font-bold">夥伴認證總覽</h2>
+      <div className="card overflow-x-auto p-0">
+        <table className="w-full table-fixed border-collapse text-[11px] leading-tight">
+          <thead><tr className="bg-gray-50">
+            <th className="w-[58px] px-1.5 py-2 text-left">夥伴</th>
+            {d.stations.map((st) => <th key={st.key} className="px-0 py-2 text-center font-semibold">{st.no}<br />{short(st.name)}</th>)}
+          </tr></thead>
+          <tbody>
+            {d.people.map((p) => (
+              <tr key={p.id} className="border-t border-[var(--line)]">
+                <td className="break-all px-1.5 py-2 font-semibold">{p.name}</td>
+                {p.stations.map((c) => (
+                  <td key={c.station} className="px-0.5 py-1.5 text-center">
+                    <div className={`rounded px-0.5 py-0.5 font-bold ${LV_CLS[c.level]}`}>{LV[c.level]}</div>
+                    <div className="mt-0.5 text-[10px] text-[var(--mute)]">{c.done}/{c.total}</div>
+                    {c.pending && <div className="text-[10px] font-bold text-red-600">待審</div>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="text-xs text-[var(--mute)]">數字＝夥伴自評「會了」的項目數。熟手＝可以獨立作業；教練＝可以教新人（要先是熟手）。</div>
+
+      {d.recent.length > 0 && (
+        <>
+          <h2 className="pt-2 font-bold">最近審核</h2>
+          <div className="card space-y-1.5 p-3">
+            {d.recent.map((rv) => (
+              <div key={rv.id} className="text-sm">
+                <b>{rv.employee_name}</b> {rv.station_name} {LV[rv.request_level]}・
+                <span className={rv.status === "approved" ? "text-emerald-700" : "text-red-600"}>{rv.status === "approved" ? "通過" : "退回"}</span>
+                <span className="text-[var(--mute)]">（{rv.reviewer_name}）{rv.review_note ? `・${rv.review_note}` : ""}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
 type Closures = { weekly: number[]; dates: { date: string; note: string }[] };
 
 /** 公休日設定：固定每週幾公休＋臨時公休日期。夥伴的請假行事曆會顯示「公休」 */

@@ -3,6 +3,7 @@ import { imageUrl, sniffImage } from "./img.js";
 import { summarizeDay, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch } from "./hours.js";
 import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, putEvents, deleteEvents, leaveEventId, type SchedShift } from "./schedule.js";
 import { push, liffUrl, type LineUser } from "./line.js";
+import { SOP, LEVELS, stationByKey, type Level } from "./sop-data.js";
 import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
 
 export type Role = "owner" | "manager" | "staff";
@@ -855,6 +856,138 @@ async function saveClosures(ctx: Ctx, input: Record<string, unknown>) {
   return v;
 }
 
+// ---------- 新人培訓：學習進度與工作站認證（生手 → 熟手 → 教練） ----------
+type TrainRow = { employee_id: string; station: string; checks: Record<string, number>; days: number; note: string; level: Level; updated_at: Date };
+type TrainReview = { id: string; employee_id: string; employee_name: string; line_user_id: string; station: string; request_level: Level; snapshot: Record<string, number>;
+  days: number; note: string; status: string; reviewer_name: string | null; review_note: string; reviewed_at: Date | null; created_at: Date };
+const reviewSelect = () => db()`select r.*, e.name as employee_name, e.line_user_id, rv.name as reviewer_name
+  from egson_training_reviews r join egson_employees e on e.id = r.employee_id left join egson_employees rv on rv.id = r.reviewer_id`;
+const mustStation = (v: unknown) => {
+  const st = typeof v === "string" ? stationByKey(v) : undefined;
+  if (!st) throw new AppError("工作站不正確");
+  return st;
+};
+/** 自評統計：會了幾項、練習中幾項 */
+function tally(st: { items: string[] }, checks: Record<string, number>) {
+  let done = 0, practicing = 0;
+  st.items.forEach((_, i) => { const v = checks[i]; if (v === 2) done++; else if (v === 1) practicing++; });
+  return { done, practicing, total: st.items.length };
+}
+
+/** 我的學習進度：每個工作站的自評、等級、最近一次申請 */
+async function trainingMine(ctx: Ctx) {
+  const me = guard(ctx, "active");
+  const sql = db();
+  const rows = await sql<TrainRow[]>`select * from egson_training where employee_id = ${me.id}`;
+  const reviews = await sql<TrainReview[]>`${reviewSelect()} where r.employee_id = ${me.id} order by r.created_at desc limit 50`;
+  return SOP.stations.map((st) => {
+    const r = rows.find((x) => x.station === st.key);
+    const last = reviews.find((x) => x.station === st.key) ?? null;
+    return { station: st.key, checks: r?.checks ?? {}, days: r?.days ?? 0, note: r?.note ?? "", level: r?.level ?? "learner",
+      last: last && { id: last.id, request_level: last.request_level, status: last.status, reviewer_name: last.reviewer_name, review_note: last.review_note, reviewed_at: last.reviewed_at, created_at: last.created_at } };
+  });
+}
+
+/** 儲存自評（每點一下就存，換手機也還在） */
+async function saveTraining(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const st = mustStation(input.station);
+  const raw = (input.checks && typeof input.checks === "object" ? input.checks : {}) as Record<string, unknown>;
+  const checks: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const i = Number(k);
+    if (!Number.isInteger(i) || i < 0 || i >= st.items.length) continue;
+    const n = Number(v);
+    if (n === 1 || n === 2) checks[i] = n;
+  }
+  const days = Math.round(num(input.days ?? 0, "已實習天數", 0, 999));
+  const note = str(input.note ?? "", "自我評語", 500);
+  const sql = db();
+  await sql`insert into egson_training (employee_id, station, checks, days, note) values (${me.id}, ${st.key}, ${sql.json(checks)}, ${days}, ${note})
+    on conflict (employee_id, station) do update set checks = excluded.checks, days = excluded.days, note = excluded.note, updated_at = now()`;
+  return { station: st.key, checks, days, note, ...tally(st, checks) };
+}
+
+/** 送出認證申請給店長（熟手＝可以獨立作業；教練＝可以教新人，要先是熟手） */
+async function submitTraining(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const st = mustStation(input.station);
+  const want = input.level === "coach" ? "coach" : "skilled";
+  const sql = db();
+  const [row] = await sql<TrainRow[]>`select * from egson_training where employee_id = ${me.id} and station = ${st.key}`;
+  const level: Level = row?.level ?? "learner";
+  if (want === "skilled" && level !== "learner") throw new AppError(`你在${st.name}已經是${LEVELS[level]}了`);
+  if (want === "coach" && level !== "skilled") throw new AppError(level === "coach" ? `你在${st.name}已經是教練了` : "要先通過熟手認證，才能申請教練");
+  const checks = row?.checks ?? {};
+  const t = tally(st, checks);
+  if (t.done === 0) throw new AppError("請先在清單上勾選你已經會的項目，再送出");
+  let rv: TrainReview;
+  try {
+    const [r] = await sql`insert into egson_training_reviews (employee_id, station, request_level, snapshot, days, note)
+      values (${me.id}, ${st.key}, ${want}, ${sql.json(checks)}, ${row?.days ?? 0}, ${row?.note ?? ""}) returning id`;
+    [rv] = await sql<TrainReview[]>`${reviewSelect()} where r.id = ${r.id}`;
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") throw new AppError("這個工作站已經有一筆申請在等店長審核");
+    throw e;
+  }
+  const n = await notifyMany(await managersToNotify(), [{ type: "text",
+    text: `📘 ${me.name} 申請「${st.name}」${LEVELS[want]}認證\n自評：會了 ${t.done}/${t.total} 項${t.practicing ? `、練習中 ${t.practicing} 項` : ""}・已實習 ${row?.days ?? 0} 天\n請到店長後台「培訓考核」審核：${liffUrl("/admin?tab=training")}` }]);
+  return { review: rv, notified: n };
+}
+
+/** 取消還沒審核的申請 */
+async function cancelTraining(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "active");
+  const r = await db()`delete from egson_training_reviews where id = ${uuid(input.id)} and employee_id = ${me.id} and status = 'pending' returning id`;
+  if (!r.length) throw new AppError("找不到可以取消的申請");
+  return { ok: true };
+}
+
+/** 店長後台「培訓考核」：待審核申請＋每位夥伴各站等級與自評進度 */
+async function trainingAdmin(ctx: Ctx) {
+  guard(ctx, "manager");
+  const sql = db();
+  const pending = await sql<TrainReview[]>`${reviewSelect()} where r.status = 'pending' order by r.created_at`;
+  const recent = await sql<TrainReview[]>`${reviewSelect()} where r.status <> 'pending' order by r.reviewed_at desc limit 20`;
+  const emps = await sql<{ id: string; name: string }[]>`select id, name from egson_employees where status = 'active' order by created_at`;
+  const rows = await sql<TrainRow[]>`select * from egson_training`;
+  const withTally = (r: TrainReview) => {
+    const st = stationByKey(r.station)!;
+    return { ...r, station_name: st?.name ?? r.station, ...tally(st, r.snapshot), todo: st.items.filter((_, i) => r.snapshot[i] !== 2) };
+  };
+  return {
+    stations: SOP.stations.map((s) => ({ key: s.key, no: s.no, name: s.name, total: s.items.length })),
+    pending: pending.map(withTally),
+    recent: recent.map(withTally),
+    people: emps.map((e) => ({ id: e.id, name: e.name, stations: SOP.stations.map((st) => {
+      const r = rows.find((x) => x.employee_id === e.id && x.station === st.key);
+      return { station: st.key, level: r?.level ?? "learner", ...tally(st, r?.checks ?? {}), pending: pending.some((p) => p.employee_id === e.id && p.station === st.key) };
+    }) })),
+  };
+}
+
+/** 店長審核：核准＝升級，退回＝寫下需要加強的地方 */
+async function reviewTraining(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const ok = input.decision === "approve";
+  const note = str(input.note ?? "", "考核回饋", 300);
+  if (!ok && !note) throw new AppError("退回時請寫下需要加強的地方，讓夥伴知道怎麼改");
+  const sql = db();
+  const [r] = await sql<TrainReview[]>`${reviewSelect()} where r.id = ${uuid(input.id)}`;
+  if (!r) throw new AppError("找不到這筆申請");
+  if (r.status !== "pending") throw new AppError("這筆申請已經審核過了");
+  await sql.begin(async (tx) => {
+    await tx`update egson_training_reviews set status = ${ok ? "approved" : "returned"}, reviewer_id = ${me.id}, review_note = ${note}, reviewed_at = now() where id = ${r.id}`;
+    if (ok) await tx`insert into egson_training (employee_id, station, level) values (${r.employee_id}, ${r.station}, ${r.request_level})
+      on conflict (employee_id, station) do update set level = excluded.level, updated_at = now()`;
+  });
+  const st = stationByKey(r.station)!;
+  const p = await push(r.line_user_id, [{ type: "text",
+    text: ok ? `🎉 恭喜！你通過「${st.name}」${LEVELS[r.request_level]}認證\n審核：${me.name}${note ? `\n回饋：${note}` : ""}`
+      : `「${st.name}」${LEVELS[r.request_level]}認證這次還沒通過，再加油！\n審核：${me.name}\n需要加強：${note}\n練習後可以再次送出：${liffUrl(`/sop?s=${st.no}`)}` }]);
+  return { status: ok ? "approved" : "returned", notified: p.ok };
+}
+
 async function me(ctx: Ctx) {
   const sql = db();
   const notice = Number(await setting("leave_notice_days", 7));
@@ -866,7 +999,8 @@ async function me(ctx: Ctx) {
   const shift = e.shift_id ? (await sql`select id, name, start_time, end_time, grace_min from egson_shifts where id = ${e.shift_id}`)[0] ?? null : null;
   const pending = isMgr(e)
     ? (await sql`select (select count(*) from egson_leaves where status = 'pending')::int as leaves,
-        (select count(*) from egson_employees where status = 'pending')::int as employees`)[0]
+        (select count(*) from egson_employees where status = 'pending')::int as employees,
+        (select count(*) from egson_training_reviews where status = 'pending')::int as training`)[0]
     : null;
   const plan = await planFor(e, localDate(ctx.now));
   return { ...base, employee: { ...e, roleLabel: ROLE_LABEL[e.role] }, store, shift, plan, attendance: await today(e, ctx.now), pending };
@@ -877,6 +1011,7 @@ export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) 
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
   report, addManualAttendance, scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
   getClosures, saveClosures,
+  trainingMine, saveTraining, submitTraining, cancelTraining, trainingAdmin, reviewTraining,
 };
 
 export async function loadEmployee(lineUserId: string) {

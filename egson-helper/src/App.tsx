@@ -19,7 +19,7 @@ export type Me = {
   shift?: { id: string; name: string; start_time: string; end_time: string; grace_min: number } | null;
   plan?: { source: "schedule" | "fixed" | "none"; start: string | null; end: string | null; grace: number; text: string; unscheduled: boolean; error: string };
   attendance?: { date: string; in: { time: string; flag: string } | null; out: { time: string; flag: string } | null };
-  pending?: { leaves: number; employees: number } | null;
+  pending?: { leaves: number; employees: number; training?: number } | null;
 };
 
 export default function App() {

@@ -20,13 +20,13 @@ export async function articlesCarousel(cat: Cat, origin: string, now = new Date(
   const name = CAT_NAME[cat], path = `/${cat}`;
   const sql = db();
   const list = await sql`select id, title, body, pinned from egson_articles where category = ${cat} and published order by pinned desc, sort, created_at`;
-  const sopFirst = cat === "rules"; // 小約定第一頁固定放「新人培訓 SOP」
-  if (!list.length && !sopFirst) return { type: "text", text: `店長還沒有發布「${name}」的內容喔！` };
+  const withSop = cat === "rules"; // 小約定：文化、規範文章之後接 7 個工作站 SOP
+  if (!list.length && !withSop) return { type: "text", text: `店長還沒有發布「${name}」的內容喔！` };
   const ids = list.map((a) => a.id as string);
   const covers = !ids.length ? [] : await sql`select distinct on (article_id) id, article_id, width, height from egson_article_images
     where article_id in ${sql(ids)} order by article_id, sort, created_at`;
   const counts = !ids.length ? [] : await sql`select article_id, count(*)::int as n from egson_article_images where article_id in ${sql(ids)} group by article_id`;
-  const room = 12 - (sopFirst ? 1 : 0);
+  const room = 12 - (withSop ? SOP.stations.length : 0);
   const more = list.length > room;
   const shown = more ? list.slice(0, room - 1) : list;
   const bubbles: unknown[] = shown.map((a, i) => {
@@ -66,65 +66,39 @@ export async function articlesCarousel(cat: Cat, origin: string, now = new Date(
       footer: { type: "box", layout: "vertical", backgroundColor: GREEN, contents: [{ type: "button", style: "secondary", color: "#FFFFFF", height: "sm", action: { type: "uri", label: "看全部", uri: liffUrl(path) } }] },
     });
   }
-  if (sopFirst) bubbles.unshift(sopEntryBubble());
+  if (withSop) bubbles.push(...stationBubbles(origin));
   return {
     type: "flex",
-    altText: clip(`${name}：新人培訓 SOP、${shown.map((a) => a.title).join("、")}`, 380),
+    altText: clip(`${name}：${withSop ? "工作站 SOP、" : ""}${shown.map((a) => a.title).join("、")}`, 380),
     contents: { type: "carousel", contents: bubbles },
   };
 }
 
 // ---------- 新人培訓 SOP ----------
 /** 重點圖改過後把版本加 1，LINE 才不會顯示舊的快取圖 */
-const SOP_IMG_VER = "1";
+const SOP_IMG_VER = "2";
 const CN = "一二三四五六七八九";
 
-function sopEntryBubble() {
-  return {
-    type: "bubble", size: "kilo",
-    hero: { type: "box", layout: "vertical", backgroundColor: GREEN, paddingAll: "24px", height: "150px", justifyContent: "center",
-      contents: [{ type: "text", text: "📘", size: "3xl", align: "center" }, { type: "text", text: "新人培訓 SOP", color: "#FFFFFF", weight: "bold", size: "lg", align: "center", margin: "md" }] },
-    body: { type: "box", layout: "vertical", spacing: "sm", backgroundColor: CREAM, paddingAll: "16px", contents: [
-      { type: "text", text: `${SOP.stations.length} 個工作站`, size: "xxs", color: ORANGE, weight: "bold" },
-      { type: "text", text: "工作站重點與培訓清單", size: "lg", weight: "bold", color: GREEN, wrap: true },
-      { type: "text", text: "先溫習、再實作、後修正", size: "sm", color: "#6B6B6B", wrap: true },
-    ] },
-    footer: { type: "box", layout: "vertical", spacing: "sm", backgroundColor: CREAM, paddingAll: "12px", paddingTop: "0px", contents: [
-      { type: "button", style: "primary", color: GREEN, height: "sm", action: { type: "postback", label: "看工作站重點", data: "menu=sop", displayText: "SOP" } },
-      { type: "button", style: "secondary", height: "sm", action: { type: "uri", label: "打開互動 SOP", uri: liffUrl("/sop") } },
-    ] },
-  };
-}
-
-/** 「SOP」多頁訊息：第一頁說明，之後每個工作站一頁（重點圖，點圖看大圖） */
-export function sopCarousel(origin: string) {
-  const intro = {
-    type: "bubble", size: "mega",
-    body: { type: "box", layout: "vertical", spacing: "md", backgroundColor: GREEN, paddingAll: "24px", justifyContent: "center", contents: [
-      { type: "text", text: "艾格森蛋餅", size: "sm", color: "#F2B9A1", weight: "bold" },
-      { type: "text", text: "新人培訓與工作站認證", size: "xl", color: "#FFFFFF", weight: "bold", wrap: true },
-      { type: "text", text: SOP.motto.join(" → "), size: "sm", color: "#FFFFFFCC", wrap: true },
-      { type: "separator", color: "#FFFFFF33", margin: "lg" },
-      { type: "text", text: "① 先看重點和清單溫習\n② 上線實際操作\n③ 店長回饋、修正", size: "sm", color: "#FFFFFF", wrap: true, margin: "lg" },
-      { type: "text", text: "往左滑看每個工作站 →", size: "xs", color: "#FFFFFFAA", margin: "lg" },
-    ] },
-    footer: { type: "box", layout: "vertical", backgroundColor: GREEN, contents: [
-      { type: "button", style: "secondary", color: "#FFFFFF", height: "sm", action: { type: "uri", label: "打開互動 SOP", uri: liffUrl("/sop") } },
-    ] },
-  };
-  const bubbles = SOP.stations.map((s) => {
-    const img = `${origin}/sop/s${s.no}.jpg?v=${SOP_IMG_VER}`;
+/** 每個工作站一頁：重點圖（點圖或按鈕都進到那一站的學習進度） */
+function stationBubbles(origin: string) {
+  return SOP.stations.map((s) => {
+    const link = liffUrl(`/sop?s=${s.no}`);
     return {
       type: "bubble", size: "mega",
-      hero: { type: "image", url: img, size: "full", aspectRatio: "3:4", aspectMode: "cover", action: { type: "uri", label: "看大圖", uri: img } },
+      hero: { type: "image", url: `${origin}/sop/s${s.no}.jpg?v=${SOP_IMG_VER}`, size: "full", aspectRatio: "3:4", aspectMode: "cover",
+        action: { type: "uri", label: "進入學習進度", uri: link } },
       footer: { type: "box", layout: "vertical", backgroundColor: CREAM, paddingAll: "12px", contents: [
-        { type: "button", style: "primary", color: GREEN, height: "sm", action: { type: "uri", label: `第${CN[s.no - 1]}站 培訓清單・測驗`, uri: liffUrl(`/sop?s=${s.no}`) } },
+        { type: "button", style: "primary", color: GREEN, height: "sm", action: { type: "uri", label: `第${CN[s.no - 1]}站・進入學習進度`, uri: link } },
       ] },
     };
   });
+}
+
+/** 打字「SOP」：直接回 7 個工作站 */
+export function sopCarousel(origin: string) {
   return {
     type: "flex",
-    altText: `新人培訓 SOP：${SOP.stations.map((s) => s.name).join("、")}`,
-    contents: { type: "carousel", contents: [intro, ...bubbles] },
+    altText: `工作站 SOP：${SOP.stations.map((s) => s.name).join("、")}`,
+    contents: { type: "carousel", contents: stationBubbles(origin) },
   };
 }

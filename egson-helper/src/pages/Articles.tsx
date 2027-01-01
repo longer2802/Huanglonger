@@ -28,7 +28,7 @@ export default function Articles({ category }: { me: Me; category: "rules" | "re
       {category === "rules" && (
         <button className="card flex w-full items-center gap-3 bg-[#2B4A36] text-left text-white" onClick={() => go("/sop")}>
           <span className="text-3xl">📘</span>
-          <span className="flex-1"><span className="block font-bold">新人培訓 SOP</span><span className="block text-sm text-white/75">7 個工作站重點、培訓清單、小測驗</span></span>
+          <span className="flex-1"><span className="block font-bold">工作站 SOP・學習進度</span><span className="block text-sm text-white/75">7 個工作站重點、自我評量、送店長考核</span></span>
           <span className="text-white/70">→</span>
         </button>
       )}

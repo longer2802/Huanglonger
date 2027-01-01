@@ -5,7 +5,7 @@ F = sys.argv[1] if len(sys.argv) > 1 else "./fonts/"  # Noto Sans TC ttf 所在�
 OUT = "public/sop/"
 import re
 src=open("api/_lib/sop-data.ts").read()
-d=json.loads(src[src.rindex("= {")+2:src.rindex(";")])
+_a=src.index("SopStation[] } = ")+len("SopStation[] } = "); d=json.loads(src[_a:src.index("\n};",_a)+2])
 GREEN=(43,74,54); GREEN2=(92,138,104); ORANGE=(198,106,72); CREAM=(251,248,241); INK=(40,48,42); MUTE=(110,110,104); PALE=(236,242,236); RED=(196,72,60); REDBG=(252,236,232)
 from fontTools.ttLib import TTFont
 cmaps={}
@@ -38,26 +38,30 @@ W,H=1080,1440; M=64
 for s in d["stations"]:
     im=Image.new("RGB",(W,H),CREAM); dr=ImageDraw.Draw(im)
     # header
-    dr.rectangle((0,0,W,300),fill=GREEN)
+    dr.rectangle((0,0,W,280),fill=GREEN)
     dr.rounded_rectangle((M,58,M+230,112),radius=27,fill=ORANGE)
     f=fonts(700,34); lab=f"第{CN[s['no']-1]}工作站"; text(dr,(M+115-tw(f,lab)/2,63),lab,f,(255,255,255))
     text(dr,(M,128),s["name"],fonts(900,104),(255,255,255))
     # big number
-    fn=fonts(900,220); n=str(s["no"]).zfill(2); text(dr,(W-M-tw(fn,n),30),n,fn,(255,255,255,))
-    im2=Image.new("RGB",(W,300),GREEN); # fade number: redraw translucent
-    y=340
+    fn=fonts(900,190); n=str(s["no"]).zfill(2); text(dr,(W-M-tw(fn,n),22),n,fn,(255,255,255,))
+    y=312
     # goal
     fb=fonts(500,36); gl=wrap(fb,s["goal"],W-2*M-60)
     gh=70+len(gl)*52
     dr.rounded_rectangle((M,y,W-M,y+gh),radius=24,fill=PALE)
-    text(dr,(M+30,y+22),"培訓目標",fonts(700,30),GREEN2)
+    text(dr,(M+30,y+22),"工作站目標",fonts(700,30),GREEN2)
     for i,l in enumerate(gl): text(dr,(M+30,y+62+i*52),l,fb,INK)
-    y+=gh+40
+    y+=gh+18
+    # 培訓項目數、建議實習
+    fc=fonts(700,28); x=M
+    for t,bg,fg in ((f"培訓項目 {len(s['items'])} 項"+("（待補）" if s.get("incomplete") else ""),(230,236,230),GREEN),("建議實習 "+(s["days"] or "待補"),(250,228,218),ORANGE)):
+        w=tw(fc,t)+40; dr.rounded_rectangle((x,y,x+w,y+48),radius=24,fill=bg); text(dr,(x+20,y+7),t,fc,fg); x+=w+14
+    y+=48+30
     fh=fonts(700,40); fi=fonts(500,34)
     rows=(len(s["checks"])+1)//2+(len(s["errors"])+1)//2
-    P,B,O=(76,62,0) if rows<7 else (68,56,-3)   # 項目多時行距縮小
+    P,B,O,G=(76,62,0,30) if rows<7 else (64,54,-4,16)   # 項目多時行距縮小
     if s["checks"]:
-        text(dr,(M,y),"考核重點",fh,GREEN); y+=66
+        text(dr,(M,y),"考核重點",fh,GREEN); y+=62
         colw=(W-2*M-24)//2
         for i,c in enumerate(s["checks"]):
             cx=M+(i%2)*(colw+24); cy=y+(i//2)*P
@@ -66,8 +70,8 @@ for s in d["stations"]:
             dr.line((cx+25,cy+31+O,cx+30,cy+37+O,cx+39,cy+25+O),fill=(255,255,255),width=4)
             ff=fi if tw(fi,c)<colw-80 else fonts(500,28)
             text(dr,(cx+60,(cy+11 if ff is fi else cy+15)+O),c,ff,INK)
-        y+=((len(s["checks"])+1)//2)*P+30
-        text(dr,(M,y),"常見錯誤",fh,RED); y+=66
+        y+=((len(s["checks"])+1)//2)*P+G
+        text(dr,(M,y),"常見錯誤",fh,RED); y+=62
         errs=s["errors"]; colw=(W-2*M-24)//2
         for i,c in enumerate(errs):
             cx=M+(i%2)*(colw+24); cy=y+(i//2)*P
@@ -87,12 +91,15 @@ for s in d["stations"]:
         dr.rounded_rectangle((M,y,W-M,y+70),radius=16,fill=(255,244,214))
         text(dr,(M+24,y+16),"常見錯誤、考核重點、實習時間：內容待補",fonts(500,32),(140,90,20))
     # footer
-    dr.rectangle((0,H-170,W,H),fill=GREEN)
-    fs2=fonts(700,34); fsm=fonts(500,30)
-    text(dr,(M,H-140),f"培訓項目 {len(s['items'])} 項"+("（待補）" if s.get("incomplete") else ""),fs2,(255,255,255))
-    text(dr,(M,H-88),"建議實習 "+(s["days"] or "待補"),fs2,(255,220,200))
-    tip="完整清單與自我檢核"; tip2="請點「互動 SOP」"
-    text(dr,(W-M-tw(fsm,tip),H-140),tip,fsm,(220,235,222)); text(dr,(W-M-tw(fsm,tip2),H-92),tip2,fsm,(220,235,222))
-    if y>H-190: print("OVERFLOW",s["no"],y)
+    FH=150
+    dr.rectangle((0,H-FH,W,H),fill=GREEN)
+    fcta=fonts(900,60); cta="進入學習進度"
+    cw=tw(fcta,cta); ax=W/2-(cw+70)/2
+    text(dr,(ax,H-FH+36),cta,fcta,(255,255,255))
+    # 箭頭圓圈
+    cx0=ax+cw+20; cy0=H-FH/2
+    dr.ellipse((cx0,cy0-25,cx0+50,cy0+25),fill=ORANGE)
+    dr.line((cx0+19,cy0-11,cx0+31,cy0,cx0+19,cy0+11),fill=(255,255,255),width=6)
+    if y>H-FH-16: print("OVERFLOW",s["no"],y)
     im.save(OUT+f"s{s['no']}.jpg",quality=88,optimize=True)
 print("done")

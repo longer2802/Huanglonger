@@ -282,9 +282,10 @@ describe("報表、制度文章、webhook 其他事件", () => {
     await webhook([{ type: "postback", replyToken: "rp", source: { userId: "Ustaff" }, postback: { data: "menu=rules" } }]);
     const msg = outbox[0].messages[0] as any;
     expect(msg.type).toBe("flex");
-    const [entry, ...pages] = msg.contents.contents;
-    expect(entry.footer.contents[0].action).toMatchObject({ type: "postback", data: "menu=sop" }); // 第一頁固定是新人培訓 SOP
-    expect(entry.footer.contents[1].action.uri).toBe("https://liff.line.me/2000000000-abcdefgh/sop");
+    const all = msg.contents.contents;
+    const pages = all.slice(0, -7), sopPages = all.slice(-7); // 文章之後接 7 個工作站
+    expect(sopPages[0].hero.url).toContain("/sop/s1.jpg");
+    expect(sopPages[0].hero.action.uri).toBe("https://liff.line.me/2000000000-abcdefgh/sop?s=1");
     expect(pages.map((b: any) => b.body.contents[1].text)).toEqual(["產品 SOP", "請假規定"]); // 草稿不出現
     expect(pages[0].hero.url).toContain(`/api/img?id=${img.id}`);
     expect(pages[0].body.contents[2].text).toBe("蛋餅煎法與出餐順序"); // 備註第一行當說明
@@ -302,24 +303,67 @@ describe("報表、制度文章、webhook 其他事件", () => {
     expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
     expect(JSON.stringify(outbox[0].messages)).not.toContain("產品 SOP");
   });
-  it("新人培訓 SOP：打字或按鈕回 7 個工作站的重點圖多頁訊息，只給已開通的夥伴", async () => {
+  it("工作站 SOP：打字回 7 個工作站重點圖（由簡單到困難），點了進學習進度；只給已開通的夥伴", async () => {
     outbox.length = 0;
     await webhook([{ type: "message", replyToken: "s1", source: { userId: "Ustaff" }, message: { type: "text", text: "sop" } }]);
     const msg = outbox[0].messages[0] as any;
-    expect(msg.type).toBe("flex");
-    const [intro, ...st] = msg.contents.contents;
-    expect(intro.body.contents[1].text).toBe("新人培訓與工作站認證");
+    const st = msg.contents.contents;
     expect(st.length).toBe(7);
-    expect(st[0].hero.url).toBe("https://localhost/sop/s1.jpg?v=1".replace("https://localhost", "http://localhost"));
-    expect(st[5].footer.contents[0].action).toMatchObject({ label: "第六站 培訓清單・測驗", uri: "https://liff.line.me/2000000000-abcdefgh/sop?s=6" });
-    expect(msg.altText).toContain("櫃檯區、飲料調製區、分單及包裝區");
+    expect(msg.altText).toBe("工作站 SOP：飲料調製區、吐司及厚片區、蛋餅備料區、分單及包裝區、櫃檯區、副煎台區、主煎台區");
+    expect(st[0].hero.url).toBe("http://localhost/sop/s1.jpg?v=2");
+    expect(st[6].footer.contents[0].action).toMatchObject({ label: "第七站・進入學習進度", uri: "https://liff.line.me/2000000000-abcdefgh/sop?s=7" });
     outbox.length = 0;
     await webhook([{ type: "postback", replyToken: "s2", source: { userId: "Ustaff" }, postback: { data: "menu=sop" } }]);
-    expect((outbox[0].messages[0] as any).contents.contents.length).toBe(8);
+    expect((outbox[0].messages[0] as any).contents.contents.length).toBe(7);
     outbox.length = 0;
     await webhook([{ type: "postback", replyToken: "s3", source: { userId: "Ustranger" }, postback: { data: "menu=sop" } }]);
     expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
     expect(JSON.stringify(outbox[0].messages)).not.toContain("櫃檯區");
+  });
+  it("學習進度：夥伴自評並送出認證，店長核准升熟手、退回要寫原因，熟手才能申請教練", async () => {
+    // 自評（不合法的序號、值會被丟掉）
+    const sv = (await call("Ustaff", "saveTraining", { station: "drink", checks: { 0: 2, 1: 2, 2: 1, 99: 2, 3: 7 }, days: 3, note: "封口還不熟" })).data;
+    expect(sv).toMatchObject({ checks: { 0: 2, 1: 2, 2: 1 }, done: 2, practicing: 1, total: 24 });
+    expect((await call("Ustaff", "saveTraining", { station: "nope", checks: {} })).error).toMatch(/工作站不正確/);
+    expect((await call("Ustaff", "submitTraining", { station: "toast", level: "skilled" })).error).toMatch(/先在清單上勾選/);
+    expect((await call("Ustaff", "submitTraining", { station: "drink", level: "coach" })).error).toMatch(/要先通過熟手/);
+    outbox.length = 0;
+    const sub = (await call("Ustaff", "submitTraining", { station: "drink", level: "skilled" })).data;
+    expect(sub.review.status).toBe("pending");
+    expect(JSON.stringify(outbox)).toContain("申請「飲料調製區」熟手認證");
+    expect(JSON.stringify(outbox)).toContain("會了 2/24 項、練習中 1 項・已實習 3 天");
+    expect((await call("Ustaff", "submitTraining", { station: "drink", level: "skilled" })).error).toMatch(/已經有一筆申請/);
+    expect((await call("Ustaff", "trainingAdmin")).ok).toBe(false); // 員工看不到後台
+    const adm = (await call("Umgr", "trainingAdmin")).data;
+    const p = adm.pending.find((x: any) => x.id === sub.review.id);
+    expect(p).toMatchObject({ station_name: "飲料調製區", done: 2, total: 24, days: 3, note: "封口還不熟" });
+    expect(p.todo.length).toBe(22);
+    expect((await call("Umgr", "me")).data.pending.training).toBe(1);
+    // 退回要寫原因
+    expect((await call("Umgr", "reviewTraining", { id: sub.review.id, decision: "return" })).error).toMatch(/需要加強/);
+    outbox.length = 0;
+    expect((await call("Umgr", "reviewTraining", { id: sub.review.id, decision: "return", note: "封口要再練" })).data.status).toBe("returned");
+    expect(JSON.stringify(outbox)).toContain("需要加強：封口要再練");
+    let mine = (await call("Ustaff", "trainingMine")).data;
+    expect(mine.map((x: any) => x.station)).toEqual(["drink", "toast", "egg", "pack", "counter", "sub", "main"]);
+    expect(mine[0]).toMatchObject({ level: "learner", days: 3, last: { status: "returned", review_note: "封口要再練" } });
+    // 再送一次 → 核准 → 熟手；之後可以申請教練
+    const sub2 = (await call("Ustaff", "submitTraining", { station: "drink", level: "skilled" })).data;
+    outbox.length = 0;
+    await call("Umgr", "reviewTraining", { id: sub2.review.id, decision: "approve", note: "做得很好" });
+    expect(JSON.stringify(outbox)).toContain("恭喜！你通過「飲料調製區」熟手認證");
+    expect((await call("Umgr", "reviewTraining", { id: sub2.review.id, decision: "approve" })).error).toMatch(/已經審核過/);
+    mine = (await call("Ustaff", "trainingMine")).data;
+    expect(mine[0].level).toBe("skilled");
+    expect((await call("Ustaff", "submitTraining", { station: "drink", level: "skilled" })).error).toMatch(/已經是熟手/);
+    const sub3 = (await call("Ustaff", "submitTraining", { station: "drink", level: "coach" })).data;
+    // 取消申請
+    expect((await call("Umgr", "cancelTraining", { id: sub3.review.id })).ok).toBe(false); // 只能取消自己的
+    expect((await call("Ustaff", "cancelTraining", { id: sub3.review.id })).ok).toBe(true);
+    const ov = (await call("Umgr", "trainingAdmin")).data;
+    const row = ov.people.find((x: any) => x.name === "王小明");
+    expect(row.stations[0]).toMatchObject({ station: "drink", level: "skilled", done: 2, pending: false });
+    expect(ov.recent.length).toBe(2);
   });
   it("獎勵活動：選單也回多頁訊息，卡片連到獎勵活動頁；沒內容時回提示", async () => {
     const { richMenuBody } = await import("../api/_lib/richmenu");
