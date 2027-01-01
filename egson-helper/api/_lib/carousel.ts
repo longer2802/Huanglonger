@@ -26,7 +26,7 @@ export async function articlesCarousel(cat: Cat, origin: string, now = new Date(
   const covers = !ids.length ? [] : await sql`select distinct on (article_id) id, article_id, width, height from egson_article_images
     where article_id in ${sql(ids)} order by article_id, sort, created_at`;
   const counts = !ids.length ? [] : await sql`select article_id, count(*)::int as n from egson_article_images where article_id in ${sql(ids)} group by article_id`;
-  const room = 12 - (withSop ? SOP.stations.length : 0);
+  const room = 12 - (withSop ? SOP.stations.length + RULE_PAGES.length : 0);
   const more = list.length > room;
   const shown = more ? list.slice(0, room - 1) : list;
   const bubbles: unknown[] = shown.map((a, i) => {
@@ -66,12 +66,32 @@ export async function articlesCarousel(cat: Cat, origin: string, now = new Date(
       footer: { type: "box", layout: "vertical", backgroundColor: GREEN, contents: [{ type: "button", style: "secondary", color: "#FFFFFF", height: "sm", action: { type: "uri", label: "看全部", uri: liffUrl(path) } }] },
     });
   }
+  if (withSop) bubbles.unshift(...rulePageBubbles(origin)); // 第 1、2 頁：我們的文化、我們的規範
   if (withSop) bubbles.push(...stationBubbles(origin));
   return {
     type: "flex",
-    altText: clip(`${name}：${withSop ? "工作站 SOP、" : ""}${shown.map((a) => a.title).join("、")}`, 380),
+    altText: clip(`${name}：${withSop ? "我們的文化、我們的規範、工作站 SOP、" : ""}${shown.map((a) => a.title).join("、")}`, 380),
     contents: { type: "carousel", contents: bubbles },
   };
+}
+
+// ---------- 小約定固定頁：文化、規範（圖片在 public/rules，換圖時把版本加 1） ----------
+const RULE_IMG_VER = "2";
+export const RULE_PAGES = [
+  { file: "culture", title: "我們的文化" },
+  { file: "norms", title: "我們的規範" },
+];
+function rulePageBubbles(origin: string) {
+  return RULE_PAGES.map((p) => {
+    const url = `${origin}/rules/${p.file}.jpg?v=${RULE_IMG_VER}`;
+    return {
+      type: "bubble", size: "mega",
+      hero: { type: "image", url, size: "full", aspectRatio: "1055:1491", aspectMode: "cover", action: { type: "uri", label: "看大圖", uri: url } },
+      footer: { type: "box", layout: "vertical", backgroundColor: CREAM, paddingAll: "12px", contents: [
+        { type: "button", style: "secondary", height: "sm", action: { type: "uri", label: `${p.title}・看大圖`, uri: url } },
+      ] },
+    };
+  });
 }
 
 // ---------- 新人培訓 SOP ----------

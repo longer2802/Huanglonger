@@ -283,7 +283,11 @@ describe("報表、制度文章、webhook 其他事件", () => {
     const msg = outbox[0].messages[0] as any;
     expect(msg.type).toBe("flex");
     const all = msg.contents.contents;
-    const pages = all.slice(0, -7), sopPages = all.slice(-7); // 文章之後接 7 個工作站
+    // 第 1、2 頁固定是文化、規範圖，接著文章，最後 7 個工作站
+    expect(all[0].hero.url).toBe("http://localhost/rules/culture.jpg?v=2");
+    expect(all[1].hero.url).toBe("http://localhost/rules/norms.jpg?v=2");
+    expect(all[1].footer.contents[0].action.label).toBe("我們的規範・看大圖");
+    const pages = all.slice(2, -7), sopPages = all.slice(-7);
     expect(sopPages[0].hero.url).toContain("/sop/s1.jpg");
     expect(sopPages[0].hero.action.uri).toBe("https://liff.line.me/2000000000-abcdefgh/sop?s=1");
     expect(pages.map((b: any) => b.body.contents[1].text)).toEqual(["產品 SOP", "請假規定"]); // 草稿不出現
