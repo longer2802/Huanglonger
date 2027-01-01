@@ -15,7 +15,7 @@ export function overtimeHours(otMin: number) {
   return (Math.floor((otMin - OT_THRESHOLD_MIN) / OT_UNIT_MIN) + 1) * (OT_UNIT_MIN / 60);
 }
 
-export type Punch = { kind: string; at: Date | string; flag: string; note?: string | null; created_by_name?: string | null; distance_m?: number | null };
+export type Punch = { id?: string; kind: string; at: Date | string; flag: string; note?: string | null; created_by_name?: string | null; distance_m?: number | null };
 export type Shift = { start_time: string | null; end_time: string | null } | null;
 export type DayRow = {
   date: string;
@@ -24,6 +24,7 @@ export type DayRow = {
   worked_min: number; ot_min: number; ot_hours: number;
   missing: "in" | "out" | null; working: boolean;
   notes: string[];
+  in_id: string | null; out_id: string | null;
 };
 
 const ms = (v: Date | string) => (v instanceof Date ? v : new Date(v)).getTime();
@@ -36,6 +37,7 @@ export function summarizeDay(date: string, punches: Punch[], shift: Shift, today
     date, in: first ? localHM(new Date(ms(first.at))) : null, out: last ? localHM(new Date(ms(last.at))) : null, out_next_day: false,
     in_flag: first?.flag ?? null, out_flag: last?.flag ?? null,
     worked_min: 0, ot_min: 0, ot_hours: 0, missing: null, working: false,
+    in_id: first?.id ?? null, out_id: last?.id ?? null,
     notes: punches.filter((p) => p.note).map((p) => `${p.kind === "in" ? "上班" : "下班"}補登：${p.note}${p.created_by_name ? `（${p.created_by_name}）` : ""}`),
   };
   if (first && last && ms(last.at) > ms(first.at)) {
@@ -56,3 +58,32 @@ export function summarizeDay(date: string, punches: Punch[], shift: Shift, today
 
 /** 分鐘 → 「8:05」 */
 export const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+
+/**
+ * 打卡異常判斷（只給店長核對，不會自動改資料）：
+ * - 缺上班卡或缺下班卡
+ * - 上班卡早於「開店前 N 分鐘」、下班卡晚於「打烊後 N 分鐘」（店長補登、修正過的卡不判斷）
+ * - 單日工時超過上限
+ */
+export type BizHours = { open: string | null; close: string | null; margin_min: number; max_work_min: number };
+export const DEFAULT_BIZ: BizHours = { open: null, close: null, margin_min: 60, max_work_min: 720 };
+
+export function dayAnomalies(date: string, row: DayRow, punches: Punch[], bh: BizHours): string[] {
+  const out: string[] = [];
+  if (row.missing) out.push(row.missing === "in" ? "缺上班卡" : "缺下班卡");
+  const ins = punches.filter((p) => p.kind === "in").sort((a, b) => ms(a.at) - ms(b.at));
+  const outs = punches.filter((p) => p.kind === "out").sort((a, b) => ms(a.at) - ms(b.at));
+  const first = ins[0], last = outs[outs.length - 1];
+  if (bh.open && bh.close) {
+    const open = atLocal(date, bh.open).getTime();
+    let close = atLocal(date, bh.close).getTime();
+    if (bh.close <= bh.open) close += 864e5;
+    const biz = `營業 ${bh.open}–${bh.close}`;
+    if (first && first.flag !== "manual" && ms(first.at) < open - bh.margin_min * 60e3) out.push(`上班卡 ${row.in} 太早（${biz}，開店前 ${bh.margin_min} 分內才正常）`);
+    if (first && first.flag !== "manual" && ms(first.at) > close) out.push(`上班卡 ${row.in} 在打烊之後（${biz}）`);
+    if (last && last.flag !== "manual" && ms(last.at) > close + bh.margin_min * 60e3) out.push(`下班卡 ${row.out} 太晚（${biz}，打烊後 ${bh.margin_min} 分內才正常）`);
+  }
+  if (row.worked_min > bh.max_work_min) out.push(`單日工時 ${hm(row.worked_min)} 超過 ${bh.max_work_min / 60} 小時`);
+  return out;
+}
+

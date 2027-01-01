@@ -43,7 +43,7 @@ let storeId = "", shiftId = "", staffId = "", mgrId = "", typeId = "";
 beforeAll(async () => {
   const a = postgres(ADMIN, { max: 1 });
   await a`truncate egson_attendance, egson_leaves, egson_employees, egson_shifts, egson_stores, egson_articles cascade`;
-  await a`delete from egson_settings where key = 'closures'`;
+  await a`delete from egson_settings where key in ('closures', 'business_hours')`;
   await a.end();
 });
 
@@ -216,6 +216,53 @@ describe("報表、制度文章、webhook 其他事件", () => {
     const d11 = r2.summary.find((x: any) => x.employee_id === staffId).days.find((x: any) => x.date === "2027-01-11");
     expect(d11).toMatchObject({ missing: null, worked_min: 570, ot_hours: 0.5, out_flag: "manual" });
     expect(d11.notes[0]).toContain("忘記打卡，店長確認");
+  });
+  it("打卡異常：依營業時間判斷太早、太晚、工時過長；店長修正時間或確認沒問題；員工看得到每天時數與總時數", async () => {
+    expect((await call("Ustaff", "saveBusinessHours", { open: "09:00", close: "20:00" })).ok).toBe(false); // 員工不能設
+    expect((await call("Umgr", "saveBusinessHours", { open: "09:00", close: "09:00" })).error).toMatch(/不能一樣/);
+    expect((await call("Umgr", "saveBusinessHours", { open: "09:00", close: "20:00", margin_min: 60, max_work_min: 720 })).data).toEqual({ open: "09:00", close: "20:00", margin_min: 60, max_work_min: 720 });
+    // 11/3 07:30 上班（開店前 90 分，太早）、23:10 下班（打烊後 190 分，太晚；工時 15:40 超過 12 小時）
+    // 11/4 正常 09:30–18:00（直接寫進資料庫，模擬當天實際打卡）
+    const adm = postgres(ADMIN, { max: 1 });
+    for (const [kind, iso, wd] of [["in", "2026-11-02T23:30:00Z", "2026-11-03"], ["out", "2026-11-03T15:10:00Z", "2026-11-03"], ["in", "2026-11-04T01:30:00Z", "2026-11-04"], ["out", "2026-11-04T10:00:00Z", "2026-11-04"]])
+      await adm`insert into egson_attendance (employee_id, store_id, kind, at, work_date, flag, created_by) values (${staffId}, ${storeId}, ${kind}, ${iso}, ${wd}, 'ok', ${staffId})`;
+    await adm.end();
+    const rep1 = await at("Umgr", "2026-12-01T04:00:00Z", "report", { month: "2026-11" });
+    expect(rep1.biz).toMatchObject({ open: "09:00", close: "20:00" });
+    const sm = rep1.summary.find((x: any) => x.employee_id === staffId);
+    const d3 = sm.days.find((x: any) => x.date === "2026-11-03");
+    expect(d3.anomalies).toEqual([
+      "上班卡 07:30 太早（營業 09:00–20:00，開店前 60 分內才正常）",
+      "下班卡 23:10 太晚（營業 09:00–20:00，打烊後 60 分內才正常）",
+      "單日工時 15:40 超過 12 小時",
+    ]);
+    expect(sm.days.find((x: any) => x.date === "2026-11-04").anomalies).toEqual([]);
+    expect(sm.total.anomalies).toBe(1);
+    // 店長把下班卡改成 19:10（要寫原因；員工不能改）
+    expect((await call("Ustaff", "correctAttendance", { id: d3.out_id, time: "19:10", note: "x" })).ok).toBe(false);
+    expect((await call("Umgr", "correctAttendance", { id: d3.out_id, time: "19:10" })).ok).toBe(false);
+    const fx = await at("Umgr", "2026-12-01T04:00:00Z", "correctAttendance", { id: d3.out_id, time: "19:10", note: "忘了打卡，實際 19:10 下班" });
+    expect(fx).toMatchObject({ time: "19:10", flag: "manual", note: "修正 23:10→19:10：忘了打卡，實際 19:10 下班" });
+    const rep2 = await at("Umgr", "2026-12-01T04:00:00Z", "report", { month: "2026-11" });
+    const d3b = rep2.summary.find((x: any) => x.employee_id === staffId).days.find((x: any) => x.date === "2026-11-03");
+    expect(d3b).toMatchObject({ out: "19:10", worked_min: 700, anomalies: ["上班卡 07:30 太早（營業 09:00–20:00，開店前 60 分內才正常）"], checked: null });
+    // 上班太早其實是來備料 → 店長確認沒問題
+    expect((await call("Ustaff", "confirmAttendance", { employee_id: staffId, date: "2026-11-03" })).ok).toBe(false);
+    await at("Umgr", "2026-12-01T04:00:00Z", "confirmAttendance", { employee_id: staffId, date: "2026-11-03", note: "提早來備料" });
+    const rep3 = await at("Umgr", "2026-12-01T04:00:00Z", "report", { month: "2026-11" });
+    const sm3 = rep3.summary.find((x: any) => x.employee_id === staffId);
+    expect(sm3.days.find((x: any) => x.date === "2026-11-03").checked).toEqual({ by: "小妤", note: "提早來備料" });
+    expect(sm3.total.anomalies).toBe(0);
+    // 員工自己的紀錄：每天時數、本月總時數、異常
+    const mine = await at("Ustaff", "2026-12-01T04:00:00Z", "myAttendance", { month: "2026-11" });
+    expect(mine.total).toEqual({ days: 2, worked_min: 700 + 510, anomalies: 0 });
+    expect(mine.days.map((x: any) => [x.date, x.worked_min, x.checked])).toEqual([["2026-11-04", 510, false], ["2026-11-03", 700, true]]);
+    await at("Umgr", "2026-12-01T04:00:00Z", "confirmAttendance", { employee_id: staffId, date: "2026-11-03", undo: true });
+    expect((await at("Ustaff", "2026-12-01T04:00:00Z", "myAttendance", { month: "2026-11" })).total.anomalies).toBe(1);
+    // 清除營業時間 → 只判斷缺卡和工時上限
+    await call("Umgr", "saveBusinessHours", { open: "" });
+    const rep4 = await at("Umgr", "2026-12-01T04:00:00Z", "report", { month: "2026-11" });
+    expect(rep4.summary.find((x: any) => x.employee_id === staffId).total.anomalies).toBe(0);
   });
   it("制度文章：店長發布，員工只看到已發布的", async () => {
     await call("Umgr", "saveArticle", { category: "rules", title: "請假規定", body: "請假需提前 7 天。\n<script>alert(1)</script>", published: true });

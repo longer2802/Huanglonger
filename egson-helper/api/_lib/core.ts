@@ -1,6 +1,6 @@
 import { db, AppError } from "./db.js";
 import { imageUrl, sniffImage } from "./img.js";
-import { summarizeDay, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch } from "./hours.js";
+import { summarizeDay, dayAnomalies, DEFAULT_BIZ, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch, type BizHours } from "./hours.js";
 import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, putEvents, deleteEvents, leaveEventId, type SchedShift } from "./schedule.js";
 import { push, liffUrl, type LineUser } from "./line.js";
 import { SOP, LEVELS, stationByKey, type Level } from "./sop-data.js";
@@ -39,6 +39,40 @@ const optUuid = (v: unknown, name: string) => (v == null || v === "" ? null : uu
 async function setting<T>(key: string, fallback: T): Promise<T> {
   const [r] = await db()`select value from egson_settings where key = ${key}`;
   return (r?.value as T) ?? fallback;
+}
+
+// ---------- 營業時間（判斷打卡異常用），存在 egson_settings 的 business_hours ----------
+async function getBizHours(): Promise<BizHours> {
+  let v = await setting<unknown>("business_hours", null);
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch { v = null; } }
+  const o = (v ?? {}) as Partial<BizHours>;
+  return {
+    open: isHM(o.open) ? o.open : null, close: isHM(o.close) ? o.close : null,
+    margin_min: Number.isFinite(o.margin_min) ? Number(o.margin_min) : DEFAULT_BIZ.margin_min,
+    max_work_min: Number.isFinite(o.max_work_min) ? Number(o.max_work_min) : DEFAULT_BIZ.max_work_min,
+  };
+}
+async function saveBusinessHours(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const clear = input.open === "" || input.open == null;
+  if (!clear && (!isHM(input.open) || !isHM(input.close))) throw new AppError("請填寫開店和打烊時間");
+  if (!clear && input.open === input.close) throw new AppError("開店和打烊時間不能一樣");
+  const v: BizHours = {
+    open: clear ? null : (input.open as string), close: clear ? null : (input.close as string),
+    margin_min: Math.round(num(input.margin_min ?? 60, "前後容許時間", 0, 240)),
+    max_work_min: Math.round(num(input.max_work_min ?? 720, "單日工時上限", 60, 1440)),
+  };
+  const sql = db();
+  await sql`insert into egson_settings (key, value) values ('business_hours', ${sql.json(v)})
+    on conflict (key) do update set value = excluded.value`;
+  return v;
+}
+async function checkedDays(first: string, last: string, empId?: string) {
+  const sql = db();
+  const rows = await sql`select c.employee_id, c.work_date::text as work_date, c.note, c.created_at, e.name as checked_by_name
+    from egson_attendance_checks c left join egson_employees e on e.id = c.checked_by
+    where c.work_date between ${first} and ${last} ${empId ? sql`and c.employee_id = ${empId}` : sql``}`;
+  return new Map(rows.map((r) => [`${r.employee_id}|${r.work_date}`, { by: r.checked_by_name as string | null, note: r.note as string }]));
 }
 
 // ---------- 公休日（固定每週幾＋臨時日期），存在 egson_settings 的 closures ----------
@@ -263,7 +297,22 @@ async function myAttendance(ctx: Ctx, input: Record<string, unknown>) {
   const leaves = await sql`select l.start_date, l.end_date, l.start_time, l.end_time, t.name as type_name from egson_leaves l
     join egson_leave_types t on t.id = l.type_id
     where l.employee_id = ${me.id} and l.status = 'approved' and l.start_date <= ${last} and l.end_date >= ${first}`;
-  return { month, records: rows.map((r) => ({ ...r, time: localHM(r.at) })), leaves };
+  // 每天的工時與異常（用固定班別算；排班表只在店長後台核對，不混進來）
+  const [sh] = await sql`select sh.start_time, sh.end_time from egson_employees e left join egson_shifts sh on sh.id = e.shift_id where e.id = ${me.id}`;
+  const shift = sh?.start_time ? { start_time: sh.start_time, end_time: sh.end_time } : null;
+  const today = localDate(ctx.now);
+  const bh = await getBizHours();
+  const checks = await checkedDays(first, last, me.id);
+  const dates = [...new Set(rows.map((r) => String(r.work_date)))].sort().reverse();
+  const days = dates.map((d) => {
+    const punches = rows.filter((r) => String(r.work_date) === d) as unknown as Punch[];
+    const row = summarizeDay(d, punches, shift, today);
+    const c = checks.get(`${me.id}|${d}`);
+    return { date: d, in: row.in, out: row.out, out_next_day: row.out_next_day, in_flag: row.in_flag, out_flag: row.out_flag,
+      worked_min: row.worked_min, working: row.working, missing: row.missing, anomalies: dayAnomalies(d, row, punches, bh), checked: !!c };
+  });
+  return { month, records: rows.map((r) => ({ ...r, time: localHM(r.at) })), leaves, days,
+    total: { days: days.filter((d) => d.in).length, worked_min: days.reduce((n, d) => n + d.worked_min, 0), anomalies: days.filter((d) => d.anomalies.length && !d.checked).length } };
 }
 
 // ---------- 請假 ----------
@@ -566,7 +615,7 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
   const employees = await sql`select e.id, e.name, e.status, e.role, e.schedule_emp_id, s.name as store_name, sh.name as shift_name, sh.start_time, sh.end_time, sh.grace_min
     from egson_employees e left join egson_stores s on s.id = e.store_id left join egson_shifts sh on sh.id = e.shift_id
     where e.status <> 'pending' order by e.created_at`;
-  const records = await sql`select a.employee_id, a.kind, a.at, a.work_date, a.flag, a.note, a.distance_m, c.name as created_by_name
+  const records = await sql`select a.id, a.employee_id, a.kind, a.at, a.work_date, a.flag, a.note, a.distance_m, c.name as created_by_name
     from egson_attendance a left join egson_employees c on c.id = a.created_by
     where a.work_date between ${first} and ${last} order by a.at`;
   const leaves = await sql`select l.employee_id, l.start_date, l.end_date, l.start_time, l.end_time, l.urgent, t.name as type_name
@@ -578,6 +627,8 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
   const sched = scheduleConfigured() ? await loadSchedule(first, last) : null;
   const schedShifts = sched?.ok ? sched.shifts : [];
   const monthHasSchedule = schedShifts.length > 0;
+  const bh = await getBizHours();
+  const checks = await checkedDays(first, last);
   const leaveOn = (empId: string, d: string) => leaves.find((l) => l.employee_id === empId && l.start_date <= d && l.end_date >= d);
   const summary = employees.map((e) => {
     const mine = records.filter((r) => r.employee_id === e.id);
@@ -599,8 +650,11 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
         if (firstIn && firstIn.flag !== "manual") row.in_flag = +new Date(firstIn.at) > atLocal(d, ds.start).getTime() + (e.grace_min ?? 5) * 60e3 ? "late" : "ok";
         if (lastOut && lastOut.flag !== "manual") row.out_flag = +new Date(lastOut.at) < overnightEnd(d, ds.start, ds.end) ? "early" : "ok";
       }
+      const c = checks.get(`${e.id}|${d}`);
       return {
         ...row,
+        anomalies: dayAnomalies(d, row, punches, bh),
+        checked: c ? { by: c.by, note: c.note } : null,
         sched: ds ? segText(ds) : null,
         unscheduled: !!sid && !ds && punches.length > 0,
         leave: lv ? lv.type_name + (lv.start_time ? ` ${lv.start_time}–${lv.end_time}` : "") : null,
@@ -617,6 +671,7 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
         ot_hours: days.reduce((n, d) => n + d.ot_hours, 0),
         missing: days.filter((d) => d.missing).length,
         absent: days.filter((d) => d.absent).length,
+        anomalies: days.filter((d) => d.anomalies.length && !d.checked).length,
         sched_min: sid ? Math.round(schedMin) : null,
       },
     };
@@ -627,7 +682,7 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
     error: sched && !sched.ok ? sched.error : "",
     month_has_data: monthHasSchedule,
   };
-  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, schedule, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN } };
+  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, schedule, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN }, biz: bh };
 }
 
 async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
@@ -651,6 +706,44 @@ async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
     employee_id: emp.id, store_id: emp.store_id, kind, at: at.toISOString(), work_date: input.date, flag: "manual", note, created_by: me.id,
   })} returning *`;
   return rec;
+}
+
+/** 店長修正一筆打卡時間（原本的時間寫進備註，標示「補登」） */
+async function correctAttendance(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const id = uuid(input.id, "打卡紀錄");
+  if (!isHM(input.time)) throw new AppError("請填寫正確的時間");
+  const reason = str(input.note, "修正原因", 150, true);
+  const sql = db();
+  const [rec] = await sql`select id, employee_id, kind, at, work_date::text as work_date, note from egson_attendance where id = ${id}`;
+  if (!rec) throw new AppError("找不到這筆打卡", 404);
+  let at = atLocal(rec.work_date, input.time);
+  if (rec.kind === "out") {
+    const [inRec] = await sql`select at from egson_attendance where employee_id = ${rec.employee_id} and work_date = ${rec.work_date} and kind = 'in' and id <> ${id} order by at limit 1`;
+    if (inRec && at.getTime() <= new Date(inRec.at).getTime()) at = new Date(at.getTime() + 864e5); // 跨夜班
+  }
+  if (at.getTime() > ctx.now.getTime()) throw new AppError("不能改成未來的時間");
+  const old = localHM(new Date(rec.at));
+  const note = clipNote(`修正 ${old}→${input.time}：${reason}${rec.note ? `（原備註：${rec.note}）` : ""}`);
+  const [u] = await sql`update egson_attendance set at = ${at.toISOString()}, flag = 'manual', note = ${note}, created_by = ${me.id} where id = ${id} returning id, at, flag, note`;
+  return { ...u, time: localHM(new Date(u.at)) };
+}
+const clipNote = (t: string) => (t.length > 200 ? t.slice(0, 199) + "…" : t);
+
+/** 店長確認「這天的打卡異常沒問題」（或取消確認） */
+async function confirmAttendance(ctx: Ctx, input: Record<string, unknown>) {
+  const me = guard(ctx, "manager");
+  const empId = uuid(input.employee_id, "員工");
+  if (!isDate(input.date)) throw new AppError("日期不正確");
+  const sql = db();
+  if (input.undo) {
+    await sql`delete from egson_attendance_checks where employee_id = ${empId} and work_date = ${input.date}`;
+    return { checked: false };
+  }
+  const note = str(input.note ?? "", "說明", 150);
+  await sql`insert into egson_attendance_checks (employee_id, work_date, checked_by, note) values (${empId}, ${input.date}, ${me.id}, ${note})
+    on conflict (employee_id, work_date) do update set checked_by = excluded.checked_by, note = excluded.note, created_at = now()`;
+  return { checked: true };
 }
 
 // ---------- 排班表連線（Firebase schedule-shift） ----------
@@ -1009,7 +1102,7 @@ async function me(ctx: Ctx) {
 export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
-  report, addManualAttendance, scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
+  report, addManualAttendance, correctAttendance, confirmAttendance, saveBusinessHours, getBusinessHours: async (ctx) => (guard(ctx, "manager"), getBizHours()), scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
   getClosures, saveClosures,
   trainingMine, saveTraining, submitTraining, cancelTraining, trainingAdmin, reviewTraining,
 };

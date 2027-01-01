@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, type ReactNode } from "react";
-import { Check, X, Plus, Download, MapPin, Pencil, Trash2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Image as ImageIcon } from "lucide-react";
+import { Check, X, Plus, Download, AlertTriangle, Clock, MapPin, Pencil, Trash2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Image as ImageIcon } from "lucide-react";
 import type { Me } from "../App";
 import { api, getPosition } from "../api";
 import { Page, Spinner, ErrorBox, LEAVE_STATUS, FLAG, span, md, wd, thisMonth, shiftMonth, useToast, NumInput, numOk } from "../ui";
@@ -569,18 +569,22 @@ function Employees({ me, onChange }: { me: Me; onChange: () => void }) {
 type Rep = {
   month: string; first: string; last: string;
   employees: { id: string; name: string; status: string; store_name: string | null; shift_name: string | null; schedule_emp_id: string | null }[];
-  records: { employee_id: string; kind: string; time: string; work_date: string; flag: string; note: string; distance_m: number | null; created_by_name: string | null }[];
+  records: { id: string; employee_id: string; kind: string; time: string; work_date: string; flag: string; note: string; distance_m: number | null; created_by_name: string | null }[];
   leaves: { employee_id: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; urgent: boolean; type_name: string }[];
   today: string;
-  summary: { employee_id: string; linked: boolean; days: DayRow[]; total: { days: number; worked_min: number; ot_hours: number; missing: number; absent: number; sched_min: number | null } }[];
+  summary: { employee_id: string; linked: boolean; days: DayRow[]; total: { days: number; worked_min: number; ot_hours: number; missing: number; absent: number; anomalies: number; sched_min: number | null } }[];
   schedule: { configured: boolean; ok: boolean; error: string; month_has_data: boolean };
   rule: { ot_threshold_min: number; ot_unit_min: number };
+  biz: Biz;
 };
+type Biz = { open: string | null; close: string | null; margin_min: number; max_work_min: number };
 type DayRow = {
   date: string; in: string | null; out: string | null; out_next_day: boolean; in_flag: string | null; out_flag: string | null;
   worked_min: number; ot_min: number; ot_hours: number; missing: "in" | "out" | null; working: boolean; notes: string[];
   sched: string | null; unscheduled: boolean; leave: string | null; absent: boolean;
+  anomalies: string[]; checked: { by: string | null; note: string } | null; in_id: string | null; out_id: string | null;
 };
+type FixPreset = { id: string; kind: "in" | "out"; name: string; date: string; time: string };
 const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 const hrs = (h: number) => (h ? `${h % 1 ? h.toFixed(1) : h}` : "0");
 type ManualPreset = { employee_id?: string; kind?: "in" | "out"; date?: string };
@@ -606,7 +610,13 @@ function Report({ me }: { me: Me }) {
   const rep = useLoad(() => api<Rep>("report", { month }), [month]);
   const [open, setOpen] = useState<string | null>(null);
   const [manual, setManual] = useState<ManualPreset | null>(null);
+  const [fix, setFix] = useState<FixPreset | null>(null);
+  const [bizOpen, setBizOpen] = useState(false);
   const d = rep.data;
+  const confirmDay = async (empId: string, date: string, undo = false) => {
+    try { await api("confirmAttendance", { employee_id: empId, date, undo }); toast(undo ? "已取消確認" : "已確認這天沒問題"); rep.load(); }
+    catch (e) { toast((e as Error).message, "err"); }
+  };
   const sumOf = (id: string) => d!.summary.find((x) => x.employee_id === id)!;
   const stat = (id: string) => {
     const rs = d!.records.filter((r) => r.employee_id === id);
@@ -625,6 +635,7 @@ function Report({ me }: { me: Me }) {
         const flags = [r.in_flag, r.out_flag].filter((f) => f && f !== "ok").map((f) => FLAG[f!]?.text);
         if (r.missing) flags.push(r.missing === "in" ? "缺上班卡" : "缺下班卡");
         if (r.absent) flags.push("有排班未打卡");
+        for (const a of r.anomalies) if (!a.startsWith("缺")) flags.push(`異常：${a}${r.checked ? "（店長已確認）" : ""}`);
         if (r.unscheduled) flags.push("未排班");
         if (r.leave) flags.push(`請假：${r.leave}`);
         rows.push([e.name, r.date, wd(r.date), r.sched ?? "", r.in ?? "", r.out ? r.out + (r.out_next_day ? "(+1)" : "") : "", (r.worked_min / 60).toFixed(2), String(r.ot_hours), flags.join("、") || "準時", r.notes.join("；")]);
@@ -646,6 +657,13 @@ function Report({ me }: { me: Me }) {
         <button className="btn-ghost min-h-9 px-3 text-sm" disabled={!d} onClick={exportCsv}><Download size={16} />匯出 Excel</button>
       </div>
       <button className="btn-ghost w-full" onClick={() => setManual({})}><Plus size={18} />補登打卡</button>
+      {d && (
+        <button className="flex w-full items-center gap-2 rounded-xl border border-[var(--line)] bg-white p-3 text-left text-sm" onClick={() => setBizOpen(true)}>
+          <Clock size={18} className="shrink-0 text-[var(--brand)]" />
+          <span className="flex-1">{d.biz.open ? <>異常判斷：營業 <b>{d.biz.open}–{d.biz.close}</b>，前後 {d.biz.margin_min} 分內打卡算正常・單日超過 {d.biz.max_work_min / 60} 小時算異常</> : <span className="text-orange-700">還沒設定營業時間，目前只判斷缺卡和單日超過 {d.biz.max_work_min / 60} 小時。點這裡設定</span>}</span>
+          <Pencil size={16} className="shrink-0 text-[var(--mute)]" />
+        </button>
+      )}
       {d?.schedule.configured && !d.schedule.ok && <div className="rounded-xl bg-orange-50 p-3 text-sm text-orange-800">⚠️ 讀不到排班表（{d.schedule.error}），這個月暫時用固定班別計算。</div>}
       {d?.schedule.ok && !d.schedule.month_has_data && <div className="rounded-xl bg-[var(--bg)] p-3 text-sm text-[var(--mute)]">排班表這個月還沒有排班，暫時用固定班別計算。</div>}
       {d && <p className="text-xs leading-relaxed text-[var(--mute)]">工時＝下班卡 − 上班卡。加班從{d.schedule.month_has_data ? "當天排班（沒對應排班表的夥伴用固定班別）" : "班別"}下班時間起算，每 {d.rule.ot_unit_min} 分鐘一段、超過 {d.rule.ot_threshold_min} 分鐘算 0.5 小時（晚走 20 分＝0.5、50 分＝1、80 分＝1.5 小時）。點夥伴可以展開每天的打卡明細。</p>}
@@ -664,6 +682,7 @@ function Report({ me }: { me: Me }) {
                     <span className="font-semibold">{e.name}</span>{e.status === "inactive" && <span className="ml-1 text-xs text-[var(--mute)]">停用</span>}
                     <span className="mt-0.5 flex flex-wrap gap-1">
                       {sm.total.absent > 0 && <span className="chip bg-red-600 text-white">有班沒來 {sm.total.absent}</span>}
+                      {sm.total.anomalies > 0 && <span className="chip bg-red-600 text-white">⚠ 異常 {sm.total.anomalies}</span>}
                       {sm.total.missing > 0 && <span className="chip bg-red-100 text-red-700">缺卡 {sm.total.missing}</span>}
                       {st.late > 0 && <span className="chip bg-orange-100 text-orange-700">遲到 {st.late}</span>}
                       {st.early > 0 && <span className="chip bg-orange-100 text-orange-700">早退 {st.early}</span>}
@@ -689,7 +708,7 @@ function Report({ me }: { me: Me }) {
                           <div key={r.date} className={`border-b border-[var(--line)] px-2 py-2 text-sm last:border-0 ${r.missing || r.absent ? "bg-red-50/60" : r.leave && !r.in ? "bg-amber-50/70" : ""}`}>
                             {(r.sched || r.unscheduled) && <div className="mb-0.5 text-[11px] text-[var(--mute)]">{r.sched ? `排班 ${r.sched}` : <span className="text-orange-700">排班表上沒有這天的班</span>}</div>}
                             <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] items-center gap-1 tabular-nums">
-                              <span className="text-xs">{md(r.date)}<span className="text-[var(--mute)]">（{wd(r.date)}）</span></span>
+                              <span className="text-xs leading-tight"><span className="block whitespace-nowrap font-semibold">{md(r.date)}</span><span className="text-[var(--mute)]">週{wd(r.date)}</span></span>
                               {r.leave && !r.in && !r.out ? <span className="col-span-2 text-xs font-semibold text-amber-800">請假：{r.leave}</span> : <>
                               <Cell time={r.in} flag={r.in_flag} onFix={r.missing === "in" || r.absent ? () => setManual({ employee_id: e.id, kind: "in", date: r.date }) : undefined} label={r.absent ? "有班沒打卡・補登" : undefined} />
                               {r.working ? <span className="text-xs text-[var(--brand)]">上班中</span>
@@ -701,6 +720,21 @@ function Report({ me }: { me: Me }) {
                             {r.ot_min > 0 && !r.ot_hours && <div className="mt-0.5 text-[11px] text-[var(--mute)]">晚走 {r.ot_min} 分，未滿 {d.rule.ot_threshold_min} 分不算加班</div>}
                             {r.leave && (r.in || r.out) && <div className="mt-0.5 text-[11px] text-amber-800">請假：{r.leave}</div>}
                             {r.absent && <div className="mt-0.5 text-[11px] text-red-700">有排班但沒有打卡、也沒有請假。確認有上班就補登；沒來請登記請假。</div>}
+                            {r.anomalies.filter((a) => !a.startsWith("缺")).length > 0 && (r.checked ? (
+                              <div className="mt-1 flex items-center gap-2 text-[11px] text-emerald-700">
+                                <span className="flex-1">✓ {r.checked.by ?? "店長"}已確認沒問題{r.checked.note ? `：${r.checked.note}` : ""}（{r.anomalies.filter((a) => !a.startsWith("缺")).join("；")}）</span>
+                                <button className="shrink-0 text-[var(--mute)] underline" onClick={() => confirmDay(e.id, r.date, true)}>取消</button>
+                              </div>
+                            ) : (
+                              <div className="mt-1 rounded-lg bg-red-50 p-2 text-[11px] text-red-800">
+                                <div className="flex items-start gap-1"><AlertTriangle size={13} className="mt-px shrink-0" /><span><b>異常</b>・{r.anomalies.filter((a) => !a.startsWith("缺")).join("；")}</span></div>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {r.in_id && r.in && <button className="rounded-md bg-white px-2 py-1 font-semibold text-red-700 ring-1 ring-red-200" onClick={() => setFix({ id: r.in_id!, kind: "in", name: e.name, date: r.date, time: r.in! })}>修正上班 {r.in}</button>}
+                                  {r.out_id && r.out && <button className="rounded-md bg-white px-2 py-1 font-semibold text-red-700 ring-1 ring-red-200" onClick={() => setFix({ id: r.out_id!, kind: "out", name: e.name, date: r.date, time: r.out! })}>修正下班 {r.out}</button>}
+                                  <button className="rounded-md bg-white px-2 py-1 font-semibold text-emerald-700 ring-1 ring-emerald-200" onClick={() => confirmDay(e.id, r.date)}>確認沒問題</button>
+                                </div>
+                              </div>
+                            ))}
                             {r.notes.map((n, i) => <div key={i} className="mt-0.5 text-[11px] text-[var(--mute)]">{n}</div>)}
                           </div>
                         ))}
@@ -717,8 +751,62 @@ function Report({ me }: { me: Me }) {
           })}
         </div>
       )}
+      {fix && <FixPunch preset={fix} onClose={() => setFix(null)} onDone={() => { setFix(null); rep.load(); }} />}
+      {bizOpen && d && <BizHoursEditor biz={d.biz} onClose={() => setBizOpen(false)} onDone={() => { setBizOpen(false); rep.load(); }} />}
       {manual && d && <ManualPunch me={me} emps={d.employees} preset={manual} onClose={() => setManual(null)} onDone={() => { setManual(null); rep.load(); }} />}
     </>
+  );
+}
+
+/** 修正一筆打卡時間（原時間會記在備註） */
+function FixPunch({ preset, onClose, onDone }: { preset: FixPreset; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [time, setTime] = useState(preset.time);
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setErr("");
+    try { await api("correctAttendance", { id: preset.id, time, note }); toast("已修正"); onDone(); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title={`修正${preset.kind === "in" ? "上班" : "下班"}卡`} onClose={onClose}>
+      <div className="text-sm">{preset.name}・{md(preset.date)}（{wd(preset.date)}）・原本 <b>{preset.time}</b></div>
+      <input type="time" className="input" value={time} onChange={(e) => setTime(e.target.value)} />
+      <input className="input" placeholder="修正原因（必填，例如：忘記打下班卡，實際 14:05 下班）" maxLength={150} value={note} onChange={(e) => setNote(e.target.value)} />
+      {err && <ErrorBox text={err} />}
+      <button className="btn-primary w-full" disabled={busy || !time || !note.trim()} onClick={submit}>修正</button>
+      <p className="text-xs text-[var(--mute)]">修正後會標示「補登」，原本的時間、原因和修正人都會記在備註，匯出的報表也看得到。</p>
+    </Modal>
+  );
+}
+
+/** 營業時間與異常判斷規則 */
+function BizHoursEditor({ biz, onClose, onDone }: { biz: Biz; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const [f, setF] = useState({ open: biz.open ?? "", close: biz.close ?? "", margin_min: biz.margin_min as number | null, max_h: (biz.max_work_min / 60) as number | null });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async (clear = false) => {
+    setBusy(true); setErr("");
+    try {
+      await api("saveBusinessHours", clear ? { open: "", margin_min: f.margin_min, max_work_min: (f.max_h ?? 12) * 60 } : { open: f.open, close: f.close, margin_min: f.margin_min, max_work_min: (f.max_h ?? 12) * 60 });
+      toast("已更新異常判斷規則"); onDone();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="營業時間・異常判斷" onClose={onClose}>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="label">開店</label><input type="time" className="input" value={f.open} onChange={(e) => setF({ ...f, open: e.target.value })} /></div>
+        <div><label className="label">打烊</label><input type="time" className="input" value={f.close} onChange={(e) => setF({ ...f, close: e.target.value })} /></div>
+      </div>
+      <div><label className="label">開店前、打烊後多久內打卡算正常</label><NumInput value={f.margin_min} min={0} max={240} unit="分鐘" onChange={(v) => setF({ ...f, margin_min: v })} /></div>
+      <div><label className="label">單日工時超過幾小時算異常</label><NumInput value={f.max_h} min={1} max={24} unit="小時" onChange={(v) => setF({ ...f, max_h: v })} /></div>
+      {err && <ErrorBox text={err} />}
+      <button className="btn-primary w-full" disabled={busy || !f.open || !f.close || !numOk(f.margin_min, 0, 240) || !numOk(f.max_h, 1, 24)} onClick={() => save()}>儲存</button>
+      {biz.open && <button className="btn-ghost w-full text-sm" disabled={busy} onClick={() => save(true)}>清除營業時間（只判斷缺卡和工時上限）</button>}
+      <p className="text-xs leading-relaxed text-[var(--mute)]">例如營業 07:00–14:00、前後 60 分鐘：06:00 前上班卡、15:00 後下班卡會標示「異常」。異常只是提醒店長核對，不會自動改資料；店長可以修正時間，或按「確認沒問題」。</p>
+    </Modal>
   );
 }
 
