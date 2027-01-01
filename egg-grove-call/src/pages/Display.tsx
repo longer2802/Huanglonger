@@ -1,5 +1,8 @@
+import type React from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { normalizeDisplayText, pick, themeVars } from '../lib/screenText'
+import { useRotate } from '../app/useRotate'
 import { Eye, EyeOff, Maximize, Megaphone, Settings as Gear, Volume2, Wifi, WifiOff } from 'lucide-react'
 import { useApp, useNow, useValue } from '../app/store'
 import { usePacks, usePublishBoard, useToday, useWakeLock } from '../app/hooks'
@@ -113,6 +116,11 @@ function Display() {
   useEffect(() => { const i = setInterval(() => setPage((p) => (p + 1) % pages), 6000); return () => clearInterval(i) }, [pages])
   const shownWaiting = board.waiting.slice((page % pages) * 6, (page % pages) * 6 + 6)
 
+  // 看板文字、配色與輪播訊息（店家在設定頁自訂）
+  const dt = useMemo(() => normalizeDisplayText(settings.displayText), [settings.displayText])
+  const dvars = useMemo(() => themeVars(dt.theme, board.current ?? 0), [dt.theme, board.current])
+  const dmsg = useRotate(dt.messages, dt.rotateSec)
+
   // 廣告輪播：一段時間沒有新叫號才顯示
   const ads = useValue<Record<string, AdSlide>>(svc.paths.ads)
   const slides = useMemo(() => Object.values(ads ?? {}).sort((a, b) => a.order - b.order), [ads])
@@ -152,10 +160,11 @@ function Display() {
   }
 
   const open = hoursStatus(now, settings.hours)
+  const T = dt
   const cur = board.current
   const audioBad = isPrimary && audio !== 'unlocked'
   return (
-    <main className={`relative flex h-dvh flex-col overflow-hidden bg-cream ${anim ? 'glow' : ''}`} key={`bg${anim}`} data-testid="display">
+    <main className={`relative flex h-dvh flex-col overflow-hidden bg-cream text-ink ${anim ? 'glow' : ''}`} key={`bg${anim}`} data-testid="display" style={dvars as React.CSSProperties}>
       <header className="flex items-center justify-between gap-4 px-[3vw] pt-[2.2vh]">
         <div className="flex min-w-0 items-center gap-3">
           <Mark size={56} src={settings.logoDataUrl} />
@@ -164,8 +173,8 @@ function Display() {
             <div className="num text-[clamp(13px,1.2vw,24px)] font-bold tracking-wider text-leaf">{settings.brand}</div>
           </div>
         </div>
-        <div className="hidden text-[clamp(14px,1.4vw,28px)] font-bold text-leaf md:block">{settings.slogan}</div>
-        <div className="num text-[clamp(22px,2.6vw,52px)] font-extrabold text-forest">{hhmm(now)}</div>
+        {T.showSlogan && <div className="hidden text-[clamp(14px,1.4vw,28px)] font-bold text-leaf md:block">{settings.slogan}</div>}
+        {T.showClock ? <div className="num text-[clamp(22px,2.6vw,52px)] font-extrabold text-forest">{hhmm(now)}</div> : <div />}
       </header>
 
       {!connected && (
@@ -184,21 +193,22 @@ function Display() {
           <img src={slides[slide % slides.length]?.dataUrl} alt={slides[slide % slides.length]?.title ?? '宣傳'} className="max-h-full max-w-[94vw] rounded-3xl object-contain" />
         ) : (
           <>
-            <div className="text-[clamp(28px,4.2vh,80px)] font-black text-leaf">{cur ? '請取餐' : counter?.open === false ? '準備中' : '歡迎光臨'}</div>
-            <div key={`n${anim}`} className={`num font-extrabold leading-none text-forest ${anim ? 'pop' : ''}`} style={{ fontSize: cur && cur >= 100 ? 'min(42vh, 44vw)' : 'min(52vh, 68vw)' }} data-testid="current-number">
+            <div className="text-center font-black leading-tight text-leaf" style={{ fontSize: `clamp(20px, ${(4.2 * T.labelSize) / 100}vh, ${(80 * T.labelSize) / 100}px)` }} data-testid="display-label">{cur ? pick(T.callLabels, cur) : counter?.open === false ? T.closedLabel : T.idleLabel}</div>
+            <div key={`n${anim}`} className={`num font-extrabold leading-none text-forest ${anim ? 'pop' : ''}`} style={{ fontSize: cur && cur >= 100 ? `min(${(42 * Math.min(T.numberSize, 100)) / 100}vh, ${(44 * Math.min(T.numberSize, 100)) / 100}vw)` : `min(${(52 * T.numberSize) / 100}vh, ${Math.min(90, (68 * T.numberSize) / 100)}vw)` }} data-testid="current-number">
               {cur ? showNo(cur) : '--'}
             </div>
+            {dmsg && !board.speaking && <div key={dmsg} className="fade-in mt-[1vh] max-w-[90vw] rounded-2xl bg-mist px-[2vw] py-[0.6vh] text-center font-black text-forest" style={{ fontSize: `clamp(16px, ${(3 * T.messageSize) / 100}vh, ${(56 * T.messageSize) / 100}px)` }} data-testid="display-message">{dmsg}</div>}
             {board.speaking && <div className="mt-[1vh] flex items-center gap-2 text-[clamp(16px,2.4vh,40px)] font-bold text-orange"><Volume2 className="pulse" aria-hidden />正在播報</div>}
           </>
         )}
       </section>
 
       <footer className="px-[3vw] pb-[2.5vh]">
-        <div className="flex items-center gap-[1.5vw] rounded-3xl bg-white/80 px-[2vw] py-[1.6vh]" style={{ minHeight: '13vh' }}>
-          <div className="shrink-0 text-[clamp(18px,3.2vh,52px)] font-black text-leaf">{idle && cur ? <>請取餐 <span className="num text-forest">{showNo(cur)}</span>・</> : null}待取餐</div>
+        <div className="flex items-center gap-[1.5vw] rounded-3xl px-[2vw] py-[1.6vh]" style={{ minHeight: '13vh', background: 'var(--egc-panel, rgba(255,255,255,.8))' }}>
+          <div className="shrink-0 text-[clamp(18px,3.2vh,52px)] font-black text-leaf">{idle && cur ? <>{pick(T.callLabels, cur)} <span className="num text-forest">{showNo(cur)}</span>・</> : null}{T.waitingLabel}</div>
           <ul className="flex min-w-0 flex-1 flex-wrap gap-[1vw]" data-testid="waiting">
             {shownWaiting.length === 0 && <li className="text-[clamp(14px,2vh,32px)] text-ink/40">目前沒有</li>}
-            {shownWaiting.map((n) => <li key={n} className="num rounded-2xl bg-mist px-[1.6vw] py-[0.4vh] font-extrabold leading-tight text-forest" style={{ fontSize: 'clamp(40px, min(10vh, 6.6vw), 180px)' }}>{showNo(n)}</li>)}
+            {shownWaiting.map((n) => <li key={n} className="num rounded-2xl bg-mist px-[1.6vw] py-[0.4vh] font-extrabold leading-tight text-forest" style={{ fontSize: `clamp(28px, min(${(10 * T.waitingSize) / 100}vh, ${(6.6 * T.waitingSize) / 100}vw), ${(180 * T.waitingSize) / 100}px)` }}>{showNo(n)}</li>)}
           </ul>
           {pages > 1 && <div className="num shrink-0 text-[clamp(12px,1.6vh,26px)] text-ink/50">{(page % pages) + 1}/{pages}</div>}
         </div>

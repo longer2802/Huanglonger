@@ -18,3 +18,15 @@ describe('顧客叫號頁排版連結', () => {
     expect(x.label).toBe(60)
   })
 })
+
+describe('顧客叫號頁文字與配色', () => {
+  it('自訂標題、訊息、配色寫入連結後可讀回', () => {
+    const x = normalizeLayout({ labels: ['請取餐', '好囉！'], messages: ['今日新品 起司蛋餅'], closed: '休息中', waitingLabel: '已完成', theme: 'random' })
+    const back = layoutFromQuery(new URLSearchParams(layoutQuery(x)))
+    expect(back).toEqual(x)
+  })
+  it('文字裡的分隔符號會被清掉，不會把一則訊息拆成兩則', () => {
+    const x = normalizeLayout({ messages: ['a|b'] })
+    expect(layoutFromQuery(new URLSearchParams(layoutQuery(x))).messages).toEqual(['a b'])
+  })
+})

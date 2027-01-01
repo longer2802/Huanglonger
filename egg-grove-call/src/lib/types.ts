@@ -95,6 +95,8 @@ export interface StoreSettings {
   setupDone?: boolean
   /** 顧客「現在叫號」頁排版（存在店家設定，連結參數由它產生） */
   nowLayout?: import('./nowLayout').NowLayout
+  /** 電視看板的文字、配色、大小與輪播訊息 */
+  displayText?: Partial<import('./screenText').DisplayText>
 }
 
 export interface DisplayDevice {

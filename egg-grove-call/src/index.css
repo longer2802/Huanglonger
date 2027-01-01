@@ -39,3 +39,6 @@ button { touch-action: manipulation; }
 @keyframes pulse-dot { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
 .pulse { animation: pulse-dot 1.2s infinite; }
 @media (prefers-reduced-motion: reduce) { .pop, .glow, .pulse { animation: none; } }
+@keyframes fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fade-in .5s ease both; }
+@media (prefers-reduced-motion: reduce) { .fade-in { animation: none; } }

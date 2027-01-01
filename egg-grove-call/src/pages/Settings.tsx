@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { DISPLAY_TEXT_DEFAULT, normalizeDisplayText, pick, themeVars, type DisplayText } from '../lib/screenText'
+import { LinesField, ThemePicker } from '../components/ScreenTextFields'
 import { ImagePlus, Monitor, RotateCcw, Save, Star, Trash2, UserCheck } from 'lucide-react'
 import { useApp, useNow, useValue } from '../app/store'
 import { Gate } from '../components/Gate'
@@ -47,6 +49,8 @@ function Settings() {
           </Field>
         </div>
       </Section>
+
+      <DisplayTextSection value={d.displayText} onChange={(v) => put('displayText', v)} />
 
       <Section title="營業時間（台北時間）">
         <ul className="space-y-2">
@@ -236,6 +240,52 @@ function Ads({ d, put }: { d: StoreSettings; put: <K extends keyof StoreSettings
         ))}
       </ul>
       <label className="btn btn-ghost mt-2 cursor-pointer"><ImagePlus size={18} aria-hidden />加入圖片<input type="file" accept="image/*" multiple className="hidden" onChange={(e) => void add(e.target.files)} /></label>
+    </Section>
+  )
+}
+
+/** 電視看板的文字、配色、大小與輪播訊息 */
+function DisplayTextSection({ value, onChange }: { value: StoreSettings['displayText']; onChange: (v: DisplayText) => void }) {
+  const raw: DisplayText = { ...DISPLAY_TEXT_DEFAULT, ...(value ?? {}) }
+  const T = normalizeDisplayText(value)
+  const set = <K extends keyof DisplayText>(k: K, v: DisplayText[K]) => onChange({ ...raw, [k]: v })
+  const [seed, setSeed] = useState(8)
+  const vars = themeVars(T.theme, seed)
+  const sizes: [keyof DisplayText, string, number, number][] = [['labelSize', '標題文字', 50, 250], ['numberSize', '叫號數字', 50, 130], ['waitingSize', '待取餐號碼', 50, 160], ['messageSize', '輪播訊息', 50, 250]]
+  return (
+    <Section title="看板文字與排版" id="display-text">
+      <p className="text-sm text-ink/70">改好按下方「儲存」，店裡的電視看板會立即套用。</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <LinesField label="叫號時的標題（一行一個）" hint="填多個會每次叫號隨機換一個，例如：請取餐、您的餐點好了、熱騰騰上桌囉" value={T.callLabels} onChange={(v) => set('callLabels', v)} len={20} testId="dt-labels" />
+        <LinesField label="輪播訊息（一行一則，可留空）" hint="例如：今日新品 起司蛋餅、外帶請到右邊櫃台；每隔幾秒自動換下一則" value={T.messages} onChange={(v) => set('messages', v)} testId="dt-messages" />
+        <Field label="還沒叫號時"><input className="field" value={raw.idleLabel} maxLength={20} onChange={(e) => set('idleLabel', e.target.value)} /></Field>
+        <Field label="暫停叫號時"><input className="field" value={raw.closedLabel} maxLength={20} onChange={(e) => set('closedLabel', e.target.value)} /></Field>
+        <Field label="待取餐區標題"><input className="field" value={raw.waitingLabel} maxLength={12} onChange={(e) => set('waitingLabel', e.target.value)} aria-label="待取餐區標題" /></Field>
+        <Field label={`輪播訊息間隔：${T.rotateSec} 秒`}><input type="range" className="w-full accent-forest" min={3} max={60} value={T.rotateSec} onChange={(e) => set('rotateSec', Number(e.target.value))} /></Field>
+        {sizes.map(([k, t, lo, hi]) => (
+          <Field key={k} label={`${t}大小：${T[k] as number}%`}><input type="range" className="w-full accent-forest" min={lo} max={hi} step={5} value={T[k] as number} onChange={(e) => set(k, Number(e.target.value) as never)} aria-label={`看板${t}大小`} /></Field>
+        ))}
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-bold sm:col-span-2">
+          <label className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5 accent-forest" checked={T.showSlogan} onChange={(e) => set('showSlogan', e.target.checked)} />顯示店家標語</label>
+          <label className="flex items-center gap-2"><input type="checkbox" className="h-5 w-5 accent-forest" checked={T.showClock} onChange={(e) => set('showClock', e.target.checked)} />顯示時鐘</label>
+        </div>
+        <div className="sm:col-span-2"><ThemePicker value={T.theme} onChange={(v) => set('theme', v)} /></div>
+      </div>
+      <div className="mt-3">
+        <div className="flex items-center justify-between"><span className="label">預覽（電視畫面）</span>
+          <button type="button" className="btn btn-ghost !min-h-9 !px-2.5 text-sm" onClick={() => setSeed((x) => x + 1)}>模擬下一號</button></div>
+        <div className="mt-1 flex aspect-video flex-col overflow-hidden rounded-2xl border border-line bg-cream text-ink" style={vars as React.CSSProperties} data-testid="dt-preview">
+          <div className="flex flex-1 flex-col items-center justify-center">
+            <div className="font-black text-leaf" style={{ fontSize: `${(18 * T.labelSize) / 100}px` }}>{pick(T.callLabels, seed)}</div>
+            <div className="num font-extrabold leading-none text-forest" style={{ fontSize: `${(86 * T.numberSize) / 100}px` }}>{String(seed % 100).padStart(2, '0')}</div>
+            {T.messages[0] && <div className="mt-1 rounded-lg bg-mist px-2 py-0.5 font-black text-forest" style={{ fontSize: `${(12 * T.messageSize) / 100}px` }}>{T.messages[seed % T.messages.length]}</div>}
+          </div>
+          <div className="m-2 flex items-center gap-2 rounded-xl px-2 py-1" style={{ background: 'var(--egc-panel)' }}>
+            <span className="text-xs font-black text-leaf">{T.waitingLabel}</span>
+            {[3, 5, 6].map((n) => <span key={n} className="num rounded-md bg-mist px-1.5 font-extrabold text-forest" style={{ fontSize: `${(18 * T.waitingSize) / 100}px` }}>{String(n).padStart(2, '0')}</span>)}
+          </div>
+        </div>
+      </div>
     </Section>
   )
 }

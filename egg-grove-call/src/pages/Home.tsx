@@ -3,6 +3,7 @@ import { BarChart3, Copy, ExternalLink, Link2, SlidersHorizontal, Clock, Monitor
 import { useApp, useNow } from '../app/store'
 import { APP_NAME, Banner, Brand } from '../components/ui'
 import { StoreSetup } from '../components/StoreSetup'
+import { LinesField, ThemePicker } from '../components/ScreenTextFields'
 import { layoutQuery, normalizeLayout, NOW_DEFAULT, NOW_RANGE, type NowLayout } from '../lib/nowLayout'
 import { useState } from 'react'
 import { toast } from '../components/toastBus'
@@ -62,21 +63,23 @@ function CustomerLink() {
   const { settings, role, be, svc } = useApp()
   const saved = normalizeLayout(settings.nowLayout)
   const [edit, setEdit] = useState(false)
+  const [rk, setRk] = useState(0)
   const [d, setD] = useState<NowLayout>(saved)
-  const L = edit ? d : saved
+  const L = edit ? normalizeLayout(d) : saved
   const url = `${location.origin}/now${layoutQuery(saved)}`
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); toast.ok('已複製連結，可以貼到 LINE 官方帳號的選單') }
     catch { toast.err('無法自動複製，請長按連結手動複製') }
   }
   const save = async () => {
-    const changed = layoutQuery(d) !== layoutQuery(saved)
+    const n = normalizeLayout(d)
+    const changed = layoutQuery(n) !== layoutQuery(saved)
     try {
-      await be.db.set(`${svc.paths.settings}/nowLayout`, d); setEdit(false)
+      await be.db.set(`${svc.paths.settings}/nowLayout`, n); setEdit(false)
       toast.ok(changed ? '排版已儲存。連結已更新，請重新複製貼到 LINE 選單' : '排版已儲存')
     } catch { toast.err('儲存失敗（需要管理者權限）') }
   }
-  const put = <K extends keyof NowLayout>(k: K, v: NowLayout[K]) => setD((x) => normalizeLayout({ ...x, [k]: v }))
+  const put = <K extends keyof NowLayout>(k: K, v: NowLayout[K]) => setD((x) => ({ ...x, [k]: v }))
   const sizes: { k: 'store' | 'label' | 'number' | 'waiting'; t: string }[] = [
     { k: 'store', t: '店名' }, { k: 'label', t: '「現在叫號」文字' }, { k: 'number', t: '叫號數字' }, { k: 'waiting', t: '其他可取餐號碼' },
   ]
@@ -92,6 +95,13 @@ function CustomerLink() {
       </div>
       {edit && (
         <div className="mt-3 space-y-3 rounded-xl border border-line p-3" data-testid="layout-editor">
+          <LinesField key={`l${rk}`} label="叫號標題（一行一個）" hint="填多個會每次叫號隨機換一個，例如：現在叫號、請取餐、好囉！" value={L.labels} onChange={(v) => put('labels', v)} len={20} testId="now-labels" />
+          <LinesField key={`m${rk}`} label="輪播訊息（一行一則，可留空）" hint="例如：今日新品 起司蛋餅、外送請稍候；每 6 秒換下一則" value={L.messages} onChange={(v) => put('messages', v)} testId="now-messages" />
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block"><span className="label">未營業時</span><input className="field mt-1" value={d.closed} maxLength={20} onChange={(e) => put('closed', e.target.value)} aria-label="未營業時文字" /></label>
+            <label className="block"><span className="label">其他號碼標題</span><input className="field mt-1" value={d.waitingLabel} maxLength={12} onChange={(e) => put('waitingLabel', e.target.value)} aria-label="其他號碼標題" /></label>
+          </div>
+          <ThemePicker value={L.theme} onChange={(v) => put('theme', v)} />
           {sizes.map(({ k, t }) => (
             <label key={k} className="block"><span className="label">{t}：{L[k]}%</span>
               <input type="range" className="mt-1 w-full accent-forest" min={NOW_RANGE[k][0]} max={NOW_RANGE[k][1]} step={5} value={L[k]} onChange={(e) => put(k, Number(e.target.value))} aria-label={`${t}大小`} /></label>
@@ -108,7 +118,7 @@ function CustomerLink() {
             </div>
           </div>
           <div className="grid grid-cols-3 gap-2">
-            <button className="btn btn-ghost !px-2" onClick={() => setD(NOW_DEFAULT)}>恢復預設</button>
+            <button className="btn btn-ghost !px-2" onClick={() => { setD(NOW_DEFAULT); setRk((x) => x + 1) }}>恢復預設</button>
             <button className="btn btn-ghost !px-2" onClick={() => setEdit(false)}>取消</button>
             <button className="btn btn-primary !px-2" onClick={() => void save()}>儲存排版</button>
           </div>
