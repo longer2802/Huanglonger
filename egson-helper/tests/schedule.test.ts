@@ -36,7 +36,7 @@ afterEach(() => {
 describe("Firestore 讀取", () => {
   it("用服務帳戶簽 JWT 換 token（唯讀 datastore 範圍），自動找到排班帳號 uid", async () => {
     const emps = await scheduleEmployees();
-    expect(emps).toEqual([{ id: "e2", name: "佩妤", position: "店長" }, { id: "e1", name: "王小明", position: "煎台" }].sort((a, b) => a.name.localeCompare(b.name, "zh-Hant")));
+    expect(emps.map(({ id, name, position }) => ({ id, name, position }))).toEqual([{ id: "e2", name: "佩妤", position: "店長" }, { id: "e1", name: "王小明", position: "煎台" }].sort((a, b) => a.name.localeCompare(b.name, "zh-Hant")));
     const tok = calls[0];
     const jwt = new URLSearchParams(tok.init.body).get("assertion")!;
     const [h, b, sig] = jwt.split(".");

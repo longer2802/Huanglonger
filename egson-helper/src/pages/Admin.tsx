@@ -13,7 +13,7 @@ type Store = { id: string; name: string; address: string; lat: number | null; ln
 type Lv = { id: string; employee_id: string; employee_name: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; created_at: string; conflicts?: string[] | null; schedule_sync?: string };
 
 const TABS = [
-  ["leaves", "假單"], ["training", "培訓考核"], ["roster", "排班表"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
+  ["leaves", "假單"], ["training", "培訓考核"], ["roster", "排班表"], ["team", "團隊管理"], ["employees", "員工"], ["report", "出勤報表"], ["stores", "店面班別"], ["articles", "小約定・獎勵"], ["settings", "設定"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 const ROLE = { owner: "老闆", manager: "店長", staff: "員工" } as Record<string, string>;
@@ -49,6 +49,7 @@ export default function Admin({ me, reload }: { me: Me; reload: () => void }) {
       {tab === "leaves" && <Leaves me={me} onChange={reload} />}
       {tab === "training" && <Training onChange={reload} />}
       {tab === "roster" && <Roster me={me} />}
+      {tab === "team" && <Team />}
       {tab === "employees" && <Employees me={me} onChange={reload} />}
       {tab === "report" && <Report me={me} />}
       {tab === "stores" && <Stores />}
@@ -261,6 +262,40 @@ function Training({ onChange }: { onChange: () => void }) {
           </div>
         </>
       )}
+    </>
+  );
+}
+
+type TeamMember = { id: string; name: string; position: string; weekday: string; weekend: string; preferences: string; color: string; shape: string; symbol: string; weekday_ok: boolean; weekend_ok: boolean; linked: string | null };
+type TeamData = { configured: boolean; ok: boolean; error: string; members: TeamMember[] };
+
+/** 團隊管理（只讀）：資料在人力排班系統修改，這裡同步顯示 */
+function Team() {
+  const r = useLoad(() => api<TeamData>("teamView"), []);
+  if (r.err) return <ErrorBox text={r.err} retry={r.load} />;
+  const d = r.data;
+  if (!d) return <Spinner />;
+  if (!d.configured) return <div className="card space-y-2 text-sm"><div className="font-bold">還沒連接人力排班系統</div><p className="text-[var(--mute)]">設定 Firebase 金鑰（FIREBASE_SERVICE_ACCOUNT）後，這裡會顯示排班系統「團隊管理」的夥伴和平日／假日工作時間，打卡異常也會改用這個時間判斷。</p></div>;
+  if (!d.ok) return <ErrorBox text={`讀不到人力排班系統：${d.error}`} retry={r.load} />;
+  const time = (v: string, ok: boolean) => v === "不排班" ? <span className="text-[var(--mute)]">不排班</span> : ok ? <b className="tabular-nums">{v.replace("-", "–")}</b> : <span className="text-orange-700">{v || "未設定"}（格式看不懂，不判斷）</span>;
+  return (
+    <>
+      <div className="rounded-xl bg-[var(--bg)] p-3 text-xs leading-relaxed text-[var(--mute)]">這裡只能查看。要修改夥伴、職位或工作時間，請到<b>人力排班系統</b>的「團隊管理」，改完這裡約 1 分鐘內同步。打卡異常會依每位夥伴的平日（週一～五）／假日（週六、日）工作時間判斷。</div>
+      <div className="card divide-y divide-[var(--line)] p-0">
+        {d.members.length === 0 && <div className="p-4 text-center text-sm text-[var(--mute)]">排班系統還沒有夥伴</div>}
+        {d.members.map((m) => (
+          <div key={m.id} className="flex gap-3 px-3 py-3">
+            <div className={`flex h-10 w-10 shrink-0 items-center justify-center text-sm font-bold text-white ${m.shape === "square" ? "rounded-lg" : m.shape === "triangle" ? "rounded-md" : "rounded-full"}`} style={{ background: m.color || "#2B4A36" }}>{m.symbol || m.name.slice(-1)}</div>
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-1.5"><b>{m.name}</b>{m.position && <span className="chip bg-gray-100 text-gray-700">{m.position}</span>}
+                {m.linked ? <span className="chip bg-emerald-100 text-emerald-800">小幫手：{m.linked}</span> : <span className="chip bg-orange-100 text-orange-700">還沒對應小幫手</span>}</div>
+              <div className="text-sm">平日 {time(m.weekday, m.weekday_ok)}　假日 {time(m.weekend, m.weekend_ok)}</div>
+              {m.preferences && <div className="text-xs text-[var(--mute)]">偏好：{m.preferences}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-[var(--mute)]">「還沒對應小幫手」的夥伴，請到「員工」分頁把小幫手帳號對應到排班表，打卡異常才會用他的工作時間判斷。時薪、生日不會顯示在小幫手。</p>
     </>
   );
 }
@@ -576,12 +611,14 @@ type Rep = {
   schedule: { configured: boolean; ok: boolean; error: string; month_has_data: boolean };
   rule: { ot_threshold_min: number; ot_unit_min: number };
   biz: Biz;
+  team_ok: boolean;
 };
 type Biz = { open: string | null; close: string | null; margin_min: number; max_work_min: number };
 type DayRow = {
   date: string; in: string | null; out: string | null; out_next_day: boolean; in_flag: string | null; out_flag: string | null;
   worked_min: number; ot_min: number; ot_hours: number; missing: "in" | "out" | null; working: boolean; notes: string[];
   sched: string | null; unscheduled: boolean; leave: string | null; absent: boolean;
+  team: { label: string; window: { start: string; end: string } | "off" } | null;
   anomalies: string[]; checked: { by: string | null; note: string } | null; in_id: string | null; out_id: string | null;
 };
 type FixPreset = { id: string; kind: "in" | "out"; name: string; date: string; time: string };
@@ -660,7 +697,7 @@ function Report({ me }: { me: Me }) {
       {d && (
         <button className="flex w-full items-center gap-2 rounded-xl border border-[var(--line)] bg-white p-3 text-left text-sm" onClick={() => setBizOpen(true)}>
           <Clock size={18} className="shrink-0 text-[var(--brand)]" />
-          <span className="flex-1">{d.biz.open ? <>異常判斷：營業 <b>{d.biz.open}–{d.biz.close}</b>，前後 {d.biz.margin_min} 分內打卡算正常・單日超過 {d.biz.max_work_min / 60} 小時算異常</> : <span className="text-orange-700">還沒設定營業時間，目前只判斷缺卡和單日超過 {d.biz.max_work_min / 60} 小時。點這裡設定</span>}</span>
+          <span className="flex-1">{d.team_ok && <span className="mb-1 block">已對應團隊管理的夥伴：依他在排班系統設定的<b>平日／假日工作時間</b>判斷，前後 {d.biz.margin_min} 分內算正常。其他夥伴：</span>}{d.biz.open ? <>異常判斷：營業 <b>{d.biz.open}–{d.biz.close}</b>，前後 {d.biz.margin_min} 分內打卡算正常・單日超過 {d.biz.max_work_min / 60} 小時算異常</> : <span className="text-orange-700">還沒設定營業時間，目前只判斷缺卡和單日超過 {d.biz.max_work_min / 60} 小時。點這裡設定</span>}</span>
           <Pencil size={16} className="shrink-0 text-[var(--mute)]" />
         </button>
       )}
@@ -706,6 +743,7 @@ function Report({ me }: { me: Me }) {
                         </div>
                         {sm.days.map((r) => (
                           <div key={r.date} className={`border-b border-[var(--line)] px-2 py-2 text-sm last:border-0 ${r.missing || r.absent ? "bg-red-50/60" : r.leave && !r.in ? "bg-amber-50/70" : ""}`}>
+                            {r.team && <div className="mb-0.5 text-[11px] text-[var(--mute)]">團隊管理{r.team.label}：{r.team.window === "off" ? "不排班" : `${r.team.window.start}–${r.team.window.end}`}</div>}
                             {(r.sched || r.unscheduled) && <div className="mb-0.5 text-[11px] text-[var(--mute)]">{r.sched ? `排班 ${r.sched}` : <span className="text-orange-700">排班表上沒有這天的班</span>}</div>}
                             <div className="grid grid-cols-[3.4rem_1fr_1fr_3rem_2.4rem] items-center gap-1 tabular-nums">
                               <span className="text-xs leading-tight"><span className="block whitespace-nowrap font-semibold">{md(r.date)}</span><span className="text-[var(--mute)]">週{wd(r.date)}</span></span>

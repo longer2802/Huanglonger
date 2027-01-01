@@ -68,20 +68,28 @@ export const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).p
 export type BizHours = { open: string | null; close: string | null; margin_min: number; max_work_min: number };
 export const DEFAULT_BIZ: BizHours = { open: null, close: null, margin_min: 60, max_work_min: 720 };
 
-export function dayAnomalies(date: string, row: DayRow, punches: Punch[], bh: BizHours): string[] {
+/** 團隊管理（排班系統）裡這位夥伴當天的工作時間：label 例如「平日」「假日」 */
+export type TeamWindow = { label: string; window: { start: string; end: string } | "off" };
+
+export function dayAnomalies(date: string, row: DayRow, punches: Punch[], bh: BizHours, team?: TeamWindow | null): string[] {
   const out: string[] = [];
   if (row.missing) out.push(row.missing === "in" ? "缺上班卡" : "缺下班卡");
   const ins = punches.filter((p) => p.kind === "in").sort((a, b) => ms(a.at) - ms(b.at));
   const outs = punches.filter((p) => p.kind === "out").sort((a, b) => ms(a.at) - ms(b.at));
   const first = ins[0], last = outs[outs.length - 1];
-  if (bh.open && bh.close) {
-    const open = atLocal(date, bh.open).getTime();
-    let close = atLocal(date, bh.close).getTime();
-    if (bh.close <= bh.open) close += 864e5;
-    const biz = `營業 ${bh.open}–${bh.close}`;
-    if (first && first.flag !== "manual" && ms(first.at) < open - bh.margin_min * 60e3) out.push(`上班卡 ${row.in} 太早（${biz}，開店前 ${bh.margin_min} 分內才正常）`);
-    if (first && first.flag !== "manual" && ms(first.at) > close) out.push(`上班卡 ${row.in} 在打烊之後（${biz}）`);
-    if (last && last.flag !== "manual" && ms(last.at) > close + bh.margin_min * 60e3) out.push(`下班卡 ${row.out} 太晚（${biz}，打烊後 ${bh.margin_min} 分內才正常）`);
+  const auto = (p?: Punch) => !!p && p.flag !== "manual"; // 店長補登、修正過的卡不判斷
+  // 有對應團隊管理的夥伴：依他自己的平日／假日工作時間；否則用店的營業時間
+  const win = team ? (team.window === "off" ? null : team.window) : bh.open && bh.close ? { start: bh.open, end: bh.close } : null;
+  if (team?.window === "off" && (auto(first) || auto(last))) out.push(`團隊管理設定${team.label}不排班，但這天有打卡`);
+  if (win) {
+    const open = atLocal(date, win.start).getTime();
+    let close = atLocal(date, win.end).getTime();
+    if (win.end <= win.start) close += 864e5;
+    const src = team ? `團隊管理${team.label} ${win.start}–${win.end}` : `營業 ${win.start}–${win.end}`;
+    const [a, b] = team ? ["上班前", "下班後"] : ["開店前", "打烊後"];
+    if (auto(first) && ms(first.at) < open - bh.margin_min * 60e3) out.push(`上班卡 ${row.in} 太早（${src}，${a} ${bh.margin_min} 分內才正常）`);
+    if (auto(first) && ms(first.at) > close) out.push(`上班卡 ${row.in} 在${team ? "下班時間" : "打烊"}之後（${src}）`);
+    if (auto(last) && ms(last.at) > close + bh.margin_min * 60e3) out.push(`下班卡 ${row.out} 太晚（${src}，${b} ${bh.margin_min} 分內才正常）`);
   }
   if (row.worked_min > bh.max_work_min) out.push(`單日工時 ${hm(row.worked_min)} 超過 ${bh.max_work_min / 60} 小時`);
   return out;

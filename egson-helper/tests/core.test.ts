@@ -471,6 +471,33 @@ describe("排班表（Firebase schedule-shift）", () => {
     expect(dup.error).toMatch(/已經對應給「王小明」/);
     expect((await call("Ustaff", "scheduleStatus")).ok).toBe(false);
   });
+  it("團隊管理：店長只讀看到排班系統夥伴的平日／假日時間；打卡異常依個人工作時間判斷", async () => {
+    mockSchedule.employees = [
+      { id: "fb-ming", name: "王小明", position: "煎台", weekday: "06:00-14:00", weekend: "不排班", preferences: "週三要接小孩", color: "#2EA8CC", shape: "circle" },
+      { id: "fb-yu", name: "佩妤", position: "店長", weekday: "6點到2點", weekend: "06:00-13:00" },
+    ];
+    expect((await call("Ustaff", "teamView")).ok).toBe(false); // 員工看不到
+    const tv = (await call("Umgr", "teamView")).data;
+    expect(tv).toMatchObject({ configured: true, ok: true });
+    expect(tv.members[0]).toMatchObject({ name: "王小明", weekday: "06:00-14:00", weekend: "不排班", weekday_ok: true, weekend_ok: true, linked: "王小明", preferences: "週三要接小孩" });
+    expect(tv.members[1]).toMatchObject({ name: "佩妤", weekday_ok: false, linked: null });
+    expect(JSON.stringify(tv)).not.toMatch(/hourlyWage|birth/);
+    // 10/5（一）04:30 上班太早；10/10（六）團隊管理假日不排班卻有打卡
+    const adm = postgres(ADMIN, { max: 1 });
+    for (const [kind, iso, wd] of [["in", "2026-10-04T20:30:00Z", "2026-10-05"], ["out", "2026-10-05T05:50:00Z", "2026-10-05"], ["in", "2026-10-09T23:00:00Z", "2026-10-10"], ["out", "2026-10-10T04:00:00Z", "2026-10-10"], ["in", "2026-10-11T22:10:00Z", "2026-10-12"], ["out", "2026-10-12T06:00:00Z", "2026-10-12"]])
+      await adm`insert into egson_attendance (employee_id, store_id, kind, at, work_date, flag, created_by) values (${staffId}, ${storeId}, ${kind}, ${iso}, ${wd}, 'ok', ${staffId})`;
+    await adm.end();
+    const r = await at("Umgr", "2026-11-01T04:00:00Z", "report", { month: "2026-10" });
+    const day = (d: string) => r.summary.find((x: any) => x.employee_id === staffId).days.find((x: any) => x.date === d);
+    expect(day("2026-10-05").anomalies).toEqual(["上班卡 04:30 太早（團隊管理平日 06:00–14:00，上班前 60 分內才正常）"]);
+    expect(day("2026-10-05").team).toEqual({ label: "平日", window: { start: "06:00", end: "14:00" } });
+    expect(day("2026-10-10").anomalies).toEqual(["團隊管理設定假日不排班，但這天有打卡"]);
+    expect(day("2026-10-12").anomalies).toEqual([]); // 06:10–14:00 正常
+    expect(r.team_ok).toBe(true);
+    const mine = await at("Ustaff", "2026-11-01T04:00:00Z", "myAttendance", { month: "2026-10" });
+    expect(mine.total.anomalies).toBe(2);
+    mockSchedule.employees = [{ id: "fb-ming", name: "王小明", position: "煎台" }, { id: "fb-yu", name: "佩妤", position: "店長" }];
+  });
   it("打卡依當天排班判斷遲到、早退（固定班別 10:00–19:00 不再用）", async () => {
     const a = await at("Ustaff", "2027-02-28T22:08:00Z", "checkIn", { kind: "in", ...STORE, accuracy: 10 }); // 3/1 06:08
     expect(a.flag).toBe("late");

@@ -1,7 +1,7 @@
 import { db, AppError } from "./db.js";
 import { imageUrl, sniffImage } from "./img.js";
-import { summarizeDay, dayAnomalies, DEFAULT_BIZ, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch, type BizHours } from "./hours.js";
-import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, putEvents, deleteEvents, leaveEventId, type SchedShift } from "./schedule.js";
+import { summarizeDay, dayAnomalies, DEFAULT_BIZ, OT_THRESHOLD_MIN, OT_UNIT_MIN, type Punch, type BizHours, type TeamWindow } from "./hours.js";
+import { loadSchedule, daySchedule, segText, scheduleConfigured, scheduleEmployees, putEvents, deleteEvents, leaveEventId, parseAvailability, isWeekendDate, type SchedShift, type SchedEmployee } from "./schedule.js";
 import { push, liffUrl, type LineUser } from "./line.js";
 import { SOP, LEVELS, stationByKey, type Level } from "./sop-data.js";
 import { localDate, localHM, atLocal, addDays, daysBetween, isDate, isHM, isMonth, monthRange, distanceM } from "./time.js";
@@ -67,6 +67,39 @@ async function saveBusinessHours(ctx: Ctx, input: Record<string, unknown>) {
     on conflict (key) do update set value = excluded.value`;
   return v;
 }
+/** 團隊管理（排班系統的夥伴資料）：讀不到就回 null，改用營業時間判斷 */
+async function loadTeam(): Promise<Map<string, SchedEmployee> | null> {
+  if (!scheduleConfigured()) return null;
+  try { return new Map((await scheduleEmployees()).map((e) => [e.id, e])); } catch { return null; }
+}
+function teamWindow(team: Map<string, SchedEmployee> | null, schedId: string | null | undefined, date: string): TeamWindow | null {
+  const t = team && schedId ? team.get(schedId) : undefined;
+  if (!t) return null;
+  const we = isWeekendDate(date);
+  const w = parseAvailability(we ? t.weekend : t.weekday);
+  return w ? { label: we ? "假日" : "平日", window: w } : null;
+}
+/** 店長後台「團隊管理」：只讀，資料以排班系統為準 */
+async function teamView(ctx: Ctx) {
+  guard(ctx, "manager");
+  const links = await db()`select id, name, schedule_emp_id from egson_employees where status <> 'pending' and schedule_emp_id is not null`;
+  if (!scheduleConfigured()) return { configured: false, ok: false, error: "", members: [] };
+  try {
+    const emps = await scheduleEmployees();
+    return {
+      configured: true, ok: true, error: "",
+      members: emps.map((e) => ({
+        id: e.id, name: e.name, position: e.position, weekday: e.weekday ?? "", weekend: e.weekend ?? "", preferences: e.preferences ?? "",
+        color: /^#[0-9a-f]{6}$/i.test(e.color ?? "") ? e.color : "", shape: e.shape ?? "", symbol: e.symbol ?? "",
+        weekday_ok: parseAvailability(e.weekday) != null, weekend_ok: parseAvailability(e.weekend) != null,
+        linked: links.find((l) => l.schedule_emp_id === e.id)?.name ?? null,
+      })),
+    };
+  } catch (e) {
+    return { configured: true, ok: false, error: (e as Error).message, members: [] };
+  }
+}
+
 async function checkedDays(first: string, last: string, empId?: string) {
   const sql = db();
   const rows = await sql`select c.employee_id, c.work_date::text as work_date, c.note, c.created_at, e.name as checked_by_name
@@ -298,7 +331,8 @@ async function myAttendance(ctx: Ctx, input: Record<string, unknown>) {
     join egson_leave_types t on t.id = l.type_id
     where l.employee_id = ${me.id} and l.status = 'approved' and l.start_date <= ${last} and l.end_date >= ${first}`;
   // 每天的工時與異常（用固定班別算；排班表只在店長後台核對，不混進來）
-  const [sh] = await sql`select sh.start_time, sh.end_time from egson_employees e left join egson_shifts sh on sh.id = e.shift_id where e.id = ${me.id}`;
+  const [sh] = await sql`select sh.start_time, sh.end_time, e.schedule_emp_id from egson_employees e left join egson_shifts sh on sh.id = e.shift_id where e.id = ${me.id}`;
+  const team = sh?.schedule_emp_id ? await loadTeam() : null;
   const shift = sh?.start_time ? { start_time: sh.start_time, end_time: sh.end_time } : null;
   const today = localDate(ctx.now);
   const bh = await getBizHours();
@@ -309,7 +343,7 @@ async function myAttendance(ctx: Ctx, input: Record<string, unknown>) {
     const row = summarizeDay(d, punches, shift, today);
     const c = checks.get(`${me.id}|${d}`);
     return { date: d, in: row.in, out: row.out, out_next_day: row.out_next_day, in_flag: row.in_flag, out_flag: row.out_flag,
-      worked_min: row.worked_min, working: row.working, missing: row.missing, anomalies: dayAnomalies(d, row, punches, bh), checked: !!c };
+      worked_min: row.worked_min, working: row.working, missing: row.missing, anomalies: dayAnomalies(d, row, punches, bh, teamWindow(team, sh?.schedule_emp_id, d)), checked: !!c };
   });
   return { month, records: rows.map((r) => ({ ...r, time: localHM(r.at) })), leaves, days,
     total: { days: days.filter((d) => d.in).length, worked_min: days.reduce((n, d) => n + d.worked_min, 0), anomalies: days.filter((d) => d.anomalies.length && !d.checked).length } };
@@ -629,6 +663,7 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
   const monthHasSchedule = schedShifts.length > 0;
   const bh = await getBizHours();
   const checks = await checkedDays(first, last);
+  const team = await loadTeam();
   const leaveOn = (empId: string, d: string) => leaves.find((l) => l.employee_id === empId && l.start_date <= d && l.end_date >= d);
   const summary = employees.map((e) => {
     const mine = records.filter((r) => r.employee_id === e.id);
@@ -653,7 +688,8 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
       const c = checks.get(`${e.id}|${d}`);
       return {
         ...row,
-        anomalies: dayAnomalies(d, row, punches, bh),
+        anomalies: dayAnomalies(d, row, punches, bh, teamWindow(team, e.schedule_emp_id, d)),
+        team: teamWindow(team, e.schedule_emp_id, d),
         checked: c ? { by: c.by, note: c.note } : null,
         sched: ds ? segText(ds) : null,
         unscheduled: !!sid && !ds && punches.length > 0,
@@ -682,7 +718,7 @@ async function report(ctx: Ctx, input: Record<string, unknown>) {
     error: sched && !sched.ok ? sched.error : "",
     month_has_data: monthHasSchedule,
   };
-  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, schedule, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN }, biz: bh };
+  return { month, first, last, today, employees, records: records.map((r) => ({ ...r, time: localHM(r.at) })), leaves, summary, schedule, rule: { ot_threshold_min: OT_THRESHOLD_MIN, ot_unit_min: OT_UNIT_MIN }, biz: bh, team_ok: !!team };
 }
 
 async function addManualAttendance(ctx: Ctx, input: Record<string, unknown>) {
@@ -1102,7 +1138,7 @@ async function me(ctx: Ctx) {
 export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promise<unknown>> = {
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
-  report, addManualAttendance, correctAttendance, confirmAttendance, saveBusinessHours, getBusinessHours: async (ctx) => (guard(ctx, "manager"), getBizHours()), scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
+  report, addManualAttendance, correctAttendance, confirmAttendance, saveBusinessHours, teamView, getBusinessHours: async (ctx) => (guard(ctx, "manager"), getBizHours()), scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
   getClosures, saveClosures,
   trainingMine, saveTraining, submitTraining, cancelTraining, trainingAdmin, reviewTraining,
 };

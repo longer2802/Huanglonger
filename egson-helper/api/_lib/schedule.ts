@@ -17,7 +17,8 @@ import { readFileSync } from "node:fs";
  * 測試：FIREBASE_SERVICE_ACCOUNT=mock 時改讀 mockSchedule（或 SCHEDULE_MOCK_FILE 指定的 JSON）。
  */
 
-export type SchedEmployee = { id: string; name: string; position: string };
+/** 團隊管理的夥伴。weekday／weekend 是「06:00-14:00」或「不排班」（假日＝週六、週日） */
+export type SchedEmployee = { id: string; name: string; position: string; weekday?: string; weekend?: string; preferences?: string; color?: string; shape?: string; symbol?: string };
 export type SchedShift = { id: string; employeeId: string; employeeName: string; date: string; startTime: string; endTime: string; notes: string };
 
 export type SchedEvent = { id: string; date: string; title: string; description: string };
@@ -139,7 +140,7 @@ export async function scheduleEmployees(): Promise<SchedEmployee[]> {
   if (isMock()) {
     const m = mockData();
     if (m.fail) throw new Error(m.fail);
-    return m.employees;
+    return m.employees.map((e) => ({ weekday: "", weekend: "", preferences: "", color: "", shape: "", symbol: "", ...e }));
   }
   return cached("emps", async () => {
     const uid = await ownerUid();
@@ -147,7 +148,12 @@ export async function scheduleEmployees(): Promise<SchedEmployee[]> {
     let page = "";
     for (let i = 0; i < 5; i++) {
       const j = await fs(`/users/${encodeURIComponent(uid)}/employees?pageSize=300${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`);
-      for (const d of (j.documents ?? []) as FsDoc[]) out.push({ id: docId(d.name), name: val(d.fields, "name") || "（未命名）", position: val(d.fields, "position") });
+      for (const d of (j.documents ?? []) as FsDoc[]) out.push({
+        id: docId(d.name), name: val(d.fields, "name") || "（未命名）", position: val(d.fields, "position"),
+        // 只讀排班用得到的欄位；時薪、生日不讀進小幫手
+        weekday: val(d.fields, "weekdayAvailability"), weekend: val(d.fields, "weekendAvailability"),
+        preferences: val(d.fields, "preferences").slice(0, 200), color: val(d.fields, "color"), shape: val(d.fields, "shape"), symbol: val(d.fields, "symbol").slice(0, 4),
+      });
       if (!j.nextPageToken) break;
       page = j.nextPageToken;
     }
@@ -245,3 +251,13 @@ export async function deleteEvents(ids: string[]) {
   const uid = await ownerUid();
   await Promise.all(ids.map((id) => fs(`/users/${encodeURIComponent(uid)}/events/${encodeURIComponent(id)}`, { method: "DELETE" })));
 }
+
+/** 「06:00-14:00」→ {start,end}；「不排班」→ "off"；看不懂 → null */
+export function parseAvailability(v: string | undefined): { start: string; end: string } | "off" | null {
+  const t = (v ?? "").trim();
+  if (t === "不排班") return "off";
+  const m = /^([01]\d|2[0-3]):([0-5]\d)\s*[-–~]\s*([01]\d|2[0-3]):([0-5]\d)$/.exec(t);
+  return m ? { start: `${m[1]}:${m[2]}`, end: `${m[3]}:${m[4]}` } : null;
+}
+/** 排班系統的假日＝週六、週日 */
+export const isWeekendDate = (date: string) => [0, 6].includes(new Date(date + "T00:00:00Z").getUTCDay());
