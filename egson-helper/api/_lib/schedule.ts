@@ -107,7 +107,7 @@ async function ownerUid(): Promise<string> {
   if (fixed) return fixed;
   if (uidCache) return uidCache;
   // users/{uid} 本身通常沒有欄位，只有子集合；showMissing 才列得出來
-  const j = await fs(`/users?pageSize=20&showMissing=true&mask.fieldPaths=__none__`);
+  const j = await fs(`/users?pageSize=20&showMissing=true`);
   const ids = ((j.documents ?? []) as FsDoc[]).map((d) => docId(d.name));
   if (ids.length === 0) throw new Error("排班系統裡找不到任何帳號的資料");
   if (ids.length > 1) throw new Error(`排班系統裡有 ${ids.length} 個帳號，請在 Vercel 設定 FIREBASE_UID 指定要用哪一個`);
