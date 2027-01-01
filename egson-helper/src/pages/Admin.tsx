@@ -703,7 +703,7 @@ function Report({ me }: { me: Me }) {
       )}
       {d?.schedule.configured && !d.schedule.ok && <div className="rounded-xl bg-orange-50 p-3 text-sm text-orange-800">⚠️ 讀不到排班表（{d.schedule.error}），這個月暫時用固定班別計算。</div>}
       {d?.schedule.ok && !d.schedule.month_has_data && <div className="rounded-xl bg-[var(--bg)] p-3 text-sm text-[var(--mute)]">排班表這個月還沒有排班，暫時用固定班別計算。</div>}
-      {d && <p className="text-xs leading-relaxed text-[var(--mute)]">工時＝下班卡 − 上班卡。加班從{d.schedule.month_has_data ? "當天排班（沒對應排班表的夥伴用固定班別）" : "班別"}下班時間起算，每 {d.rule.ot_unit_min} 分鐘一段、超過 {d.rule.ot_threshold_min} 分鐘算 0.5 小時（晚走 20 分＝0.5、50 分＝1、80 分＝1.5 小時）。點夥伴可以展開每天的打卡明細。</p>}
+      {d && <details className="text-xs leading-relaxed text-[var(--mute)]"><summary className="cursor-pointer select-none py-1">ⓘ 計算規則（點開查看）</summary><p className="pt-1">工時＝下班卡 − 上班卡。加班從{d.schedule.month_has_data ? "當天排班（沒對應排班表的夥伴用固定班別）" : "班別"}下班時間起算，每 {d.rule.ot_unit_min} 分鐘一段、超過 {d.rule.ot_threshold_min} 分鐘算 0.5 小時（晚走 20 分＝0.5、50 分＝1、80 分＝1.5 小時）。點夥伴可以展開每天的打卡明細。</p></details>}
       {rep.err && <ErrorBox text={rep.err} retry={rep.load} />}
       {!d ? !rep.err && <Spinner /> : d.employees.length === 0 ? <div className="card text-center text-[var(--mute)]">還沒有開通的夥伴</div> : (
         <div className="card p-0">
