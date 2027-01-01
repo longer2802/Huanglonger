@@ -569,7 +569,7 @@ describe("排班表（Firebase schedule-shift）", () => {
     await at("Umgr", "2027-03-06T02:00:00Z", "reviewLeave", { id: p.id, decision: "approve" });
     const evs = [...mockSchedule.events.values()].sort((a, b) => a.date.localeCompare(b.date));
     expect(evs.map((e) => e.date)).toEqual(["2027-03-15", "2027-03-16", "2027-03-17"]);
-    expect(evs[0]).toMatchObject({ title: "王小明 事假", id: `egson-leave-${p.id}-20270315` });
+    expect(evs[0]).toMatchObject({ title: "王小明 事假（第 1/3 天）", id: `egson-leave-${p.id}-20270315` });
     expect(evs[0].description).toContain("旅遊");
     const up = await at("Umgr", "2027-03-06T02:00:00Z", "listLeaves", { status: "upcoming" });
     expect(up.find((l: any) => l.id === p.id).schedule_sync).toBe("ok");

@@ -209,8 +209,12 @@ async function syncLeave(id: string): Promise<string> {
     if (l.status === "approved") {
       if (days.length > MAX_SYNC_DAYS) throw new Error(`假期超過 ${MAX_SYNC_DAYS} 天，請到排班系統手動標記`);
       const time = l.start_time ? `（${l.start_time.slice(0, 5)}–${l.end_time!.slice(0, 5)}）` : "";
-      await putEvents(days.map((d) => ({
-        id: leaveEventId(l.id, d), date: d, title: `${l.employee_name} ${l.type_name}${time}`,
+      // 有對應排班表的夥伴，事件用排班系統上的名字（小幫手名字可能是 LINE 暱稱）
+      const [link] = await sql`select schedule_emp_id from egson_employees where id = ${l.employee_id}`;
+      const team = link?.schedule_emp_id ? await loadTeam() : null;
+      const name = (link?.schedule_emp_id && team?.get(link.schedule_emp_id)?.name) || l.employee_name;
+      await putEvents(days.map((d, i) => ({
+        id: leaveEventId(l.id, d), date: d, title: `${name} ${l.type_name}${time}${days.length > 1 ? `（第 ${i + 1}/${days.length} 天）` : ""}`,
         description: `艾格森小幫手自動同步${l.reason ? `・原因：${l.reason}` : ""}。取消假單會自動刪除，請勿手動修改。`,
       })));
       state = "ok";
