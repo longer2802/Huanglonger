@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* ===== 艾格森內帳 Design System（沿用商務設計系統）：米白・深墨綠・石墨灰 ===== */
+/* ===== 我的店家內帳 Design System（沿用商務設計系統）：米白・深墨綠・石墨灰 ===== */
 @theme {
   --color-bg: #f6f4ef;
   --color-surface: #ffffff;

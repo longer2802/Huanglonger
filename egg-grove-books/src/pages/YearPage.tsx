@@ -16,7 +16,7 @@ export function YearPage({ year, setYear, openMonth }: { year: number; setYear: 
     const blob = new Blob([yearCsv(data, year)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `艾格森內帳-${year}.csv`
+    a.download = `內帳-${year}.csv`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
     toast.ok('已匯出 CSV，可用 Excel 或 Numbers 開啟')
@@ -27,7 +27,7 @@ export function YearPage({ year, setYear, openMonth }: { year: number; setYear: 
       <Stepper label="年度" value={`${year} 年`} onPrev={() => setYear(year - 1)} onNext={() => setYear(year + 1)} />
 
       <Card className="p-5">
-        <p className="text-[13px] text-muted">{year} 年稅後盈餘合計（1～12 月）</p>
+        <p className="text-[13px] text-muted">{year} 年稅後淨利合計（1～12 月）</p>
         <Money value={y.surplus} className={`block text-[34px] font-bold leading-tight ${y.surplus < 0 ? 'text-neg' : 'text-ink'}`} />
         <p className="mt-1 text-xs text-muted">
           {y.activeMonths ? `${y.activeMonths} 個月有紀錄，平均每月 ${money(y.avgSurplus)}` : '今年還沒有紀錄'}
@@ -39,7 +39,7 @@ export function YearPage({ year, setYear, openMonth }: { year: number; setYear: 
       </Card>
 
       <section>
-        <SectionTitle title="每月盈餘" sub="點長條看數字" />
+        <SectionTitle title="每月淨利" sub="點長條看數字" />
         <Card className="p-4">
           <p className="mb-2 h-5 text-sm text-ink-2" aria-live="polite">
             {sel === null ? '綠色是賺錢、紅色是虧損' : `${sel + 1} 月：${signedMoney(y.months[sel].surplus)}（累計 ${signedMoney(y.cumulative[sel])}）`}
@@ -52,7 +52,7 @@ export function YearPage({ year, setYear, openMonth }: { year: number; setYear: 
         <SectionTitle title="月份明細" sub="點一個月份查看當月收支" />
         <Card className="overflow-hidden">
           <div className="grid grid-cols-[3rem_1fr_1fr_1fr] gap-2 border-b border-line bg-sunken/60 px-4 py-2 text-xs font-semibold text-muted">
-            <span>月份</span><span className="text-right">收入</span><span className="text-right">支出</span><span className="text-right">盈餘</span>
+            <span>月份</span><span className="text-right">收入</span><span className="text-right">支出</span><span className="text-right">淨利</span>
           </div>
           <div className="divide-y divide-line" data-testid="year-table">
             {y.months.map((m, i) => (
@@ -111,7 +111,7 @@ export function YearPage({ year, setYear, openMonth }: { year: number; setYear: 
   )
 }
 
-/** 12 個月盈餘長條圖：單一數列，正負以顏色＋方向區分；資料表在下方 */
+/** 12 個月淨利長條圖：單一數列，正負以顏色＋方向區分；資料表在下方 */
 function Bars({ values, sel, onSel }: { values: number[]; sel: number | null; onSel: (i: number | null) => void }) {
   const W = 336, H = 150, pad = 18
   const max = Math.max(1, ...values.map(Math.abs))
@@ -120,7 +120,7 @@ function Bars({ values, sel, onSel }: { values: number[]; sel: number | null; on
   const span = hasNeg ? (H - pad * 2) / 2 : H - pad * 2
   const bw = W / 12
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="每月盈餘長條圖">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="每月淨利長條圖">
       <line x1="0" x2={W} y1={zero} y2={zero} stroke="#e3dfd6" />
       {values.map((v, i) => {
         const h = Math.max(v === 0 ? 0 : 2, (Math.abs(v) / max) * span)

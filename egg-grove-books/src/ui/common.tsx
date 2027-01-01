@@ -1,3 +1,4 @@
+import { APP_ICON_SVG } from './appIcon'
 import { Building2, ChevronLeft, ChevronRight, CircleDollarSign, HandCoins, Landmark, Package, Percent, UserRound, type LucideProps } from 'lucide-react'
 import type { ComponentType } from 'react'
 import { addMonths, monthLabel, type Cat, type Month } from '../lib/books'
@@ -44,13 +45,10 @@ export function MonthStepper({ month, onChange, sub }: { month: Month; onChange:
   return <Stepper label="月份" value={monthLabel(month)} sub={sub} onPrev={() => onChange(addMonths(month, -1))} onNext={() => onChange(addMonths(month, 1))} />
 }
 
-export function Mark({ size = 36 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden>
-      <rect width="48" height="48" rx="12" fill="#1f4d3a" />
-      <ellipse cx="24" cy="26" rx="11" ry="13" fill="#fff9ee" />
-      <circle cx="24" cy="29" r="5.5" fill="#f6c453" />
-      <path d="M24 8c3 2 4 5 3 8-3-1-4-4-3-8z" fill="#47745b" />
-    </svg>
-  )
+export const APP_NAME = '我的店家內帳'
+
+/** 店家 Logo；沒上傳就用 App 圖示 */
+export function Mark({ size = 36, src }: { size?: number; src?: string }) {
+  if (src) return <img src={src} width={size} height={size} alt="店家 Logo" className="shrink-0 rounded-[22%] object-cover" style={{ width: size, height: size }} />
+  return <img src={`data:image/svg+xml;utf8,${encodeURIComponent(APP_ICON_SVG)}`} width={size} height={size} alt="" aria-hidden className="shrink-0" />
 }

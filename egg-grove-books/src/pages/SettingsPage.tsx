@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { Download, Package, Plus, ShieldCheck, Trash2, Upload, UserRound, X } from 'lucide-react'
+import { Download, ImagePlus, Package, Store, Plus, ShieldCheck, Trash2, Upload, UserRound, X } from 'lucide-react'
 import { AmountInput, Button, Card, Dialog, Field, ListGroup, ListRow, Money, Sheet, inputCls } from '../ui/kit'
 import { amortProgress, isMonth, monthLabel, monthOf, parseData, emptyData, type AmortItem, type Data } from '../lib/books'
 import { replaceAll, uid, update, useData } from '../lib/store'
 import { money } from '../lib/format'
 import { toast } from '../ui/toast'
+import { APP_NAME, Mark } from '../ui/common'
 
 export function SettingsPage() {
   const data = useData()
@@ -26,7 +27,7 @@ export function SettingsPage() {
     const blob = new Blob([JSON.stringify({ app: 'egg-grove-books', exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `艾格森內帳備份-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `內帳備份-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
     toast.ok('已下載備份檔，請存到雲端硬碟或傳給自己')
@@ -37,12 +38,14 @@ export function SettingsPage() {
       const r = parseData(JSON.parse(await f.text()))
       if (!r.ok) { toast.err(r.error); return }
       setPending(r.data)
-    } catch { toast.err('讀不到這個檔案，請選擇艾格森內帳的備份檔') }
+    } catch { toast.err('讀不到這個檔案，請選擇內帳的備份檔') }
     if (file.current) file.current.value = ''
   }
 
   return (
     <div className="space-y-6">
+      <ProfileGroup />
+
       <ListGroup title="員工名單（記薪水時可直接點選）">
         {data.staff.map((s) => (
           <ListRow key={s} icon={UserRound} label={s}>
@@ -139,5 +142,55 @@ function AmortSheet({ item, onClose }: { item: AmortItem | null; onClose: () => 
         </Dialog>
       )}
     </Sheet>
+  )
+}
+
+/** 把圖片縮成 256×256 的 PNG（置中裁切），存在本機不會太大 */
+async function shrinkImage(f: File, px = 256): Promise<string> {
+  const url = URL.createObjectURL(f)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url })
+    const c = document.createElement('canvas')
+    c.width = c.height = px
+    const side = Math.min(img.naturalWidth, img.naturalHeight)
+    c.getContext('2d')!.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, px, px)
+    return c.toDataURL('image/png')
+  } finally { URL.revokeObjectURL(url) }
+}
+
+function ProfileGroup() {
+  const data = useData()
+  const p = data.profile
+  const [name, setName] = useState(p?.name ?? '')
+  const file = useRef<HTMLInputElement>(null)
+  const save = (next: { name?: string; logo?: string | null }) => {
+    const n = (next.name ?? name).trim().slice(0, 30)
+    const logo = next.logo === null ? undefined : next.logo ?? p?.logo
+    update((d) => ({ ...d, profile: n || logo ? { name: n, ...(logo ? { logo } : {}) } : undefined }))
+  }
+  const pickLogo = async (f: File | undefined) => {
+    if (!f) return
+    try { save({ logo: await shrinkImage(f) }); toast.ok('已更新 Logo') } catch { toast.err('讀不到這張圖片，請換一張 JPG 或 PNG') }
+    if (file.current) file.current.value = ''
+  }
+  return (
+    <ListGroup title="店家資料" footer="店名和 Logo 會顯示在每一頁最上方，只存在這台裝置。">
+      <div className="flex items-center gap-3 p-3" data-testid="profile">
+        <Mark size={56} src={p?.logo} />
+        <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+          <Button size="sm" kind="secondary" icon={ImagePlus} onClick={() => file.current?.click()}>{p?.logo ? '更換 Logo' : '上傳 Logo'}</Button>
+          {p?.logo && <Button size="sm" kind="secondary" onClick={() => { save({ logo: null }); toast.ok('已移除 Logo') }}>移除</Button>}
+        </div>
+      </div>
+      <div className="flex gap-2 p-3">
+        <label className="relative flex-1">
+          <Store size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+          <input className={`${inputCls} pl-9`} aria-label="店名" placeholder={`店名（沒填就顯示「${APP_NAME}」）`} value={name} maxLength={30}
+            onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { save({}); toast.ok('已儲存店名') } }} />
+        </label>
+        <Button onClick={() => { save({}); toast.ok('已儲存店名') }} disabled={name.trim() === (p?.name ?? '')}>儲存</Button>
+      </div>
+      <input ref={file} type="file" accept="image/*" className="hidden" aria-label="選擇 Logo 圖片" onChange={(e) => pickLogo(e.target.files?.[0])} />
+    </ListGroup>
   )
 }

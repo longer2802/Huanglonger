@@ -5,50 +5,77 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-15T10:00:00+08:00'))
 })
 
-async function add(page: Page, kind: '記收入' | '記支出', amount: string, opt: { cat?: string; payee?: string; note?: string } = {}) {
-  await page.getByRole('button', { name: kind, exact: true }).click()
-  const d = page.getByRole('dialog')
-  if (opt.cat) await d.getByRole('radio', { name: opt.cat, exact: true }).click()
-  if (opt.payee) await d.getByLabel('員工姓名').fill(opt.payee)
-  await d.getByLabel(kind === '記收入' ? '存入金額' : '金額', { exact: true }).fill(amount)
-  if (opt.note) await d.getByLabel('備註').fill(opt.note)
-  await d.getByRole('button', { name: '儲存' }).click()
-  await expect(d).toHaveCount(0)
+async function setIncome(page: Page, amount: string) {
+  await page.getByLabel('本月收入').fill(amount)
 }
-const surplus = (page: Page) => page.locator('section').first().locator('span.num').first()
+/** 在最後一列空白支出填入；沒有空白列就先按「新增支出」 */
+async function addExpense(page: Page, cat: string, amount: string, text?: string) {
+  const rows = page.getByTestId('expense-row')
+  let n = await rows.count()
+  if (n === 0 || (await page.getByLabel(`第 ${n} 筆支出金額`).inputValue()) !== '') {
+    await page.getByRole('button', { name: '新增支出' }).click()
+    n += 1
+  }
+  await page.getByLabel(`第 ${n} 筆支出類別`).selectOption({ label: cat })
+  await page.getByLabel(`第 ${n} 筆支出金額`).fill(amount)
+  if (text) await page.getByLabel(`第 ${n} 筆支出說明`).fill(text)
+}
+const surplus = (page: Page) => page.locator('[data-testid=summary], [data-testid=year-total], [data-testid=cash-summary], section').first().locator('span.num').first()
 async function noHScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
 }
 
-test('本月：記收入 13 萬，扣租金、貸款、薪水（標註對象）後算出稅後盈餘；重新整理資料還在', async ({ page }) => {
+test('本月：收入一筆總數，支出用下拉選單選類別、按＋新增欄位，算出稅後淨利；重新整理資料還在', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTestId('月份-label')).toHaveText('2026 年 12 月')
-  await add(page, '記收入', '130000', { note: '12 月營收存入' })
-  await expect(surplus(page)).toHaveText('$130,000')
-  await add(page, '記支出', '30000', { cat: '租金' })
-  await add(page, '記支出', '15000', { cat: '貸款' })
-  await add(page, '記支出', '28000', { cat: '薪水', payee: '小美' })
-  await add(page, '記支出', '26000', { cat: '薪水', payee: '阿明' })
-  await add(page, '記支出', '3000', { cat: '稅金' })
+  await setIncome(page, '130000')
+  await expect(page.getByTestId('summary')).toContainText('$130,000')
+  await addExpense(page, '租金', '30000', '房東')
+  await addExpense(page, '貸款', '15000')
+  await addExpense(page, '薪水', '28000', '小美')
+  await addExpense(page, '薪水', '26000', '阿明')
+  await addExpense(page, '稅金', '3000')
+  await expect(page.getByTestId('expense-row')).toHaveCount(5)
   await expect(surplus(page)).toHaveText('$28,000')
-  await expect(page.getByTestId('cat-salary')).toContainText('小美')
-  await expect(page.getByTestId('cat-salary')).toContainText('$54,000')
-  // 薪水沒填對象不能存
-  await page.getByRole('button', { name: '記支出', exact: true }).click()
-  await page.getByRole('dialog').getByRole('radio', { name: '薪水' }).click()
-  await page.getByRole('dialog').getByLabel('金額', { exact: true }).fill('1000')
-  await expect(page.getByRole('dialog').getByRole('button', { name: '請選擇或輸入薪水發給誰' })).toBeDisabled()
-  await page.getByRole('dialog').getByRole('radio', { name: '小美' }).click() // 員工名單自動建立
-  await page.getByRole('dialog').getByRole('button', { name: '儲存' }).click()
-  await expect(surplus(page)).toHaveText('$27,000')
+  await expect(page.getByTestId('summary')).toContainText('$102,000')
+  // 改類別、改金額都即時重算
+  await page.getByLabel('第 5 筆支出金額').fill('5000')
+  await expect(surplus(page)).toHaveText('$26,000')
+  await page.getByLabel('本月收入').fill('140000')
+  await expect(surplus(page)).toHaveText('$36,000')
+  // 新增一列但沒填金額，不算進支出
+  await page.getByRole('button', { name: '新增支出' }).click()
+  await expect(page.getByTestId('expense-row')).toHaveCount(6)
+  await expect(surplus(page)).toHaveText('$36,000')
   await page.reload()
-  await expect(surplus(page)).toHaveText('$27,000')
-  // 修改與刪除
-  await page.getByRole('button', { name: /稅金 稅金 \$3,000/ }).click()
-  await page.getByRole('dialog').getByRole('button', { name: '刪除這筆' }).click()
+  await expect(surplus(page)).toHaveText('$36,000')
+  await expect(page.getByTestId('expense-row')).toHaveCount(5)
+  await expect(page.getByLabel('第 3 筆支出說明')).toHaveValue('小美')
+  await expect(page.getByLabel('第 1 筆支出類別')).toHaveValue('rent')
+  // 刪除要確認
+  await page.getByRole('button', { name: '刪除第 5 筆支出' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
-  await expect(surplus(page)).toHaveText('$30,000')
+  await expect(page.getByTestId('expense-row')).toHaveCount(4)
+  await expect(surplus(page)).toHaveText('$41,000')
+  // 年度加總分類正確
+  await page.getByRole('button', { name: '年度加總' }).click()
+  await expect(page.getByTestId('year-total')).toContainText('$99,000')
   await noHScroll(page)
+})
+
+test('店家資料：設定店名與 Logo，顯示在每頁上方', async ({ page }) => {
+  await page.goto('/#/settings')
+  await expect(page.getByTestId('store-name')).toHaveText('我的店家內帳')
+  await page.getByLabel('店名').fill('艾格森蛋餅')
+  await page.getByRole('button', { name: '儲存', exact: true }).click()
+  await expect(page.getByTestId('store-name')).toHaveText('艾格森蛋餅・內帳')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFklEQVR4nGP4z8DwHwyBNIyFQfz/DwBu7Av1LhwBcQAAAABJRU5ErkJggg==', 'base64')
+  await page.getByLabel('選擇 Logo 圖片').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png })
+  await expect(page.locator('header img[alt="店家 Logo"]')).toBeVisible()
+  await page.reload()
+  await expect(page.getByTestId('store-name')).toHaveText('艾格森蛋餅・內帳')
+  await expect(page.locator('header img[alt="店家 Logo"]')).toBeVisible()
+  await expect(page).toHaveTitle('艾格森蛋餅・內帳')
 })
 
 test('攤提自動每月列入；年度加總 1～12 月；從上月帶入固定支出', async ({ page }) => {
@@ -65,14 +92,14 @@ test('攤提自動每月列入；年度加總 1～12 月；從上月帶入固定
   await page.getByRole('button', { name: '本月收支' }).click()
   await page.getByRole('button', { name: '上一個月份' }).click()
   await expect(page.getByTestId('月份-label')).toHaveText('2026 年 11 月')
-  await add(page, '記收入', '130000')
-  await add(page, '記支出', '30000', { cat: '租金' })
-  await expect(page.getByTestId('cat-amort')).toContainText('第 11/12 期')
+  await setIncome(page, '130000')
+  await addExpense(page, '租金', '30000')
+  await expect(page.getByTestId('auto-amort')).toContainText('第 11/12 期')
   await expect(surplus(page)).toHaveText('$90,000')
   await page.getByRole('button', { name: '下一個月份' }).click()
-  await add(page, '記收入', '100000')
+  await setIncome(page, '100000')
   await page.getByRole('button', { name: '帶入上月' }).click()
-  await expect(page.getByTestId('cat-rent')).toContainText('$30,000')
+  await expect(page.getByLabel('第 1 筆支出金額')).toHaveValue('30,000')
   await expect(surplus(page)).toHaveText('$60,000')
 
   await page.getByRole('button', { name: '年度加總' }).click()
@@ -130,8 +157,8 @@ test('收銀台預備金：設定標準面額、月底盤點算出多退少補�
 
 test('備份下載後可在另一台裝置還原；清除資料要二次確認', async ({ page, browser }) => {
   await page.goto('/')
-  await add(page, '記收入', '130000')
-  await add(page, '記支出', '28000', { cat: '薪水', payee: '小美' })
+  await setIncome(page, '130000')
+  await addExpense(page, '薪水', '28000', '小美')
   await page.getByRole('button', { name: '設定' }).click()
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /下載備份檔/ }).click()])
   const file = await dl.path()
@@ -147,7 +174,7 @@ test('備份下載後可在另一台裝置還原；清除資料要二次確認',
   // 錯誤檔案不會蓋掉資料
   await p2.getByRole('button', { name: '設定' }).click()
   await p2.getByLabel('選擇備份檔').setInputFiles({ name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{"app":"other"}') })
-  await expect(p2.getByText('這不是艾格森內帳的備份檔')).toBeVisible()
+  await expect(p2.getByText('這不是內帳的備份檔')).toBeVisible()
   await other.close()
 
   await page.getByRole('button', { name: '清除全部資料' }).click()

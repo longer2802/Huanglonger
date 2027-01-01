@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addMonths, amortFor, amortProgress, cashDiff, countsTotal, emptyCounts, emptyData, monthOf, monthSummary,
   parseData, recurringFrom, yearCsv, yearSummary, type Data, type Entry,
-} from './books'
+setMonthIncome, upsertExpense, } from './books'
 
 let n = 0
 const e = (month: string, cat: Entry['cat'], amount: number, payee?: string): Entry => ({ id: `e${++n}`, month, cat, amount, at: n, ...(payee ? { payee } : {}) })
@@ -117,5 +117,37 @@ describe('備份匯入驗證', () => {
     expect(parseData({ ...emptyData(), entries: [{ ...e('2026-01', 'income', -5) }] }).ok).toBe(false)
     expect(parseData({ ...emptyData(), entries: [{ ...e('2026-01', 'hack' as never, 5) }] }).ok).toBe(false)
     expect(parseData({ ...emptyData(), float: { 500: -1 } }).ok).toBe(false)
+  })
+})
+
+describe('本月收入一筆、支出欄位、店家資料', () => {
+  let n = 0
+  const id = () => `n${++n}`
+  it('收入設成一筆；原本多筆會合併、保留備註；清空就移除', () => {
+    let d = emptyData()
+    d = setMonthIncome(d, '2026-12', 50000, id, 1)
+    d = { ...d, entries: [...d.entries, { id: 'x', month: '2026-12', cat: 'income', amount: 30000, at: 2, note: '第二筆' }] }
+    expect(monthSummary(d, '2026-12').income).toBe(80000)
+    d = setMonthIncome(d, '2026-12', 100000, id, 3)
+    const inc = d.entries.filter((e) => e.cat === 'income')
+    expect(inc).toHaveLength(1)
+    expect(inc[0]).toMatchObject({ amount: 100000, note: '第二筆', at: 1 })
+    expect(monthSummary(setMonthIncome(d, '2026-12', null, id), '2026-12').income).toBe(0)
+  })
+  it('支出欄位：有金額就新增或更新，清空金額就先移除', () => {
+    let d = emptyData()
+    const e = { id: 'r1', month: '2026-12', cat: 'rent' as const, amount: 30000, at: 1 }
+    d = upsertExpense(d, e)
+    d = upsertExpense(d, { ...e, cat: 'loan', amount: 15000 })
+    expect(monthSummary(d, '2026-12').byCat).toMatchObject({ rent: 0, loan: 15000 })
+    expect(upsertExpense(d, { ...e, amount: 0 }).entries).toHaveLength(0)
+    expect(upsertExpense(emptyData(), { ...e, amount: 0 })).toEqual(emptyData())
+  })
+  it('備份會保留店名與 Logo，不合法的圖片會被丟掉', () => {
+    const logo = 'data:image/png;base64,AAAA'
+    const r = parseData({ ...emptyData(), profile: { name: ' 艾格森蛋餅 ', logo } })
+    expect(r.ok && r.data.profile).toEqual({ name: '艾格森蛋餅', logo })
+    const bad = parseData({ ...emptyData(), profile: { name: 'A', logo: 'javascript:alert(1)' } })
+    expect(bad.ok && bad.data.profile).toEqual({ name: 'A' })
   })
 })

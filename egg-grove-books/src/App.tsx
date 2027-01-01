@@ -4,11 +4,11 @@ import { MonthPage } from './pages/MonthPage'
 import { YearPage } from './pages/YearPage'
 import { CashPage } from './pages/CashPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { Mark } from './ui/common'
+import { APP_NAME, Mark } from './ui/common'
 import { Toasts } from './ui/toast'
 import { Button } from './ui/kit'
 import { monthOf, type Month } from './lib/books'
-import { retrySave, useSaveError } from './lib/store'
+import { retrySave, useData, useSaveError } from './lib/store'
 import { UpdatePrompt } from './ui/UpdatePrompt'
 
 const TABS = [
@@ -25,6 +25,8 @@ export function App() {
   const [month, setMonth] = useState<Month>(() => monthOf())
   const [year, setYear] = useState(() => Number(monthOf().slice(0, 4)))
   const saveErr = useSaveError()
+  const data = useData()
+  useEffect(() => { document.title = data.profile?.name ? `${data.profile.name}・內帳` : APP_NAME }, [data.profile?.name])
   useEffect(() => { const f = () => setTab(fromHash()); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f) }, [])
   const go = (t: string) => { location.hash = `#/${t}`; window.scrollTo(0, 0) }
   const title = TABS.find((t) => t.id === tab)!.label
@@ -33,10 +35,10 @@ export function App() {
     <div className="mx-auto min-h-dvh max-w-[520px] pb-28">
       <header className="pt-safe sticky top-0 z-30 border-b border-line bg-bg/95 px-4 pb-3 backdrop-blur">
         <div className="flex items-center gap-2.5">
-          <Mark size={34} />
+          <Mark size={34} src={data.profile?.logo} />
           <div className="min-w-0">
             <h1 className="text-[17px] font-bold leading-tight">{title}</h1>
-            <p className="text-xs text-muted">艾格森蛋餅・內帳</p>
+            <p className="truncate text-xs text-muted" data-testid="store-name">{data.profile?.name ? `${data.profile.name}・內帳` : APP_NAME}</p>
           </div>
         </div>
       </header>

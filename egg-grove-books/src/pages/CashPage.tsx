@@ -105,7 +105,7 @@ export function CashPage({ month, setMonth }: { month: Month; setMonth: (m: Mont
         <Button kind="secondary" icon={RotateCcw} onClick={() => setConfirmReset(true)}>帶入標準</Button>
         <Button size="lg" onClick={save} disabled={!dirty && !!saved}>{saved && !dirty ? '已儲存' : '儲存月底盤點'}</Button>
       </div>
-      <p className="px-1 text-xs leading-relaxed text-muted">預備金是放在收銀台找零用的錢，每月重置，不算收入也不算支出，不影響盈餘。</p>
+      <p className="px-1 text-xs leading-relaxed text-muted">預備金是放在收銀台找零用的錢，每月重置，不算收入也不算支出，不影響淨利。</p>
 
       {history.length > 0 && (
         <section>

@@ -1,4 +1,4 @@
-// 艾格森蛋餅內帳：純函式（不碰儲存、不碰畫面），全部有單元測試
+// 我的店家內帳：純函式（不碰儲存、不碰畫面），全部有單元測試
 export type Month = string // 'YYYY-MM'
 export type ExpenseCat = 'rent' | 'loan' | 'salary' | 'amort' | 'tax' | 'other'
 export type Cat = 'income' | ExpenseCat
@@ -51,8 +51,15 @@ export interface CashCount {
   note?: string
 }
 
+/** 店家資料：店名與 Logo（Logo 為縮小後的圖片，存在本機） */
+export interface Profile {
+  name: string
+  logo?: string
+}
+
 export interface Data {
   v: 1
+  profile?: Profile
   entries: Entry[]
   amort: AmortItem[]
   staff: string[]
@@ -107,7 +114,7 @@ export interface MonthSummary {
   income: number
   byCat: Record<ExpenseCat, number>
   expense: number
-  /** 稅後盈餘 = 收入 − 所有支出（含稅金） */
+  /** 稅後淨利 = 收入 − 所有支出（含稅金） */
   surplus: number
   salaryByPayee: { payee: string; amount: number }[]
   autoAmort: AutoLine[]
@@ -210,10 +217,17 @@ function cleanCounts(c: unknown): Counts | null {
   }
   return out
 }
+export function cleanProfile(p: unknown): Profile | undefined {
+  if (!p || typeof p !== 'object') return undefined
+  const r = p as Record<string, unknown>
+  const name = typeof r.name === 'string' ? r.name.trim().slice(0, 30) : ''
+  const logo = typeof r.logo === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(r.logo) && r.logo.length < 400_000 ? r.logo : undefined
+  return name || logo ? { name, ...(logo ? { logo } : {}) } : undefined
+}
 export function parseData(raw: unknown): { ok: true; data: Data } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: '檔案格式不對' }
   const r = raw as Record<string, unknown>
-  if (r.app !== undefined && r.app !== 'egg-grove-books') return { ok: false, error: '這不是艾格森內帳的備份檔' }
+  if (r.app !== undefined && r.app !== 'egg-grove-books') return { ok: false, error: '這不是內帳的備份檔' }
   const src = (r.data && typeof r.data === 'object' ? r.data : r) as Record<string, unknown>
   if (src.v !== 1) return { ok: false, error: '不支援的備份版本' }
   if (!Array.isArray(src.entries) || !Array.isArray(src.amort) || !Array.isArray(src.staff)) return { ok: false, error: '備份缺少必要資料' }
@@ -236,14 +250,15 @@ export function parseData(raw: unknown): { ok: true; data: Data } | { ok: false;
     if (!isMonth(m) || !cc || !st) return { ok: false, error: '盤點紀錄有錯誤的資料' }
     counts[m] = { month: m, counts: cc, standard: st, at: typeof c.at === 'number' ? c.at : 0, ...(typeof c.note === 'string' && c.note ? { note: c.note.slice(0, 200) } : {}) }
   }
-  return { ok: true, data: { v: 1, entries, amort, staff: [...new Set(staff)], float, counts } }
+  const profile = cleanProfile(src.profile)
+  return { ok: true, data: { v: 1, ...(profile ? { profile } : {}), entries, amort, staff: [...new Set(staff)], float, counts } }
 }
 
 // ---------- 匯出 CSV（Excel 可開） ----------
 const csvCell = (v: string | number) => { const s = String(v); return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""')}"` : s }
 export function yearCsv(d: Data, year: number): string {
   const y = yearSummary(d, year)
-  const head = ['月份', '收入', '租金', '貸款', '薪水', '攤提', '稅金', '其他支出', '支出合計', '稅後盈餘', '累計盈餘']
+  const head = ['月份', '收入', '租金', '貸款', '薪水', '攤提', '稅金', '其他支出', '支出合計', '稅後淨利', '累計淨利']
   const rows = y.months.map((s, i) => [`${year}/${i + 1}`, s.income, s.byCat.rent, s.byCat.loan, s.byCat.salary, s.byCat.amort, s.byCat.tax, s.byCat.other, s.expense, s.surplus, y.cumulative[i]])
   rows.push(['全年合計', y.income, y.byCat.rent, y.byCat.loan, y.byCat.salary, y.byCat.amort, y.byCat.tax, y.byCat.other, y.expense, y.surplus, y.surplus])
   const detail: (string | number)[][] = [[], ['明細'], ['月份', '類別', '對象', '金額', '備註']]
@@ -252,4 +267,22 @@ export function yearCsv(d: Data, year: number): string {
     for (const a of s.autoAmort) detail.push([s.month, '攤提（自動）', a.name, -a.amount, `第 ${a.period}/${a.months} 期`])
   }
   return '\ufeff' + [head, ...rows, ...detail].map((r) => r.map(csvCell).join(',')).join('\r\n')
+}
+
+// ---------- 本月收入（一個月一筆） ----------
+/** 把這個月的收入設成一筆金額：沿用第一筆的編號；原本有多筆會合併成一筆；金額空白就移除 */
+export function setMonthIncome(d: Data, m: Month, amount: number | null, newId: () => string, now = Date.now()): Data {
+  const olds = d.entries.filter((e) => e.month === m && e.cat === 'income').sort((a, b) => a.at - b.at)
+  const rest = d.entries.filter((e) => !(e.month === m && e.cat === 'income'))
+  if (!amount || amount <= 0) return { ...d, entries: rest }
+  const note = olds.map((e) => e.note).filter(Boolean).join('、').slice(0, 200)
+  const one: Entry = { id: olds[0]?.id ?? newId(), month: m, cat: 'income', amount: Math.round(amount), at: olds[0]?.at ?? now, ...(note ? { note } : {}) }
+  return { ...d, entries: [...rest, one] }
+}
+
+/** 新增或更新一筆支出；金額空白就先移除（畫面上的欄位保留） */
+export function upsertExpense(d: Data, e: Entry): Data {
+  const has = d.entries.some((x) => x.id === e.id)
+  if (!(e.amount > 0)) return has ? { ...d, entries: d.entries.filter((x) => x.id !== e.id) } : d
+  return { ...d, entries: has ? d.entries.map((x) => (x.id === e.id ? e : x)) : [...d.entries, e] }
 }
