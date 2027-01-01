@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useApp, useNow } from '../app/store'
-import { APP_NAME, Mark } from '../components/ui'
+import { APP_NAME, Mark, HomeButton } from '../components/ui'
 import { showNo } from '../lib/numerals'
 import { hhmm } from '../lib/time'
 import type { PublicBoard } from '../lib/types'
 
 /** 顧客公開查詢：只讀公開看板，不需要登入、看不到任何內部資料 */
 export function StatusPage() {
-  const { be, svc } = useApp()
+  const { be, svc, user, role } = useApp()
   const [b, setB] = useState<PublicBoard | null | undefined>(undefined)
   useEffect(() => be.db.on<PublicBoard>(svc.paths.publicBoard, setB), [be, svc])
   const now = useNow()
@@ -17,6 +17,7 @@ export function StatusPage() {
   const stale = b && now - b.updatedAt > 30 * 60_000
   return (
     <main className="mx-auto max-w-md px-4 pb-10 pt-6 text-center">
+      {user && role && <div className="mb-3 text-left"><HomeButton /></div>}
       <div className="flex items-center justify-center gap-2"><Mark size={40} /><h1 className="text-xl font-black text-forest">{b?.storeName ?? APP_NAME}・取餐進度</h1></div>
       {b === undefined ? <p className="mt-10 text-leaf">讀取中…</p> : !b ? <p className="mt-10 text-ink/60">目前沒有取餐資訊。</p> : (
         <>

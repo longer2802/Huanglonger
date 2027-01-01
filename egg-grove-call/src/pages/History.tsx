@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
 import { useApp, useValue } from '../app/store'
 import { Gate } from '../components/Gate'
-import { Section } from '../components/ui'
+import { Section, HomeButton } from '../components/ui'
 import { dailyStats, sortEvents } from '../lib/queue'
 import { showNo } from '../lib/numerals'
 import { businessDate, durationLabel, hhmmss } from '../lib/time'
@@ -35,7 +33,7 @@ function History() {
   ]
   return (
     <main className="mx-auto max-w-3xl space-y-3 px-4 pb-10 pt-5">
-      <div className="flex items-center gap-2"><Link to="/" className="btn btn-ghost !min-h-10 !px-2.5" aria-label="首頁"><ArrowLeft size={20} /></Link><h1 className="text-xl font-black text-forest">每日叫號紀錄</h1></div>
+      <div className="flex items-center gap-2"><HomeButton /><h1 className="text-xl font-black text-forest">每日叫號紀錄</h1></div>
       <label className="block"><span className="label">營業日（台北時間）</span><input type="date" className="field mt-1 max-w-xs" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="stats">
         {tiles.map(([t, v, sub]) => <div key={t} className="card p-3"><div className="text-xs font-bold text-leaf">{t}</div><div className="num text-2xl font-extrabold text-forest">{v}</div>{sub && <div className="text-[11px] text-ink/50">{sub}</div>}</div>)}

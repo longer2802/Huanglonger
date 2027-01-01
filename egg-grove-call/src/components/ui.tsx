@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Home, Info, X } from 'lucide-react'
+import { Link } from 'react-router'
 import { create } from './toastBus'
 
 export const APP_NAME = '移動叫號機'
@@ -110,4 +111,9 @@ export function Section({ title, children, right, id }: { title: string; childre
       {children}
     </section>
   )
+}
+
+/** 每頁左上角的「首頁」按鈕（有文字，手機上一眼看得到） */
+export function HomeButton({ className = '' }: { className?: string }) {
+  return <Link to="/" className={`btn btn-ghost !min-h-11 shrink-0 !px-3 text-[15px] ${className}`} data-testid="home-btn"><Home size={18} aria-hidden />首頁</Link>
 }

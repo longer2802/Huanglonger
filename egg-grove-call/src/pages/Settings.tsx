@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ArrowLeft, ImagePlus, Monitor, RotateCcw, Save, Star, Trash2, UserCheck } from 'lucide-react'
+import { ImagePlus, Monitor, RotateCcw, Save, Star, Trash2, UserCheck } from 'lucide-react'
 import { useApp, useNow, useValue } from '../app/store'
 import { Gate } from '../components/Gate'
-import { Banner, Confirm, Section } from '../components/ui'
+import { Banner, Confirm, Section, HomeButton } from '../components/ui'
 import { toast } from '../components/toastBus'
 import { leaseAlive } from '../lib/queue'
 import { shrinkImage } from '../lib/image'
@@ -27,7 +27,7 @@ function Settings() {
   const [confirm, setConfirm] = useState(false)
   return (
     <main className="mx-auto max-w-3xl space-y-3 px-4 pb-28 pt-5">
-      <div className="flex items-center gap-2"><Link to="/" className="btn btn-ghost !min-h-10 !px-2.5" aria-label="首頁"><ArrowLeft size={20} /></Link><h1 className="text-xl font-black text-forest">系統設定</h1></div>
+      <div className="flex items-center gap-2"><HomeButton /><h1 className="text-xl font-black text-forest">系統設定</h1></div>
 
       <Pairing />
       <Devices />

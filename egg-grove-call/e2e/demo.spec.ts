@@ -40,6 +40,16 @@ test('首頁：本機 Demo 明確標示，不冒充跨裝置同步；手機直�
   await noHScroll(page)
 })
 
+test('每個頁面都有「首頁」按鈕，點了回到首頁', async ({ page, context }) => {
+  await setup(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const path of ['/remote', '/voice', '/settings', '/history']) {
+    await page.goto(path)
+    await page.getByTestId('home-btn').first().click()
+    await expect(page.getByText('開啟手機遙控器')).toBeVisible()
+  }
+})
+
 test('初始登錄：店家填店名、標語、上傳 Logo 後，首頁與看板顯示；登錄卡不再出現', async ({ page, context }) => {
   await setup(context)
   await page.setViewportSize({ width: 390, height: 844 })

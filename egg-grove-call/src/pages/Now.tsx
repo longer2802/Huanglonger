@@ -1,20 +1,21 @@
 import { useEffect, useState } from 'react'
 import { useApp, useNow } from '../app/store'
-import { APP_NAME } from '../components/ui'
+import { APP_NAME, HomeButton } from '../components/ui'
 import { showNo } from '../lib/numerals'
 import { hhmm } from '../lib/time'
 import type { PublicBoard } from '../lib/types'
 
 /** 顧客「現在幾號」：只顯示目前叫號，給 LINE 官方帳號選單等外部連結用；不需登入、只讀公開資料 */
 export function NowPage() {
-  const { be, svc } = useApp()
+  const { be, svc, user, role } = useApp()
   const [b, setB] = useState<PublicBoard | null | undefined>(undefined)
   useEffect(() => be.db.on<PublicBoard>(svc.paths.publicBoard, setB), [be, svc])
   useEffect(() => { document.title = b?.storeName ? `${b.storeName}・現在叫號` : `現在叫號｜${APP_NAME}` }, [b?.storeName])
   const now = useNow()
   const stale = !!b && now - b.updatedAt > 30 * 60_000
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-cream px-4 py-8 text-center">
+    <main className="relative flex min-h-dvh flex-col items-center justify-center bg-cream px-4 py-8 text-center">
+      {user && role && <div className="absolute left-3 top-[max(env(safe-area-inset-top),12px)]"><HomeButton /></div>}
       <div className="text-lg font-black text-forest">{b?.storeName ?? APP_NAME}</div>
       {b === undefined ? <p className="mt-10 text-leaf">讀取中…</p> : (
         <>

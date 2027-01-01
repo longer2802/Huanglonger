@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router'
-import { ArrowLeft, Check, CloudUpload, Download, Mic, Play, Plus, Save, Square, Trash2, Upload, Volume2 } from 'lucide-react'
+import { Check, CloudUpload, Download, Mic, Play, Plus, Save, Square, Trash2, Upload, Volume2 } from 'lucide-react'
 import { useApp } from '../app/store'
 import { usePacks } from '../app/hooks'
 import { Gate } from '../components/Gate'
-import { Banner, Confirm, Section } from '../components/ui'
+import { Banner, Confirm, Section, HomeButton } from '../components/ui'
 import { toast } from '../components/toastBus'
 import { announce, playRecorded } from '../audio/announce'
 import { clearClipCache, decodeClip, playSequence, unlockAudio } from '../audio/engine'
@@ -60,7 +59,7 @@ function Voice() {
 
   return (
     <main className="mx-auto max-w-3xl space-y-3 px-4 pb-28 pt-5">
-      <div className="flex items-center gap-2"><Link to="/" className="btn btn-ghost !min-h-10 !px-2.5" aria-label="首頁"><ArrowLeft size={20} /></Link><h1 className="text-xl font-black text-forest">語音設定與真人錄音</h1></div>
+      <div className="flex items-center gap-2"><HomeButton /><h1 className="text-xl font-black text-forest">語音設定與真人錄音</h1></div>
 
       <Section title="播報方式">
         <div className="grid grid-cols-2 gap-2">

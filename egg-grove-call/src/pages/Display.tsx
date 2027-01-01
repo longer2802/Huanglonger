@@ -4,7 +4,7 @@ import { Eye, EyeOff, Maximize, Megaphone, Settings as Gear, Volume2, Wifi, Wifi
 import { useApp, useNow, useValue } from '../app/store'
 import { usePacks, usePublishBoard, useToday, useWakeLock } from '../app/hooks'
 import { Gate } from '../components/Gate'
-import { Mark } from '../components/ui'
+import { Mark, HomeButton } from '../components/ui'
 import { toast } from '../components/toastBus'
 import { announce } from '../audio/announce'
 import { audioState, chime, unlockAudio, type AudioState } from '../audio/engine'
@@ -218,6 +218,7 @@ function Display() {
           <button className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm" onClick={() => void chime(settings.voice.volume)}><Volume2 size={18} aria-hidden />音量測試</button>
           <button className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm" onClick={() => { setHideBar(true); localStorage.setItem('egc-hide-bar', '1') }}><EyeOff size={18} aria-hidden />隱藏操作列</button>
           <Link to="/settings" className="btn btn-ghost !min-h-10 !px-3 whitespace-nowrap text-sm"><Gear size={18} aria-hidden />設定</Link>
+          <HomeButton className="!min-h-10 !text-sm" />
         </nav>
       )}
       {hideBar && <button aria-label="顯示操作列" className="absolute right-2 top-2 rounded-full p-2 text-ink/20" onClick={() => { setHideBar(false); localStorage.setItem('egc-hide-bar', '0') }}><Eye size={18} /></button>}

@@ -1,10 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { ArrowLeft, Ban, CheckCheck, CheckCircle2, ChevronLeft, Delete, Home, Megaphone, Pause, Play, RefreshCcw, RotateCcw, SkipForward, Undo2 } from 'lucide-react'
+import { ArrowLeft, Ban, CheckCheck, CheckCircle2, ChevronLeft, Delete, Megaphone, Pause, Play, RefreshCcw, RotateCcw, SkipForward, Undo2 } from 'lucide-react'
 import { useApp, useNow } from '../app/store'
 import { usePublishBoard, useToday } from '../app/hooks'
 import { Gate } from '../components/Gate'
-import { Banner, Brand, Confirm, Dot } from '../components/ui'
+import { Banner, Brand, Confirm, Dot, HomeButton } from '../components/ui'
 import { buzz, toast } from '../components/toastBus'
 import { suggestNext, type Kind } from '../lib/counter'
 import { CallError } from '../lib/service'
@@ -83,7 +83,7 @@ function Remote() {
   return (
     <main className="mx-auto max-w-lg px-3 pb-10 pt-[max(env(safe-area-inset-top),10px)]">
       <header className="flex items-center justify-between gap-2">
-        <Link to="/" aria-label="首頁" className="btn btn-ghost !min-h-10 !px-2.5"><Home size={20} /></Link>
+        <HomeButton />
         <Brand name={settings.storeName} brand={`叫號遙控器・${user?.name ?? ''}`} logo={settings.logoDataUrl} small />
         <div className="ml-auto" />
       </header>
