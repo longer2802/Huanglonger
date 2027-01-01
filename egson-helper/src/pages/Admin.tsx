@@ -156,16 +156,76 @@ function Leaves({ me, onChange }: { me: Me; onChange: () => void }) {
 }
 
 type RosterDay = { date: string; segments: { start: string; end: string }[]; leave: { id: string; type_name: string; status: string; time: string | null } | null };
-type RosterData = { days: string[]; today: string; schedule: { configured: boolean; ok: boolean; error: string; has_data: boolean }; rows: { key: string; name: string; linked: boolean; source: string; days: RosterDay[] }[] };
+type RosterData = { days: string[]; closed: (string | null)[]; today: string; schedule: { configured: boolean; ok: boolean; error: string; has_data: boolean }; rows: { key: string; name: string; linked: boolean; source: string; days: RosterDay[] }[] };
 const mondayOf = (d: string) => { const t = new Date(d + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
 const plusDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
 /** 排班表：一週看誰上班、誰請假 */
+type Closures = { weekly: number[]; dates: { date: string; note: string }[] };
+
+/** 公休日設定：固定每週幾公休＋臨時公休日期。夥伴的請假行事曆會顯示「公休」 */
+function ClosureEditor({ me, onSaved }: { me: Me; onSaved: () => void }) {
+  const toast = useToast();
+  const r = useLoad(() => api<Closures>("getClosures"), []);
+  const [v, setV] = useState<Closures | null>(null);
+  const [date, setDate] = useState(me.today);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (r.data) setV(r.data); }, [r.data]);
+  const save = async (next: Closures) => {
+    setBusy(true);
+    try { setV(await api<Closures>("saveClosures", next)); toast("公休日已更新"); onSaved(); }
+    catch (e) { toast((e as Error).message, "err"); }
+    finally { setBusy(false); }
+  };
+  if (r.err) return <ErrorBox text={r.err} retry={r.load} />;
+  if (!v) return <Spinner />;
+  const upcoming = v.dates.filter((x) => x.date >= me.today);
+  const toggle = (n: number) => save({ ...v, weekly: v.weekly.includes(n) ? v.weekly.filter((x) => x !== n) : [...v.weekly, n] });
+  const add = () => {
+    if (!date) return;
+    if (v.dates.some((x) => x.date === date)) return toast("這天已經是臨時公休", "err");
+    save({ ...v, dates: [...v.dates, { date, note: note.trim() }] }).then(() => setNote(""));
+  };
+  return (
+    <div className="card space-y-3 p-3">
+      <div className="text-sm font-semibold">公休日設定</div>
+      <div>
+        <div className="label">固定公休（每週）</div>
+        <div className="flex gap-1">
+          {"日一二三四五六".split("").map((w, i) => (
+            <button key={w} disabled={busy} onClick={() => toggle(i)} aria-pressed={v.weekly.includes(i)}
+              className={`h-10 flex-1 rounded-lg border text-sm font-semibold ${v.weekly.includes(i) ? "border-gray-600 bg-gray-600 text-white" : "border-[var(--line)] bg-white"}`}>{w}</button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="label">臨時公休</div>
+        <div className="flex gap-2">
+          <input type="date" className="input flex-1" value={date} min={me.today} onChange={(e) => setDate(e.target.value)} />
+          <input className="input flex-1" placeholder="說明（選填）" maxLength={20} value={note} onChange={(e) => setNote(e.target.value)} />
+          <button className="btn-primary shrink-0 px-3" disabled={busy || !date} onClick={add} aria-label="新增臨時公休"><Plus size={18} /></button>
+        </div>
+        <div className="mt-2 space-y-1">
+          {upcoming.length === 0 ? <div className="text-xs text-[var(--mute)]">目前沒有安排臨時公休</div> : upcoming.map((x) => (
+            <div key={x.date} className="flex items-center gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-sm">
+              <b>{md(x.date)}（{wd(x.date)}）</b><span className="flex-1 text-[var(--mute)]">{x.note || "臨時公休"}</span>
+              <button className="text-red-600" disabled={busy} onClick={() => save({ ...v, dates: v.dates.filter((y) => y.date !== x.date) })} aria-label={`刪除 ${md(x.date)} 臨時公休`}><Trash2 size={16} /></button>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="text-xs text-[var(--mute)]">設定後，排班表和夥伴的請假行事曆會顯示「公休」，公休日不能請假（不用請）。</div>
+    </div>
+  );
+}
+
 function Roster({ me }: { me: Me }) {
   const [start, setStart] = useState(mondayOf(me.today));
   const r = useLoad(() => api<RosterData>("roster", { start }), [start]);
   const d = r.data;
   const offDays = (day: string) => d?.rows.filter((x) => x.days.find((y) => y.date === day)?.leave) ?? [];
+  const closedAt = (day: string) => d?.closed?.[d.days.indexOf(day)] ?? null;
   return (
     <>
       <div className="flex items-center justify-between">
@@ -193,7 +253,7 @@ function Roster({ me }: { me: Me }) {
               <thead>
                 <tr className="bg-gray-50">
                   <th className="w-[60px] bg-gray-50 px-1.5 py-2 text-left">夥伴</th>
-                  {d.days.map((day) => <th key={day} className={`px-0 py-2 text-center ${day === d.today ? "text-[var(--brand)]" : ""}`}>{md(day)}<br />{wd(day)}</th>)}
+                  {d.days.map((day) => <th key={day} className={`px-0 py-2 text-center ${closedAt(day) ? "bg-gray-200" : ""} ${day === d.today ? "text-[var(--brand)]" : ""}`}>{md(day)}<br />{wd(day)}{closedAt(day) && <div className="mx-0.5 mt-0.5 rounded bg-gray-500 text-[10px] text-white">公休</div>}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -206,7 +266,7 @@ function Roster({ me }: { me: Me }) {
                       {row.source === "fixed" && d.schedule.ok && d.schedule.has_data && <div className="text-[9px] font-normal text-[var(--mute)]">未對應</div>}
                     </td>
                     {row.days.map((c) => (
-                      <td key={c.date} className={`px-0.5 py-1.5 text-center align-top ${c.date === d.today ? "bg-[var(--brand)]/5" : ""}`}>
+                      <td key={c.date} className={`px-0.5 py-1.5 text-center align-top ${closedAt(c.date) ? "bg-gray-100" : c.date === d.today ? "bg-[var(--brand)]/5" : ""}`}>
                         {c.leave ? (
                           <div className={`rounded px-0.5 py-1 ${c.leave.status === "pending" ? "bg-yellow-100 text-yellow-800" : "bg-red-100 text-red-700"}`}>
                             <div className="font-semibold">{c.leave.type_name}</div>
@@ -214,7 +274,7 @@ function Roster({ me }: { me: Me }) {
                             {c.leave.status === "pending" && <div>待審核</div>}
                             {c.segments.length > 0 && <div className="mt-0.5 text-[9px] line-through opacity-70">{c.segments.map((s) => <div key={s.start}>{s.start}<br />{s.end}</div>)}</div>}
                           </div>
-                        ) : c.segments.length ? c.segments.map((s, i) => (
+                        ) : closedAt(c.date) && row.source === "fixed" ? <span className="text-gray-400">休</span> : c.segments.length ? c.segments.map((s, i) => (
                           <div key={i} className={`${i ? "mt-1 " : ""}${row.source === "fixed" ? "text-[var(--mute)]" : "font-semibold"}`}>{s.start}<br />{s.end}</div>
                         )) : <span className="text-[var(--line)]">—</span>}
                       </td>
@@ -224,9 +284,11 @@ function Roster({ me }: { me: Me }) {
               </tbody>
             </table>
           </div>
-          <div className="text-xs text-[var(--mute)]">紅色＝已核准的假，黃色＝待審核，「未對應」＝還沒在「員工」頁對應排班表。請假那天排班表上的班會劃線，要找人代班。這裡只讀取排班表，不會修改 schedule-shift。</div>
+          {d.days.some((day) => closedAt(day)) && <div className="text-xs text-gray-600">這週公休：{d.days.filter((day) => closedAt(day)).map((day) => `${md(day)}（${wd(day)}）${closedAt(day)}`).join("、")}</div>}
+          <div className="text-xs text-[var(--mute)]">灰色欄＝公休，紅色＝已核准的假，黃色＝待審核，「未對應」＝還沒在「員工」頁對應排班表。請假那天排班表上的班會劃線，要找人代班。這裡只讀取排班表，不會修改 schedule-shift。</div>
         </>
       )}
+      <ClosureEditor me={me} onSaved={r.load} />
     </>
   );
 }

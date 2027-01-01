@@ -40,6 +40,25 @@ async function setting<T>(key: string, fallback: T): Promise<T> {
   return (r?.value as T) ?? fallback;
 }
 
+// ---------- 公休日（固定每週幾＋臨時日期），存在 egson_settings 的 closures ----------
+type Closures = { weekly: number[]; dates: { date: string; note: string }[] };
+const WEEK = "日一二三四五六";
+async function getClosureSet(): Promise<Closures> {
+  let v = await setting<Partial<Closures> | string | null>("closures", null);
+  if (typeof v === "string") try { v = JSON.parse(v) as Partial<Closures>; } catch { v = null; }
+  return {
+    weekly: v && Array.isArray(v.weekly) ? v.weekly.filter((n) => Number.isInteger(n) && n >= 0 && n <= 6) : [],
+    dates: v && Array.isArray(v.dates) ? v.dates.filter((x) => x && isDate(x.date)) : [],
+  };
+}
+/** 這天公休的話回傳說明文字，否則 null */
+function closedOn(c: Closures, d: string): string | null {
+  const t = c.dates.find((x) => x.date === d);
+  if (t) return t.note ? `臨時公休・${t.note}` : "臨時公休";
+  const w = new Date(d + "T00:00:00Z").getUTCDay();
+  return c.weekly.includes(w) ? `固定公休（每週${WEEK[w]}）` : null;
+}
+
 async function managersToNotify(): Promise<Employee[]> {
   const sql = db();
   const mgrs = await sql<Employee[]>`select * from egson_employees where status = 'active' and role = 'manager'`;
@@ -296,6 +315,10 @@ async function applyLeave(ctx: Ctx, input: Record<string, unknown>) {
   const v = leaveInput(input);
   const notice = Number(await setting("leave_notice_days", 7));
   const minDate = addDays(localDate(ctx.now), notice);
+  const c = await getClosureSet();
+  let allClosed = true;
+  for (let d = v.start_date; d <= v.end_date; d = addDays(d, 1)) if (!closedOn(c, d)) { allClosed = false; break; }
+  if (allClosed) throw new AppError(v.start_date === v.end_date ? `${fmtDate(v.start_date)} 是公休日，不用請假` : "這段期間都是公休日，不用請假", 400, "closed");
   if (v.start_date < minDate)
     throw new AppError(`請假要提前 ${notice} 天申請（最早可申請 ${fmtDate(minDate)} 以後的假）。臨時請假請親自向店長說明原因，由店長幫你登記`, 400, "too_late");
   const leave = await insertLeave(me.id, v, { created_by: me.id });
@@ -376,12 +399,14 @@ async function leaveCalendar(ctx: Ctx, input: Record<string, unknown>) {
     from egson_leaves l join egson_employees e on e.id = l.employee_id
     where l.status in ('approved','pending') and e.status = 'active' and l.start_date <= ${last} and l.end_date >= ${first}
     order by l.start_date, e.name`;
-  const days: { date: string; items: { name: string; time: string | null; status: string; mine: boolean }[] }[] = [];
+  const c = await getClosureSet();
+  const days: { date: string; closed: string | null; items: { name: string; time: string | null; status: string; mine: boolean }[] }[] = [];
   for (let d = first; d <= last; d = addDays(d, 1)) {
+    const closed = closedOn(c, d);
     const items = rows.filter((r) => r.start_date <= d && r.end_date >= d).map((r) => ({
       name: r.name, time: r.start_time ? `${r.start_time.slice(0, 5)}–${r.end_time!.slice(0, 5)}` : null, status: r.status, mine: r.employee_id === me.id,
     }));
-    if (items.length) days.push({ date: d, items });
+    if (items.length || closed) days.push({ date: d, closed, items });
   }
   return { month, today: localDate(ctx.now), days };
 }
@@ -691,7 +716,8 @@ async function roster(ctx: Ctx, input: Record<string, unknown>) {
     linked: false, source: "unlinked",
     days: days.map((d) => ({ date: d, segments: daySchedule(shifts, id, d)?.segments ?? [], leave: null })),
   }));
-  return { days, today, schedule: { ...schedule, has_data: hasData }, rows: [...rows, ...extra] };
+  const c = await getClosureSet();
+  return { days, closed: days.map((d) => closedOn(c, d)), today, schedule: { ...schedule, has_data: hasData }, rows: [...rows, ...extra] };
 }
 
 // ---------- 艾格森の小約定（rules）、獎勵活動（rewards） ----------
@@ -803,6 +829,32 @@ async function saveSettings(ctx: Ctx, input: Record<string, unknown>) {
   return { leave_notice_days: days };
 }
 
+async function getClosures(ctx: Ctx) {
+  guard(ctx, "active");
+  return getClosureSet();
+}
+
+async function saveClosures(ctx: Ctx, input: Record<string, unknown>) {
+  guard(ctx, "manager");
+  const weekly = Array.isArray(input.weekly) ? input.weekly : [];
+  const w = [...new Set(weekly.map((n) => Math.round(num(n, "星期", 0, 6))))].sort();
+  if (w.length === 7) throw new AppError("不能每天都公休");
+  const raw = Array.isArray(input.dates) ? input.dates : [];
+  if (raw.length > 200) throw new AppError("臨時公休日最多 200 筆");
+  const keep = addDays(localDate(ctx.now), -90); // 90 天前的舊紀錄自動清掉
+  const map = new Map<string, string>();
+  for (const x of raw as Record<string, unknown>[]) {
+    if (!x || !isDate(x.date)) throw new AppError("臨時公休的日期不正確");
+    if ((x.date as string) < keep) continue;
+    map.set(x.date as string, str(x.note ?? "", "公休說明", 20));
+  }
+  const v: Closures = { weekly: w, dates: [...map].sort((a, b) => a[0].localeCompare(b[0])).map(([date, note]) => ({ date, note })) };
+  const sql = db();
+  await sql`insert into egson_settings (key, value) values ('closures', ${sql.json(v)})
+    on conflict (key) do update set value = excluded.value`;
+  return v;
+}
+
 async function me(ctx: Ctx) {
   const sql = db();
   const notice = Number(await setting("leave_notice_days", 7));
@@ -824,6 +876,7 @@ export const actions: Record<string, (ctx: Ctx, input: Record<string, unknown>) 
   me, register, checkIn, myAttendance, applyLeave, myLeaves, cancelLeave, listArticles, listStores,
   listLeaves, reviewLeave, createLeaveFor, listEmployees, updateEmployee, saveStore, saveShift,
   report, addManualAttendance, scheduleStatus, roster, resyncLeave, leaveCalendar, saveArticle, deleteArticle, reorderArticles, uploadArticleImage, deleteArticleImage, saveLeaveType, saveSettings,
+  getClosures, saveClosures,
 };
 
 export async function loadEmployee(lineUserId: string) {

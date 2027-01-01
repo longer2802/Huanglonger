@@ -7,7 +7,7 @@ import { Page, ErrorBox, Spinner, LEAVE_STATUS, span, md, wd, useToast, shiftMon
 type L = { id: string; type_name: string; start_date: string; end_date: string; start_time: string | null; end_time: string | null; reason: string; urgent: boolean; status: string; reviewer_name: string | null; review_note: string };
 const addDays = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 
-type Cal = { month: string; today: string; days: { date: string; items: { name: string; time: string | null; status: string; mine: boolean }[] }[] };
+type Cal = { month: string; today: string; days: { date: string; closed: string | null; items: { name: string; time: string | null; status: string; mine: boolean }[] }[] };
 
 /** 請假行事曆：大家都看得到當月每天誰請假（不顯示假別和原因） */
 function LeaveCalendar({ me, onPick, version }: { me: Me; onPick: (d: string) => void; version: number }) {
@@ -23,6 +23,8 @@ function LeaveCalendar({ me, onPick, version }: { me: Me; onPick: (d: string) =>
   const cells = [...Array(lead).fill(null), ...Array.from({ length: n }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`)];
   const itemsOf = (d: string) => cal?.days.find((x) => x.date === d)?.items ?? [];
   const selItems = sel ? itemsOf(sel) : [];
+  const closedOf = (d: string) => cal?.days.find((x) => x.date === d)?.closed ?? null;
+  const selClosed = sel ? closedOf(sel) : null;
   const minDate = addDays(me.today, me.notice);
   return (
     <div className="card space-y-2 p-3">
@@ -39,26 +41,29 @@ function LeaveCalendar({ me, onPick, version }: { me: Me; onPick: (d: string) =>
             {cells.map((d, i) => {
               if (!d) return <div key={"x" + i} />;
               const it = itemsOf(d);
+              const closed = closedOf(d);
               const active = sel === d;
               return (
-                <button key={d} onClick={() => setSel(active ? null : d)} aria-label={`${md(d)} ${it.length ? `${it.length} 人請假` : "沒有人請假"}`}
-                  className={`min-h-[58px] rounded-lg border px-0.5 py-1 text-left align-top ${active ? "border-[var(--brand)] ring-1 ring-[var(--brand)]" : "border-[var(--line)]"} ${d === me.today ? "bg-[var(--brand)]/5" : "bg-white"} ${d < me.today ? "opacity-50" : ""}`}>
+                <button key={d} onClick={() => setSel(active ? null : d)} aria-label={`${md(d)} ${closed ? "公休" : it.length ? `${it.length} 人請假` : "沒有人請假"}`}
+                  className={`min-h-[58px] rounded-lg border px-0.5 py-1 text-left align-top ${active ? "border-[var(--brand)] ring-1 ring-[var(--brand)]" : "border-[var(--line)]"} ${closed ? "bg-gray-200" : d === me.today ? "bg-[var(--brand)]/5" : "bg-white"} ${d < me.today ? "opacity-50" : ""}`}>
                   <div className={`text-center text-xs font-semibold ${d === me.today ? "text-[var(--brand)]" : ""}`}>{Number(d.slice(8))}</div>
-                  {it.slice(0, 2).map((x, k) => (
+                  {closed && <div className="mt-0.5 rounded bg-gray-500 px-0.5 text-center text-[10px] font-semibold leading-4 text-white">公休</div>}
+                  {it.slice(0, closed ? 1 : 2).map((x, k) => (
                     <div key={k} className={`mt-0.5 truncate rounded px-0.5 text-[10px] leading-4 ${x.status === "pending" ? "bg-yellow-100 text-yellow-800" : "bg-red-100 text-red-700"} ${x.mine ? "font-bold" : ""}`}>{x.name}</div>
                   ))}
-                  {it.length > 2 && <div className="text-center text-[10px] text-[var(--mute)]">+{it.length - 2}</div>}
+                  {it.length > (closed ? 1 : 2) && <div className="text-center text-[10px] text-[var(--mute)]">+{it.length - (closed ? 1 : 2)}</div>}
                 </button>
               );
             })}
           </div>
           {sel ? (
             <div className="rounded-xl bg-gray-50 p-3 text-sm">
-              <div className="font-semibold">{md(sel)}（{wd(sel)}）{selItems.length ? `${selItems.length} 人請假` : "沒有人請假"}</div>
+              <div className="font-semibold">{md(sel)}（{wd(sel)}）{selClosed ? "店休" : selItems.length ? `${selItems.length} 人請假` : "沒有人請假"}</div>
+              {selClosed && <div className="text-gray-600">{selClosed}，這天不用請假</div>}
               {selItems.map((x, k) => <div key={k}>{x.name}{x.mine ? "（我）" : ""}・{x.time ?? "全天"}{x.status === "pending" ? "・待審核" : ""}</div>)}
-              {sel >= minDate && <button className="mt-2 text-sm font-semibold text-[var(--brand)]" onClick={() => onPick(sel)}>我要請這天 →</button>}
+              {sel >= minDate && !selClosed && <button className="mt-2 text-sm font-semibold text-[var(--brand)]" onClick={() => onPick(sel)}>我要請這天 →</button>}
             </div>
-          ) : <div className="text-xs text-[var(--mute)]">點日期看當天誰請假。紅色＝已核准，黃色＝待審核。只顯示姓名，不顯示假別和原因。</div>}
+          ) : <div className="text-xs text-[var(--mute)]">點日期看當天誰請假。灰色＝公休，紅色＝已核准，黃色＝待審核。只顯示姓名，不顯示假別和原因。</div>}
         </>
       )}
     </div>

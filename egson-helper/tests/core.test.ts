@@ -43,6 +43,7 @@ let storeId = "", shiftId = "", staffId = "", mgrId = "", typeId = "";
 beforeAll(async () => {
   const a = postgres(ADMIN, { max: 1 });
   await a`truncate egson_attendance, egson_leaves, egson_employees, egson_shifts, egson_stores, egson_articles cascade`;
+  await a`delete from egson_settings where key = 'closures'`;
   await a.end();
 });
 
@@ -453,6 +454,30 @@ describe("排班表（Firebase schedule-shift）", () => {
     expect(JSON.stringify(c)).not.toMatch(/病假|事假|看牙醫|reason/);
     const other = await at("Umgr", "2027-03-06T02:00:00Z", "leaveCalendar", { month: "2027-03" });
     expect(other.days.find((d: any) => d.date === "2027-03-05").items[0].mine).toBe(false);
+  });
+  it("公休日：店長設定固定＋臨時公休，排班表與請假行事曆顯示，公休日不能請假", async () => {
+    const denied = await call("Ustaff", "saveClosures", { weekly: [1], dates: [] });
+    expect(denied.ok).toBe(false);
+    const bad = await at("Umgr", "2027-03-06T02:00:00Z", "saveClosures", { weekly: [0, 1, 2, 3, 4, 5, 6], dates: [] }).catch((e) => e);
+    expect(bad.message).toMatch(/不能每天都公休/);
+    const v = await at("Umgr", "2027-03-06T02:00:00Z", "saveClosures", {
+      weekly: [2, 2], dates: [{ date: "2027-03-20", note: "員工旅遊" }, { date: "2026-10-01", note: "太舊" }],
+    });
+    expect(v).toEqual({ weekly: [2], dates: [{ date: "2027-03-20", note: "員工旅遊" }] }); // 90 天前的自動清掉、重複星期合併
+    expect((await call("Ustaff", "getClosures")).data).toEqual(v);
+    const c = await at("Ustaff", "2027-03-06T02:00:00Z", "leaveCalendar", { month: "2027-03" });
+    expect(c.days.find((d: any) => d.date === "2027-03-09").closed).toBe("固定公休（每週二）");
+    expect(c.days.find((d: any) => d.date === "2027-03-20").closed).toBe("臨時公休・員工旅遊");
+    expect(c.days.find((d: any) => d.date === "2027-03-05").closed).toBeNull();
+    const r = await at("Umgr", "2027-03-06T02:00:00Z", "roster", { start: "2027-03-15" });
+    expect(r.closed).toEqual([null, "固定公休（每週二）", null, null, null, "臨時公休・員工旅遊", null]);
+    const no = await at("Ustaff", "2027-03-06T02:00:00Z", "applyLeave", { type_id: typeId, start_date: "2027-03-23", end_date: "2027-03-23", reason: "" }).catch((e) => e);
+    expect(no.message).toMatch(/公休日，不用請假/);
+    // 跨到非公休日的假照常可以請
+    const ok = await at("Ustaff", "2027-03-06T02:00:00Z", "applyLeave", { type_id: typeId, start_date: "2027-03-30", end_date: "2027-03-31", reason: "" });
+    expect(ok.leave.status).toBe("pending");
+    await at("Ustaff", "2027-03-06T02:00:00Z", "cancelLeave", { id: ok.leave.id });
+    await at("Umgr", "2027-03-06T02:00:00Z", "saveClosures", { weekly: [], dates: [] });
   });
   it("排班表讀不到時：打卡照常，改用固定班別判斷；報表提示讀取失敗", async () => {
     mockSchedule.fail = "讀取排班表失敗（503）";
