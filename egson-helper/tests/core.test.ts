@@ -282,7 +282,9 @@ describe("報表、制度文章、webhook 其他事件", () => {
     await webhook([{ type: "postback", replyToken: "rp", source: { userId: "Ustaff" }, postback: { data: "menu=rules" } }]);
     const msg = outbox[0].messages[0] as any;
     expect(msg.type).toBe("flex");
-    const pages = msg.contents.contents;
+    const [entry, ...pages] = msg.contents.contents;
+    expect(entry.footer.contents[0].action).toMatchObject({ type: "postback", data: "menu=sop" }); // 第一頁固定是新人培訓 SOP
+    expect(entry.footer.contents[1].action.uri).toBe("https://liff.line.me/2000000000-abcdefgh/sop");
     expect(pages.map((b: any) => b.body.contents[1].text)).toEqual(["產品 SOP", "請假規定"]); // 草稿不出現
     expect(pages[0].hero.url).toContain(`/api/img?id=${img.id}`);
     expect(pages[0].body.contents[2].text).toBe("蛋餅煎法與出餐順序"); // 備註第一行當說明
@@ -299,6 +301,25 @@ describe("報表、制度文章、webhook 其他事件", () => {
     await webhook([{ type: "postback", replyToken: "rr", source: { userId: "Ustranger" }, postback: { data: "menu=rules" } }]);
     expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
     expect(JSON.stringify(outbox[0].messages)).not.toContain("產品 SOP");
+  });
+  it("新人培訓 SOP：打字或按鈕回 7 個工作站的重點圖多頁訊息，只給已開通的夥伴", async () => {
+    outbox.length = 0;
+    await webhook([{ type: "message", replyToken: "s1", source: { userId: "Ustaff" }, message: { type: "text", text: "sop" } }]);
+    const msg = outbox[0].messages[0] as any;
+    expect(msg.type).toBe("flex");
+    const [intro, ...st] = msg.contents.contents;
+    expect(intro.body.contents[1].text).toBe("新人培訓與工作站認證");
+    expect(st.length).toBe(7);
+    expect(st[0].hero.url).toBe("https://localhost/sop/s1.jpg?v=1".replace("https://localhost", "http://localhost"));
+    expect(st[5].footer.contents[0].action).toMatchObject({ label: "第六站 培訓清單・測驗", uri: "https://liff.line.me/2000000000-abcdefgh/sop?s=6" });
+    expect(msg.altText).toContain("櫃檯區、飲料調製區、分單及包裝區");
+    outbox.length = 0;
+    await webhook([{ type: "postback", replyToken: "s2", source: { userId: "Ustaff" }, postback: { data: "menu=sop" } }]);
+    expect((outbox[0].messages[0] as any).contents.contents.length).toBe(8);
+    outbox.length = 0;
+    await webhook([{ type: "postback", replyToken: "s3", source: { userId: "Ustranger" }, postback: { data: "menu=sop" } }]);
+    expect(JSON.stringify(outbox[0].messages)).toContain("夥伴專屬");
+    expect(JSON.stringify(outbox[0].messages)).not.toContain("櫃檯區");
   });
   it("獎勵活動：選單也回多頁訊息，卡片連到獎勵活動頁；沒內容時回提示", async () => {
     const { richMenuBody } = await import("../api/_lib/richmenu");

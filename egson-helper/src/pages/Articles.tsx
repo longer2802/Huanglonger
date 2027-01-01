@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pin, X, ZoomIn, ZoomOut, ChevronDown } from "lucide-react";
 import type { Me } from "../App";
 import { api } from "../api";
-import { Page, Spinner, ErrorBox } from "../ui";
+import { Page, Spinner, ErrorBox, go } from "../ui";
 
 type Img = { id: string; w: number; h: number; url: string };
 type A = { id: string; title: string; body: string; pinned: boolean; updated_at: string; images: Img[] };
@@ -25,6 +25,13 @@ export default function Articles({ category }: { me: Me; category: "rules" | "re
   }, [category]);
   return (
     <Page title={CAT[category]}>
+      {category === "rules" && (
+        <button className="card flex w-full items-center gap-3 bg-[#2B4A36] text-left text-white" onClick={() => go("/sop")}>
+          <span className="text-3xl">📘</span>
+          <span className="flex-1"><span className="block font-bold">新人培訓 SOP</span><span className="block text-sm text-white/75">7 個工作站重點、培訓清單、小測驗</span></span>
+          <span className="text-white/70">→</span>
+        </button>
+      )}
       {err && <ErrorBox text={err} />}
       {!list ? !err && <Spinner /> : list.length === 0 ? (
         <div className="card text-center text-[var(--mute)]">店長還沒有發布{CAT[category]}內容</div>

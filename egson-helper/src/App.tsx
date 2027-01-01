@@ -9,6 +9,7 @@ import Records from "./pages/Records";
 import Articles from "./pages/Articles";
 import More from "./pages/More";
 import Admin from "./pages/Admin";
+import Sop from "./pages/Sop";
 
 export type Me = {
   lineName: string; notice: number; today: string;
@@ -67,6 +68,7 @@ export default function App() {
     case "/rewards": return <Articles {...props} category="rewards" />;
     case "/more": return <More {...props} />;
     case "/admin": return <Admin {...props} />;
+    case "/sop": return <Sop {...props} />;
     default: return <Home {...props} />;
   }
 }
