@@ -16,7 +16,7 @@ export default function StatusPill({ status, className, big }) {
   const s = STATUS[status] || STATUS.upcoming;
   const Icon = ICONS[s.icon];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border font-semibold", big ? "px-4 py-2 text-lg" : "px-3 py-1 text-sm", TONE[s.tone], className)}>
+    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border font-semibold", big ? "px-4 py-2 text-lg" : "px-3 py-1 text-sm", TONE[s.tone], className)}>
       <Icon className={big ? "h-5 w-5" : "h-4 w-4"} aria-hidden="true" />
       {s.label}
     </span>

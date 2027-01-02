@@ -46,9 +46,9 @@ export function Timeline({ events, currentId, onSelect }) {
             <span className={cn("mb-3 flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 transition", cur ? "border border-gold/50 bg-warn-soft/60" : "border border-transparent hover:bg-secondary/60")}>
               <span className="min-w-0">
                 <span className="block truncate text-lg font-semibold text-foreground">{e.label}</span>
-                <span className="block text-sm text-muted-foreground">{e.itemCount ?? e.items?.length ?? 0} 項藥物{cur ? "・目前這一次" : ""}</span>
+                <span className="block text-sm text-muted-foreground">{e.itemCount ?? e.items?.length ?? 0} 項藥物{cur && <span className="sr-only">，目前這一次</span>}</span>
               </span>
-              <StatusPill status={e.status} />
+              <StatusPill status={e.status} className="shrink-0" />
             </span>
           </>
         );
@@ -70,7 +70,7 @@ export function Timeline({ events, currentId, onSelect }) {
 export function NextDoseHero({ time, label, tomorrow, status, countdown, meds, done, total, children }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   return (
-    <section className="relative overflow-hidden rounded-2xl bg-primary p-5 text-primary-foreground shadow-card" aria-label="下一次用藥">
+    <section className="relative overflow-hidden rounded-2xl bg-[#1D5446] p-5 text-[#F8F6F1] shadow-card dark:bg-[#173F35] dark:ring-1 dark:ring-white/10" aria-label="下一次用藥">
       <span className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full border border-white/10" aria-hidden="true" />
       <span className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full border border-white/10" aria-hidden="true" />
       <div className="flex items-center justify-between gap-2">
@@ -81,7 +81,7 @@ export function NextDoseHero({ time, label, tomorrow, status, countdown, meds, d
         <>
           <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-1">
             <span className="tabular text-[52px] font-bold leading-none tracking-tight">{time}</span>
-            <span className="pb-1.5 text-xl font-medium text-primary-foreground/85">{label}{tomorrow ? "（明天）" : ""}</span>
+            <span className="pb-1.5 text-xl font-medium text-[#F8F6F1]/85">{label}{tomorrow ? "（明天）" : ""}</span>
           </div>
           {countdown && <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-base ring-1 ring-white/15"><Clock className="h-4 w-4" aria-hidden="true" />{countdown}</p>}
           {meds?.length > 0 && (
@@ -89,7 +89,7 @@ export function NextDoseHero({ time, label, tomorrow, status, countdown, meds, d
               {meds.map((m) => (
                 <li key={m.id} className="flex items-center justify-between gap-3 px-4 py-3 text-lg">
                   <span className="flex min-w-0 items-center gap-3"><span className="h-2 w-2 shrink-0 rounded-full bg-gold" aria-hidden="true" /><span className="truncate font-medium">{m.name}</span></span>
-                  <span className="shrink-0 text-base text-primary-foreground/75">{m.dose}</span>
+                  <span className="shrink-0 text-base text-[#F8F6F1]/75">{m.dose}</span>
                 </li>
               ))}
             </ul>
@@ -98,7 +98,7 @@ export function NextDoseHero({ time, label, tomorrow, status, countdown, meds, d
       )}
       {total > 0 && (
         <div className="mt-5">
-          <div className="flex items-baseline justify-between text-base"><span className="text-primary-foreground/80">今日進度</span><span className="tabular font-semibold">{done} / {total} 項・{pct}%</span></div>
+          <div className="flex items-baseline justify-between text-base"><span className="text-[#F8F6F1]/80">今日進度</span><span className="tabular font-semibold">{done} / {total} 項・{pct}%</span></div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={total} aria-label="今日已確認的藥物">
             <div className="h-full rounded-full bg-gold transition-[width]" style={{ width: `${pct}%` }} />
           </div>
