@@ -1,10 +1,16 @@
 // 藥記得後端核心：授權檢查、排程展開、分段推播、家人通知、庫存與回診提醒
 import { secrets } from "base44:runtime";
+import { getRequest } from "@tanstack/react-start/server";
 import { sendWebPush } from "@/lib/webpush.server";
 import { occurrences, stagePlan } from "@/lib/schedule";
 import { addDays, taipeiParts, todayTaipei } from "@/lib/time";
 
 const MIN = 60000;
+export const secret = (name) => secrets.get(name);
+export const origin = () => {
+  const o = getRequest()?.headers.get("origin") || "";
+  return /^https:\/\/[a-z0-9.-]+$/i.test(o) ? o : "";
+};
 export const nowIso = () => new Date().toISOString();
 const iso = (ms) => new Date(ms).toISOString();
 

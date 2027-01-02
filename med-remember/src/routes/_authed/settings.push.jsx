@@ -6,7 +6,10 @@ import InstallGuide from "@/components/InstallGuide";
 export const Route = createFileRoute("/_authed/settings/push")({
   validateSearch: (s) => ({ received: s.received ? 1 : undefined }),
   head: () => ({ meta: [{ title: "推播提醒｜藥記得" }] }),
-  component: () => {
+  component: PushSettings,
+});
+
+function PushSettings() {
     const { received } = Route.useSearch();
     return (
       <Page title="推播提醒" subtitle="每一台要收提醒的手機都要各自開啟一次" back>
@@ -15,5 +18,4 @@ export const Route = createFileRoute("/_authed/settings/push")({
         <Card><PushPanel /></Card>
       </Page>
     );
-  },
-});
+}

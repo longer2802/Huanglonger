@@ -1,23 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequest } from "@tanstack/react-start/server";
-import { secrets } from "base44:runtime";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import {
-  armClock, audit, authorize, changeInventory, first, getSettings, materialize, notifyFamily, nowIso, perDay,
+  armClock, audit, origin, secret, authorize, changeInventory, first, getSettings, materialize, notifyFamily, nowIso,
   pushToUser, recount, rescheduleFuture, rows, runDispatch, vapid,
 } from "@/lib/care.server";
+import { eventsWithItems, saveImage, syncPerDay } from "@/lib/fn-helpers.server";
 import { isAllowedPushEndpoint } from "@/lib/webpush.server";
 import { validateSchedule } from "@/lib/schedule";
 import { addDays, taipeiParts, todayTaipei, toUtcIso } from "@/lib/time";
 
 const svc = (context) => context.getBase44().asServiceRole;
-const origin = () => {
-  const o = getRequest()?.headers.get("origin") || "";
-  return /^https:\/\/[a-z0-9.-]+$/i.test(o) ? o : "";
-};
-const post = (schema) => createServerFn({ method: "POST" }).middleware([requireUser]).validator(schema);
-const get = (schema) => createServerFn({ method: "GET" }).middleware([requireUser]).validator(schema);
 const str = (n = 200) => z.string().max(n);
 const opt = (n = 200) => z.string().max(n).optional().nullable();
 const subj = { subjectId: opt(64) };
@@ -26,9 +19,9 @@ const MAX_IMG = 180000;
 const MAX_AUDIO = 700000;
 
 /* ============ 推播訂閱與測試 ============ */
-export const getPushConfig = get(z.object({}).optional()).handler(async () => ({ publicKey: secrets.get("VAPID_PUBLIC_KEY") || null }));
+export const getPushConfig = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object({}).optional()).handler(async () => ({ publicKey: secret("VAPID_PUBLIC_KEY") || null }));
 
-export const registerPush = post(z.object({ endpoint: str(1000), p256dh: str(200), auth: str(100), device_label: opt(80), platform: opt(40), standalone: z.boolean().optional() }))
+export const registerPush = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ endpoint: str(1000), p256dh: str(200), auth: str(100), device_label: opt(80), platform: opt(40), standalone: z.boolean().optional() }))
   .handler(async ({ data, context }) => {
     if (!isAllowedPushEndpoint(data.endpoint)) fail("不支援的推播服務網址");
     const db = svc(context);
@@ -42,13 +35,13 @@ export const registerPush = post(z.object({ endpoint: str(1000), p256dh: str(200
     return { id: saved.id || mine?.id };
   });
 
-export const unregisterPush = post(z.object({ endpoint: str(1000) })).handler(async ({ data, context }) => {
+export const unregisterPush = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ endpoint: str(1000) })).handler(async ({ data, context }) => {
   const db = svc(context);
   for (const s of await rows(db.entities.PushSubscription, { endpoint: data.endpoint, owner_id: context.user.id })) await db.entities.PushSubscription.update(s.id, { status: "dead", last_error: "使用者已關閉此裝置提醒" });
   return { ok: true };
 });
 
-export const sendTestPush = post(z.object({ delaySec: z.number().int().min(0).max(600) })).handler(async ({ data, context }) => {
+export const sendTestPush = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ delaySec: z.number().int().min(0).max(600) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const recent = await rows(db.entities.NotificationLog, { owner_id: uid, kind: "test", at: { $gt: new Date(Date.now() - 60000).toISOString() } });
@@ -64,7 +57,7 @@ export const sendTestPush = post(z.object({ delaySec: z.number().int().min(0).ma
   return { mode: "delay", sendAt, clock };
 });
 
-export const ackTestReceived = post(z.object({})).handler(async ({ context }) => {
+export const ackTestReceived = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({})).handler(async ({ context }) => {
   const db = context.getBase44();
   const p = await first(db.entities.UserProfile, { created_by_id: context.user.id });
   if (p) await db.entities.UserProfile.update(p.id, { test_push_received: true });
@@ -72,7 +65,7 @@ export const ackTestReceived = post(z.object({})).handler(async ({ context }) =>
 });
 
 /* ============ 啟動：展開排程、前景補送、設定定時器 ============ */
-export const bootstrap = post(z.object({})).handler(async ({ context }) => {
+export const bootstrap = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({})).handler(async ({ context }) => {
   const db = svc(context);
   const uid = context.user.id;
   if (!(await first(db.entities.NotificationSettings, { owner_id: uid }))) {
@@ -83,13 +76,13 @@ export const bootstrap = post(z.object({})).handler(async ({ context }) => {
   return { run, clock };
 });
 
-export const getNotificationSettings = get(z.object(subj)).handler(async ({ data, context }) => {
+export const getNotificationSettings = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object(subj)).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   return getSettings(db, a.ownerId);
 });
 
-export const saveNotificationSettings = post(z.object({
+export const saveNotificationSettings = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({
   stage_offsets: z.array(z.number().int().min(0).max(240)).min(1).max(6), family_after_min: z.number().int().min(1).max(480), snooze_min: z.number().int().min(5).max(60),
   hide_details_on_lock: z.boolean(), require_interaction: z.boolean(), family_alerts: z.boolean(), inventory_alerts: z.boolean(), appointment_alerts: z.boolean(),
 })).handler(async ({ data, context }) => {
@@ -113,13 +106,8 @@ const medSchema = z.object({
 });
 const imgSchema = z.string().max(MAX_IMG).regex(/^data:image\/(jpeg|png|webp);base64,/).optional().nullable();
 
-async function saveImage(db, ownerId, kind, dataUrl) {
-  if (!dataUrl) return null;
-  const rec = await db.entities.MediaFile.create({ owner_id: ownerId, kind, data_url: dataUrl, bytes: dataUrl.length });
-  return rec.id;
-}
 
-export const saveMedication = post(z.object({ ...subj, id: opt(64), med: medSchema, confirmed: z.literal(true), bag_photo: imgSchema, pill_photo: imgSchema, force_duplicate: z.boolean().optional() }))
+export const saveMedication = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, id: opt(64), med: medSchema, confirmed: z.literal(true), bag_photo: imgSchema, pill_photo: imgSchema, force_duplicate: z.boolean().optional() }))
   .handler(async ({ data, context }) => {
     const db = svc(context);
     const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
@@ -149,7 +137,7 @@ export const saveMedication = post(z.object({ ...subj, id: opt(64), med: medSche
     return { id: med.id };
   });
 
-export const setMedicationStatus = post(z.object({ ...subj, id: str(64), status: z.enum(["active", "paused", "ended"]) })).handler(async ({ data, context }) => {
+export const setMedicationStatus = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, id: str(64), status: z.enum(["active", "paused", "ended"]) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
   const med = await db.entities.Medication.get(data.id);
@@ -165,7 +153,7 @@ export const setMedicationStatus = post(z.object({ ...subj, id: str(64), status:
   return { ok: true };
 });
 
-export const getMedications = get(z.object(subj)).handler(async ({ data, context }) => {
+export const getMedications = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object(subj)).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   const meds = await rows(db.entities.Medication, { owner_id: a.ownerId }, { sort: "-created_date" });
@@ -174,7 +162,7 @@ export const getMedications = get(z.object(subj)).handler(async ({ data, context
   return { ownerId: a.ownerId, self: a.self, meds, schedules, inventory };
 });
 
-export const getMedication = get(z.object({ ...subj, id: str(64) })).handler(async ({ data, context }) => {
+export const getMedication = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object({ ...subj, id: str(64) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   const med = await db.entities.Medication.get(data.id).catch(() => null);
@@ -192,7 +180,7 @@ const schedSchema = z.object({
   dates: z.array(str(10)).max(120).optional(), times: z.array(str(5)).max(8), time_labels: z.array(str(20)).max(8).optional(), start_date: str(10), end_date: opt(10), long_term: z.boolean(), dose_amount: z.number().min(0).max(100).nullable().optional(),
 });
 
-export const saveSchedule = post(z.object({ ...subj, id: opt(64), medication_id: str(64), schedule: schedSchema })).handler(async ({ data, context }) => {
+export const saveSchedule = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, id: opt(64), medication_id: str(64), schedule: schedSchema })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
   const med = await db.entities.Medication.get(data.medication_id);
@@ -214,15 +202,8 @@ export const saveSchedule = post(z.object({ ...subj, id: opt(64), medication_id:
   return { id };
 });
 
-async function syncPerDay(db, ownerId, med) {
-  const inv = await first(db.entities.MedicationInventory, { medication_id: med.id });
-  if (!inv) return;
-  const scheds = await rows(db.entities.MedicationSchedule, { medication_id: med.id, status: "active" });
-  const pd = scheds.reduce((n, s) => n + perDay(s, med.dose_amount), 0);
-  await db.entities.MedicationInventory.update(inv.id, { per_day: Math.round(pd * 100) / 100 });
-}
 
-export const activateSchedules = post(z.object({ ...subj, ids: z.array(str(64)).min(1).max(100) })).handler(async ({ data, context }) => {
+export const activateSchedules = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, ids: z.array(str(64)).min(1).max(100) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
   let n = 0;
@@ -240,7 +221,7 @@ export const activateSchedules = post(z.object({ ...subj, ids: z.array(str(64)).
   return { activated: n, created: r.created, clock };
 });
 
-export const setScheduleStatus = post(z.object({ ...subj, id: str(64), status: z.enum(["active", "paused", "ended"]) })).handler(async ({ data, context }) => {
+export const setScheduleStatus = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, id: str(64), status: z.enum(["active", "paused", "ended"]) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
   const s = await db.entities.MedicationSchedule.get(data.id);
@@ -255,13 +236,8 @@ export const setScheduleStatus = post(z.object({ ...subj, id: str(64), status: z
 });
 
 /* ============ 首頁與事件 ============ */
-async function eventsWithItems(db, ownerId, from, to) {
-  const evs = await rows(db.entities.MedicationEvent, { owner_id: ownerId, date: { $gte: from, $lte: to }, status: { $ne: "cancelled" } }, { sort: "scheduled_at" });
-  const items = evs.length ? await rows(db.entities.MedicationEventItem, { owner_id: ownerId, event_id: { $in: evs.map((e) => e.id) } }, { limit: 2000 }) : [];
-  return evs.map((e) => ({ ...e, items: items.filter((i) => i.event_id === e.id && i.status !== "cancelled") }));
-}
 
-export const getToday = get(z.object(subj)).handler(async ({ data, context }) => {
+export const getToday = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object(subj)).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   const today = todayTaipei();
@@ -273,7 +249,7 @@ export const getToday = get(z.object(subj)).handler(async ({ data, context }) =>
   return { ownerId: a.ownerId, self: a.self, today, events, next: next || null, activeDevices: subs.length, alerts, profile };
 });
 
-export const getEvent = get(z.object({ id: str(64) })).handler(async ({ data, context }) => {
+export const getEvent = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object({ id: str(64) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const ev = await db.entities.MedicationEvent.get(data.id).catch(() => null);
   if (!ev) return null;
@@ -294,7 +270,7 @@ export const getEvent = get(z.object({ id: str(64) })).handler(async ({ data, co
   return { event: ev, items, meds, voices, logs, self: a.self, canConfirm: a.self || !!a.member?.can_confirm, profile: profile ? { display_name: profile.display_name, family_title: profile.family_title, emergency_name: profile.emergency_name, emergency_phone: profile.emergency_phone } : null };
 });
 
-export const confirmEvent = post(z.object({
+export const confirmEvent = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({
   id: str(64), action: z.enum(["all", "items", "snooze", "uncertain", "help"]), itemIds: z.array(str(64)).max(30).optional(), clientActionId: str(80), offline: z.boolean().optional(), note: opt(300),
 })).handler(async ({ data, context }) => {
   const db = svc(context);
@@ -343,7 +319,7 @@ export const confirmEvent = post(z.object({
   return { ok: true, event: await db.entities.MedicationEvent.get(ev.id) };
 });
 
-export const correctItem = post(z.object({ itemId: str(64), status: z.enum(["pending", "taken", "skipped"]), reason: str(300).min(2), clientActionId: str(80) })).handler(async ({ data, context }) => {
+export const correctItem = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ itemId: str(64), status: z.enum(["pending", "taken", "skipped"]), reason: str(300).min(2), clientActionId: str(80) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const it = await db.entities.MedicationEventItem.get(data.itemId);
   const a = await authorize(db, context.user, it.owner_id, "confirm");
@@ -359,7 +335,7 @@ export const correctItem = post(z.object({ itemId: str(64), status: z.enum(["pen
   return { ok: true };
 });
 
-export const logPrn = post(z.object({ ...subj, medicationId: str(64), note: opt(200), clientActionId: str(80) })).handler(async ({ data, context }) => {
+export const logPrn = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, medicationId: str(64), note: opt(200), clientActionId: str(80) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "confirm" : "view");
   const med = await db.entities.Medication.get(data.medicationId);
@@ -370,7 +346,7 @@ export const logPrn = post(z.object({ ...subj, medicationId: str(64), note: opt(
   return { ok: true };
 });
 
-export const getRecords = get(z.object({ ...subj, from: str(10), to: str(10) })).handler(async ({ data, context }) => {
+export const getRecords = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object({ ...subj, from: str(10), to: str(10) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   if (data.to < data.from || data.from < addDays(data.to, -400)) fail("日期範圍不正確");
@@ -383,7 +359,7 @@ export const getRecords = get(z.object({ ...subj, from: str(10), to: str(10) }))
 /* ============ 家庭照護 ============ */
 const code6 = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[b % 32]).join("");
 
-export const getFamily = get(z.object({}).optional()).handler(async ({ context }) => {
+export const getFamily = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object({}).optional()).handler(async ({ context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const group = await first(db.entities.FamilyGroup, { owner_id: uid });
@@ -414,7 +390,7 @@ export const getFamily = get(z.object({}).optional()).handler(async ({ context }
   return { group: group ? { id: group.id, name: group.name, invite_code: group.invite_code, invite_expires_at: group.invite_expires_at } : null, members, recipients };
 });
 
-export const createInvite = post(z.object({})).handler(async ({ context }) => {
+export const createInvite = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({})).handler(async ({ context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const p = await first(db.entities.UserProfile, { created_by_id: uid });
@@ -426,7 +402,7 @@ export const createInvite = post(z.object({})).handler(async ({ context }) => {
   return { code: rec.invite_code, expires: rec.invite_expires_at };
 });
 
-export const joinFamily = post(z.object({ code: str(12).min(6), relation: str(20), display_name: str(40) })).handler(async ({ data, context }) => {
+export const joinFamily = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ code: str(12).min(6), relation: str(20), display_name: str(40) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const g = await first(db.entities.FamilyGroup, { invite_code: data.code.trim().toUpperCase() });
@@ -443,7 +419,7 @@ export const joinFamily = post(z.object({ code: str(12).min(6), relation: str(20
   return { ok: true, recipient: g.owner_name };
 });
 
-export const updateMember = post(z.object({ id: str(64), can_view: z.boolean(), can_confirm: z.boolean(), can_manage: z.boolean(), can_record: z.boolean(), receive_alerts: z.boolean() })).handler(async ({ data, context }) => {
+export const updateMember = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ id: str(64), can_view: z.boolean(), can_confirm: z.boolean(), can_manage: z.boolean(), can_record: z.boolean(), receive_alerts: z.boolean() })).handler(async ({ data, context }) => {
   const db = svc(context);
   const m = await db.entities.FamilyMember.get(data.id);
   if (m.recipient_id !== context.user.id) fail("只有本人可以調整授權", 403);
@@ -453,7 +429,7 @@ export const updateMember = post(z.object({ id: str(64), can_view: z.boolean(), 
   return { ok: true };
 });
 
-export const removeMember = post(z.object({ id: str(64) })).handler(async ({ data, context }) => {
+export const removeMember = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ id: str(64) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const m = await db.entities.FamilyMember.get(data.id);
   const uid = context.user.id;
@@ -466,7 +442,7 @@ export const removeMember = post(z.object({ id: str(64) })).handler(async ({ dat
   return { ok: true };
 });
 
-export const ackAlert = post(z.object({ id: str(64), resolve: z.boolean().optional() })).handler(async ({ data, context }) => {
+export const ackAlert = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ id: str(64), resolve: z.boolean().optional() })).handler(async ({ data, context }) => {
   const db = svc(context);
   const al = await db.entities.CareAlert.get(data.id);
   const uid = context.user.id;
@@ -477,7 +453,7 @@ export const ackAlert = post(z.object({ id: str(64), resolve: z.boolean().option
   return { ok: true };
 });
 
-export const requestHelp = post(z.object({ message: opt(200) })).handler(async ({ data, context }) => {
+export const requestHelp = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ message: opt(200) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const p = await first(db.entities.UserProfile, { created_by_id: uid });
@@ -486,13 +462,13 @@ export const requestHelp = post(z.object({ message: opt(200) })).handler(async (
 });
 
 /* ============ 錄音 ============ */
-export const listRecordings = get(z.object(subj)).handler(async ({ data, context }) => {
+export const listRecordings = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object(subj)).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   return rows(db.entities.VoiceRecording, { owner_id: a.ownerId }, { sort: "-created_date", limit: 50 });
 });
 
-export const saveRecording = post(z.object({ ...subj, title: str(60).min(1), language: z.enum(["zh-TW", "nan-TW", "tts"]), slot: opt(5), audio_data: z.string().max(MAX_AUDIO).regex(/^data:audio\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i).optional().nullable(), tts_text: opt(300), duration_sec: z.number().min(0).max(60).optional(), mime: opt(60) }))
+export const saveRecording = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, title: str(60).min(1), language: z.enum(["zh-TW", "nan-TW", "tts"]), slot: opt(5), audio_data: z.string().max(MAX_AUDIO).regex(/^data:audio\/[a-z0-9.+-]+(;[a-z0-9=.+-]+)*;base64,/i).optional().nullable(), tts_text: opt(300), duration_sec: z.number().min(0).max(60).optional(), mime: opt(60) }))
   .handler(async ({ data, context }) => {
     const db = svc(context);
     const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "record" : "view");
@@ -502,7 +478,7 @@ export const saveRecording = post(z.object({ ...subj, title: str(60).min(1), lan
     return { id: rec.id };
   });
 
-export const deleteRecording = post(z.object({ id: str(64) })).handler(async ({ data, context }) => {
+export const deleteRecording = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ id: str(64) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const r = await db.entities.VoiceRecording.get(data.id);
   const uid = context.user.id;
@@ -513,7 +489,7 @@ export const deleteRecording = post(z.object({ id: str(64) })).handler(async ({ 
 });
 
 /* ============ 庫存 ============ */
-export const adjustInventory = post(z.object({ ...subj, medicationId: str(64), mode: z.enum(["refill", "count", "setup"]), quantity: z.number().min(0).max(100000), alert_days: z.array(z.number().int().min(1).max(60)).max(5).optional(), expiry_date: opt(10), next_pickup_date: opt(10) }))
+export const adjustInventory = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, medicationId: str(64), mode: z.enum(["refill", "count", "setup"]), quantity: z.number().min(0).max(100000), alert_days: z.array(z.number().int().min(1).max(60)).max(5).optional(), expiry_date: opt(10), next_pickup_date: opt(10) }))
   .handler(async ({ data, context }) => {
     const db = svc(context);
     const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
@@ -532,7 +508,7 @@ export const adjustInventory = post(z.object({ ...subj, medicationId: str(64), m
     return { ok: true };
   });
 
-export const getInventory = get(z.object(subj)).handler(async ({ data, context }) => {
+export const getInventory = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object(subj)).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   const meds = await rows(db.entities.Medication, { owner_id: a.ownerId, status: { $ne: "ended" } });
@@ -543,7 +519,7 @@ export const getInventory = get(z.object(subj)).handler(async ({ data, context }
 
 /* ============ 回診 ============ */
 const apptSchema = z.object({ kind: z.enum(["visit", "pickup"]), hospital: opt(80), department: opt(40), doctor: opt(40), date: str(10), time: opt(5), ticket_no: opt(20), notes: opt(500), pickup_date: opt(10) });
-export const saveAppointment = post(z.object({ ...subj, id: opt(64), appt: apptSchema })).handler(async ({ data, context }) => {
+export const saveAppointment = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, id: opt(64), appt: apptSchema })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
   const t = data.appt.time || "09:00";
@@ -559,7 +535,7 @@ export const saveAppointment = post(z.object({ ...subj, id: opt(64), appt: apptS
   await armClock(db, a.ownerId, origin());
   return { id };
 });
-export const deleteAppointment = post(z.object({ ...subj, id: str(64) })).handler(async ({ data, context }) => {
+export const deleteAppointment = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ ...subj, id: str(64) })).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, data.subjectId ? "manage" : "view");
   const ap = await db.entities.Appointment.get(data.id);
@@ -568,7 +544,7 @@ export const deleteAppointment = post(z.object({ ...subj, id: str(64) })).handle
   await audit(db, { subject: a.ownerId, actor: a.actor, action: "appointment_cancel", targetType: "Appointment", targetId: ap.id });
   return { ok: true };
 });
-export const getAppointments = get(z.object(subj)).handler(async ({ data, context }) => {
+export const getAppointments = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object(subj)).handler(async ({ data, context }) => {
   const db = svc(context);
   const a = await authorize(db, context.user, data.subjectId, "view");
   return rows(db.entities.Appointment, { owner_id: a.ownerId, status: "scheduled", date: { $gte: addDays(todayTaipei(), -30) } }, { sort: "date" });
@@ -576,7 +552,7 @@ export const getAppointments = get(z.object(subj)).handler(async ({ data, contex
 
 /* ============ 個資：下載與刪除 ============ */
 const OWNED = ["Medication", "MedicationSchedule", "MedicationEvent", "MedicationEventItem", "MedicationLog", "PushSubscription", "NotificationQueue", "NotificationLog", "MedicationInventory", "InventoryTransaction", "Appointment", "NotificationSettings", "MediaFile"];
-export const exportMyData = post(z.object({})).handler(async ({ context }) => {
+export const exportMyData = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({})).handler(async ({ context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const out = { exported_at: nowIso(), note: "藥記得個人資料匯出（照片與錄音為 data URL）" };
@@ -589,7 +565,7 @@ export const exportMyData = post(z.object({})).handler(async ({ context }) => {
   return out;
 });
 
-export const deleteMyData = post(z.object({ confirm: z.literal("刪除我的資料") })).handler(async ({ context }) => {
+export const deleteMyData = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({ confirm: z.literal("刪除我的資料") })).handler(async ({ context }) => {
   const db = svc(context);
   const uid = context.user.id;
   let n = 0;
@@ -603,7 +579,7 @@ export const deleteMyData = post(z.object({ confirm: z.literal("刪除我的資�
 });
 
 /* ============ 診斷 ============ */
-export const getDiagnostics = get(z.object({}).optional()).handler(async ({ context }) => {
+export const getDiagnostics = createServerFn({ method: "GET" }).middleware([requireUser]).validator(z.object({}).optional()).handler(async ({ context }) => {
   const db = svc(context);
   const uid = context.user.id;
   const isAdmin = context.user.role === "admin";
@@ -612,9 +588,9 @@ export const getDiagnostics = get(z.object({}).optional()).handler(async ({ cont
   const lastRun = await first(db.entities.AuditLog, { action: "dispatch_run" }, { sort: "-at" });
   const lastClock = await first(db.entities.AuditLog, { action: "clock_tick" }, { sort: "-at" });
   const p = await first(db.entities.UserProfile, { created_by_id: uid });
-  const cronKey = secrets.get("CRON_KEY");
+  const cronKey = secret("CRON_KEY");
   return {
-    vapid: !!vapid(), cron: !!cronKey, line: !!(secrets.get("LINE_CHANNEL_SECRET") && secrets.get("LINE_CHANNEL_ACCESS_TOKEN")),
+    vapid: !!vapid(), cron: !!cronKey, line: !!(secret("LINE_CHANNEL_SECRET") && secret("LINE_CHANNEL_ACCESS_TOKEN")),
     subs: subs.map(({ id, device_label, platform, standalone, status, last_success_at, last_error, last_status, fail_count, updated_date }) => ({ id, device_label, platform, standalone, status, last_success_at, last_error, last_status, fail_count, updated_date })),
     logs: logs.map(({ kind, status, http_status, error, title, at, stage }) => ({ kind, status, http_status, error, title, at, stage })),
     lastRun: lastRun ? { at: lastRun.at, detail: lastRun.detail } : null, lastClock: lastClock ? { at: lastClock.at, detail: lastClock.detail } : null,
