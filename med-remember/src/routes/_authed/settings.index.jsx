@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { Activity, Bell, ChevronRight, Download, LogOut, Trash2 } from "lucide-react";
+import { Activity, Bell, CalendarPlus, ChevronRight, Download, LogOut, Music2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import Page, { Card } from "@/components/Page";
 import { Switch } from "@/components/ui/switch";
@@ -46,6 +46,8 @@ function Settings() {
     <Page title="設定">
       <div className="space-y-4">
         <Link to="/settings/push" className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border/80 bg-card shadow-card px-5 text-lg font-bold"><Bell className="h-7 w-7 text-primary" /><span className="flex-1">推播提醒與測試通知</span><ChevronRight /></Link>
+        <Link to="/settings/sound" className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border/80 bg-card shadow-card px-5 text-lg font-bold"><Music2 className="h-7 w-7 text-primary" /><span className="flex-1">提醒音效</span><ChevronRight /></Link>
+        <Link to="/settings/calendar" className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border/80 bg-card shadow-card px-5 text-lg font-bold"><CalendarPlus className="h-7 w-7 text-primary" /><span className="flex-1">加入手機行事曆</span><ChevronRight /></Link>
         <Link to="/diagnostics" className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border/80 bg-card shadow-card px-5 text-lg font-bold"><Activity className="h-7 w-7 text-primary" /><span className="flex-1">系統診斷中心</span><ChevronRight /></Link>
         <Card>
           <h2 className="mb-1 text-xl font-bold">外觀</h2>

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import {
   armClock, audit, origin, secret, authorize, changeInventory, first, getSettings, materialize, notifyFamily, nowIso,
-  pushToUser, recount, rescheduleFuture, rows, runDispatch, vapid,
+  pushToUser, recount, rescheduleFuture, rows, runDispatch, vapid, calSig,
 } from "@/lib/care.server";
 import { eventsWithItems, saveImage, syncPerDay } from "@/lib/fn-helpers.server";
 import { isAllowedPushEndpoint } from "@/lib/webpush.server";
@@ -596,4 +596,12 @@ export const getDiagnostics = createServerFn({ method: "GET" }).middleware([requ
     lastRun: lastRun ? { at: lastRun.at, detail: lastRun.detail } : null, lastClock: lastClock ? { at: lastClock.at, detail: lastClock.detail } : null,
     testReceived: !!p?.test_push_received, isAdmin, cronUrl: isAdmin && cronKey && origin() ? `${origin()}/api/public-routes/dispatch?key=${encodeURIComponent(cronKey)}` : null,
   };
+});
+
+export const calendarLink = createServerFn({ method: "POST" }).middleware([requireUser]).validator(z.object({})).handler(async ({ context }) => {
+  const uid = context.user.id;
+  const exp = Date.now() + 15 * 60000;
+  const sig = await calSig(uid, exp);
+  if (!sig) fail("行事曆匯出尚未設定完成");
+  return { path: `/api/public-routes/calendar?u=${encodeURIComponent(uid)}&e=${exp}&s=${sig}` };
 });

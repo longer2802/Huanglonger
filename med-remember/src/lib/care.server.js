@@ -11,6 +11,14 @@ export const origin = () => {
   const o = getRequest()?.headers.get("origin") || "";
   return /^https:\/\/[a-z0-9.-]+$/i.test(o) ? o : "";
 };
+/** 行事曆匯出連結的簽章（HMAC-SHA256，金鑰只在後端） */
+export async function calSig(uid, exp) {
+  const k = secrets.get("CRON_KEY");
+  if (!k) return "";
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(`cal:${k}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`cal|${uid}|${exp}`)));
+  return btoa(String.fromCharCode(...sig)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 export const nowIso = () => new Date().toISOString();
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -194,7 +202,7 @@ function reminderPayload(ev, items, profile, settings, stage) {
     body: first
       ? `${who}${greet}，請查看 ${ev.time} 的用藥資訊（共 ${pending.length} 項${names}），並確認是否已經服用。`
       : `${ev.time} 的用藥還有 ${pending.length} 項尚未確認${names}，請打開確認用藥狀況。`,
-    url: `/event/${ev.id}`, tag: `ev-${ev.id}`, id: ev.id, kind: "reminder", requireInteraction: settings.require_interaction !== false,
+    url: `/event/${ev.id}?ring=1`, tag: `ev-${ev.id}`, id: ev.id, kind: "reminder", requireInteraction: settings.require_interaction !== false,
   };
 }
 

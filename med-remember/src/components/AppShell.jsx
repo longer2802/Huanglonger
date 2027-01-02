@@ -6,6 +6,7 @@ import { BellRing, ClipboardList, Home, Pill, Phone, Settings, Users, WifiOff } 
 import { bootstrap } from "@/lib/server-fns";
 import { registerSW, swStatus } from "@/lib/push-client";
 import { useOnline, useProfile } from "@/lib/hooks";
+import { playTone, unlockAudio } from "@/lib/tones";
 
 const FULL = [
   { to: "/home", label: "首頁", icon: Home },
@@ -50,10 +51,15 @@ export default function AppShell({ children }) {
     const t = setInterval(() => document.visibilityState === "visible" && tick(), 120000);
     const onMsg = (ev) => {
       if (ev.data?.type === "open" && ev.data.url) window.location.assign(ev.data.url);
-      if (ev.data?.type === "push-received") qc.invalidateQueries();
+      if (ev.data?.type === "push-received") {
+        qc.invalidateQueries();
+        if (ev.data.kind === "reminder" || ev.data.kind === "test") playTone();
+      }
     };
     navigator.serviceWorker?.addEventListener("message", onMsg);
-    return () => { clearInterval(t); navigator.serviceWorker?.removeEventListener("message", onMsg); };
+    // iPhone 要使用者先碰過畫面才能發聲：第一次觸碰時解鎖 App 內提醒音效
+    window.addEventListener("pointerdown", unlockAudio, { once: true });
+    return () => { clearInterval(t); navigator.serviceWorker?.removeEventListener("message", onMsg); window.removeEventListener("pointerdown", unlockAudio); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tabs = profile?.elder_mode ? ELDER : FULL;

@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { CheckCircle2, Clock3, HelpCircle, ListChecks, Phone, Pill } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BellRing, CheckCircle2, Clock3, HelpCircle, ListChecks, Phone, Pill } from "lucide-react";
 import { toast } from "sonner";
 import Page, { Card } from "@/components/Page";
 import BigButton from "@/components/BigButton";
@@ -14,9 +14,10 @@ import { confirmEvent, getEvent, requestHelp } from "@/lib/server-fns";
 import { actionId, useFn, useOnline } from "@/lib/hooks";
 import { fmtDate, fmtDateTime, fmtTime } from "@/lib/time";
 import { LOGTXT } from "@/lib/labels";
+import { getTonePref, playTone, unlockAudio } from "@/lib/tones";
 
 export const Route = createFileRoute("/_authed/event/$id")({
-  validateSearch: (s) => ({ play: s.play ? 1 : undefined }),
+  validateSearch: (s) => ({ play: s.play ? 1 : undefined, ring: s.ring ? 1 : undefined }),
   head: () => ({ meta: [{ title: "本次用藥｜藥記得" }] }),
   component: EventPage,
 });
@@ -25,7 +26,13 @@ const MEAL = { before: "飯前", after: "飯後", with: "隨餐", bedtime: "睡�
 
 function EventPage() {
   const { id } = Route.useParams();
-  const { play } = Route.useSearch();
+  const { play, ring } = Route.useSearch();
+  const [ringBlocked, setRingBlocked] = useState(false);
+  // 從通知點進來：嘗試播放這台裝置選的提醒音；手機擋下自動播放時改顯示按鈕
+  useEffect(() => {
+    if (!ring || getTonePref().id === "none") return;
+    playTone().then((ok) => setRingBlocked(!ok));
+  }, [ring]);
   const q = useFn(getEvent, ["event", id], { id });
   const confirm = useServerFn(confirmEvent), help = useServerFn(requestHelp);
   const qc = useQueryClient();
@@ -61,6 +68,11 @@ function EventPage() {
         </Card>
       )}
       {ev.status === "uncertain" && <Card className="mb-4 border-care/40 bg-care-soft"><p className="text-lg font-bold text-care-strong">已標記「不確定有沒有吃」，系統已停止催促並通知家人。請核對藥盒或聯絡家人、醫師或藥師，不要自行補吃。</p></Card>}
+      {ringBlocked && !closed && (
+        <button type="button" onClick={() => { unlockAudio(); playTone().then((ok) => setRingBlocked(!ok)); }} className="mb-4 flex min-h-[60px] w-full items-center justify-center gap-2 rounded-2xl bg-warn-soft text-lg font-bold text-warn-strong">
+          <BellRing className="h-6 w-6" />播放提醒音
+        </button>
+      )}
       {voices.length > 0 && <div className="mb-4 space-y-2">{voices.map((v) => <VoicePlay key={v.id} rec={v} autoFocus={!!play} />)}</div>}
 
       <div className="space-y-3">
