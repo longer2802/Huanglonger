@@ -1,0 +1,94 @@
+{
+  "name": "FamilyMember",
+  "type": "object",
+  "properties": {
+    "group_id": {
+      "type": "string"
+    },
+    "recipient_id": {
+      "type": "string",
+      "description": "被照護者 user id"
+    },
+    "recipient_name": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "照護者 user id"
+    },
+    "display_name": {
+      "type": "string"
+    },
+    "relation": {
+      "type": "string"
+    },
+    "can_view": {
+      "type": "boolean",
+      "default": true
+    },
+    "can_confirm": {
+      "type": "boolean",
+      "default": false
+    },
+    "can_manage": {
+      "type": "boolean",
+      "default": false
+    },
+    "can_record": {
+      "type": "boolean",
+      "default": true
+    },
+    "receive_alerts": {
+      "type": "boolean",
+      "default": true
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "removed"
+      ],
+      "default": "active",
+      "enumColors": [
+        "green",
+        "gray"
+      ]
+    },
+    "joined_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "group_id",
+    "recipient_id",
+    "user_id"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.user_id": "{{user.id}}"
+        },
+        {
+          "data.recipient_id": "{{user.id}}"
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

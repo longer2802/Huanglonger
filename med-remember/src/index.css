@@ -1,0 +1,118 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 43 45% 96%;
+    --foreground: 166 23% 18%;
+    --card: 0 0% 100%;
+    --card-foreground: 166 23% 18%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 166 23% 18%;
+    --primary: 165 52% 32%;
+    --primary-foreground: 43 45% 98%;
+    --secondary: 152 43% 93%;
+    --secondary-foreground: 165 52% 22%;
+    --muted: 40 20% 92%;
+    --muted-foreground: 166 12% 34%;
+    --accent: 152 43% 93%;
+    --accent-foreground: 165 52% 22%;
+    --destructive: 0 54% 54%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 40 18% 84%;
+    --input: 40 18% 78%;
+    --ring: 165 52% 32%;
+    --ok: 152 55% 30%;
+    --ok-soft: 152 43% 91%;
+    --warn: 27 87% 67%;
+    --warn-strong: 24 75% 36%;
+    --warn-soft: 30 90% 92%;
+    --danger: 0 54% 54%;
+    --danger-strong: 0 56% 40%;
+    --danger-soft: 0 70% 95%;
+    --care: 268 38% 50%;
+    --care-strong: 268 40% 38%;
+    --care-soft: 268 60% 95%;
+    --idle: 166 8% 45%;
+    --idle-soft: 40 14% 91%;
+    --chart-1: 165 52% 32%;
+    --chart-2: 27 87% 60%;
+    --chart-3: 0 54% 54%;
+    --chart-4: 268 38% 50%;
+    --chart-5: 166 8% 60%;
+    --radius: 1.25rem;
+    --font-heading: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif;
+    --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Noto Sans TC", "PingFang TC", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sidebar-background: 43 45% 96%;
+    --sidebar-foreground: 166 23% 18%;
+    --sidebar-primary: 165 52% 32%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 152 43% 93%;
+    --sidebar-accent-foreground: 165 52% 22%;
+    --sidebar-border: 40 18% 84%;
+    --sidebar-ring: 165 52% 32%;
+  }
+  .dark {
+    --background: 166 22% 9%;
+    --foreground: 43 30% 94%;
+    --card: 166 20% 13%;
+    --card-foreground: 43 30% 94%;
+    --popover: 166 20% 13%;
+    --popover-foreground: 43 30% 94%;
+    --primary: 160 45% 52%;
+    --primary-foreground: 166 30% 8%;
+    --secondary: 165 25% 20%;
+    --secondary-foreground: 152 43% 90%;
+    --muted: 166 14% 18%;
+    --muted-foreground: 160 10% 72%;
+    --accent: 165 25% 20%;
+    --accent-foreground: 152 43% 90%;
+    --destructive: 0 62% 62%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 166 12% 26%;
+    --input: 166 12% 32%;
+    --ring: 160 45% 52%;
+    --ok: 152 50% 58%;
+    --ok-soft: 152 30% 17%;
+    --warn: 27 87% 67%;
+    --warn-strong: 30 90% 72%;
+    --warn-soft: 27 35% 18%;
+    --danger: 0 62% 62%;
+    --danger-strong: 0 75% 74%;
+    --danger-soft: 0 30% 18%;
+    --care: 268 45% 70%;
+    --care-strong: 268 60% 80%;
+    --care-soft: 268 20% 20%;
+    --idle: 160 6% 62%;
+    --idle-soft: 166 10% 17%;
+    --chart-1: 160 45% 52%;
+    --chart-2: 27 87% 67%;
+    --chart-3: 0 62% 62%;
+    --chart-4: 268 45% 70%;
+    --chart-5: 160 6% 55%;
+    --sidebar-background: 166 22% 9%;
+    --sidebar-foreground: 43 30% 94%;
+    --sidebar-primary: 160 45% 52%;
+    --sidebar-primary-foreground: 166 30% 8%;
+    --sidebar-accent: 165 25% 20%;
+    --sidebar-accent-foreground: 152 43% 90%;
+    --sidebar-border: 166 12% 26%;
+    --sidebar-ring: 160 45% 52%;
+  }
+  * { @apply border-border; }
+  html { -webkit-text-size-adjust: 100%; }
+  html.elder { font-size: 20px; }
+  body { @apply bg-background text-foreground font-body antialiased; }
+  h1, h2, h3 { @apply font-heading; }
+  :focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+}
+
+@layer utilities {
+  .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem); }
+  .pt-safe { padding-top: env(safe-area-inset-top); }
+  .tabular { font-variant-numeric: tabular-nums; }
+}

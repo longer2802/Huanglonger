@@ -1,0 +1,118 @@
+{
+  "name": "MedicationEvent",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "event_key": {
+      "type": "string",
+      "description": "唯一鍵 owner:date:time"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "time": {
+      "type": "string"
+    },
+    "label": {
+      "type": "string"
+    },
+    "scheduled_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "upcoming",
+        "waiting",
+        "partial",
+        "overdue",
+        "confirmed",
+        "uncertain",
+        "help",
+        "skipped",
+        "cancelled"
+      ],
+      "default": "upcoming",
+      "enumColors": [
+        "gray",
+        "yellow",
+        "yellow",
+        "red",
+        "green",
+        "purple",
+        "purple",
+        "gray",
+        "gray"
+      ]
+    },
+    "reminder_stage": {
+      "type": "number",
+      "default": 0
+    },
+    "next_notify_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "snooze_count": {
+      "type": "number",
+      "default": 0
+    },
+    "item_count": {
+      "type": "number",
+      "default": 0
+    },
+    "done_count": {
+      "type": "number",
+      "default": 0
+    },
+    "confirmed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "confirmed_by": {
+      "type": "string"
+    },
+    "confirmed_by_name": {
+      "type": "string"
+    },
+    "family_notified": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "owner_id",
+    "event_key",
+    "date",
+    "time",
+    "scheduled_at"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

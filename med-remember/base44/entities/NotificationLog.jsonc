@@ -1,0 +1,86 @@
+{
+  "name": "NotificationLog",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string"
+    },
+    "event_id": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "number"
+    },
+    "subscription_id": {
+      "type": "string"
+    },
+    "channel": {
+      "type": "string",
+      "enum": [
+        "webpush",
+        "line"
+      ],
+      "default": "webpush"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "sent",
+        "failed",
+        "gone",
+        "skipped"
+      ],
+      "default": "sent",
+      "enumColors": [
+        "green",
+        "red",
+        "gray",
+        "gray"
+      ]
+    },
+    "http_status": {
+      "type": "number"
+    },
+    "error": {
+      "type": "string"
+    },
+    "dedupe_key": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "owner_id",
+    "kind",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "name": "MedicationEventItem",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "event_id": {
+      "type": "string"
+    },
+    "item_key": {
+      "type": "string",
+      "description": "唯一鍵 event_key:schedule_id"
+    },
+    "medication_id": {
+      "type": "string"
+    },
+    "schedule_id": {
+      "type": "string"
+    },
+    "med_name": {
+      "type": "string"
+    },
+    "dose_text": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "taken",
+        "skipped",
+        "uncertain",
+        "cancelled"
+      ],
+      "default": "pending",
+      "enumColors": [
+        "gray",
+        "green",
+        "gray",
+        "purple",
+        "gray"
+      ]
+    },
+    "taken_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "taken_by": {
+      "type": "string"
+    },
+    "taken_by_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner_id",
+    "event_id",
+    "item_key"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "藥記得 MedRemember",
+  "short_name": "藥記得",
+  "description": "記得吃藥，也記得有人牽掛你。長輩與家人的吃藥提醒與照護紀錄。",
+  "lang": "zh-Hant-TW",
+  "start_url": "/home?source=pwa",
+  "scope": "/",
+  "id": "/home",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF8F3",
+  "theme_color": "#287D68",
+  "categories": ["health", "medical", "lifestyle"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

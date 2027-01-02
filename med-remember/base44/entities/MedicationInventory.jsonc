@@ -1,0 +1,74 @@
+{
+  "name": "MedicationInventory",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "medication_id": {
+      "type": "string"
+    },
+    "initial_quantity": {
+      "type": "number"
+    },
+    "quantity_left": {
+      "type": "number"
+    },
+    "taken_total": {
+      "type": "number",
+      "default": 0
+    },
+    "per_day": {
+      "type": "number"
+    },
+    "alert_days": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "last_alert_level": {
+      "type": "number"
+    },
+    "refill_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "expiry_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "next_pickup_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "last_count_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "owner_id",
+    "medication_id"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

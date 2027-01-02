@@ -1,0 +1,117 @@
+{
+  "name": "UserProfile",
+  "type": "object",
+  "properties": {
+    "display_name": {
+      "type": "string",
+      "description": "姓名或暱稱"
+    },
+    "avatar": {
+      "type": "string",
+      "description": "頭像（emoji 或小圖 data URL）"
+    },
+    "family_title": {
+      "type": "string",
+      "description": "家人稱謂，如爸爸"
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "zh-TW",
+        "nan-TW",
+        "en"
+      ],
+      "default": "zh-TW"
+    },
+    "role": {
+      "type": "string",
+      "enum": [
+        "self",
+        "caregiver",
+        "member"
+      ],
+      "default": "self"
+    },
+    "emergency_name": {
+      "type": "string"
+    },
+    "emergency_phone": {
+      "type": "string"
+    },
+    "wake_time": {
+      "type": "string",
+      "default": "07:00"
+    },
+    "breakfast_time": {
+      "type": "string",
+      "default": "08:00"
+    },
+    "lunch_time": {
+      "type": "string",
+      "default": "12:30"
+    },
+    "dinner_time": {
+      "type": "string",
+      "default": "18:30"
+    },
+    "sleep_time": {
+      "type": "string",
+      "default": "22:00"
+    },
+    "elder_mode": {
+      "type": "boolean",
+      "default": false
+    },
+    "theme": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark",
+        "system"
+      ],
+      "default": "system"
+    },
+    "font_scale": {
+      "type": "number",
+      "default": 1
+    },
+    "onboarding_done": {
+      "type": "boolean",
+      "default": false
+    },
+    "install_guide_seen": {
+      "type": "boolean",
+      "default": false
+    },
+    "backup_alarm_ack": {
+      "type": "boolean",
+      "default": false
+    },
+    "test_push_received": {
+      "type": "boolean",
+      "default": false
+    },
+    "timezone": {
+      "type": "string",
+      "default": "Asia/Taipei"
+    },
+    "ocr_consent": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "display_name"
+  ],
+  "rls": {
+    "read": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "created_by_id": "{{user.id}}"
+    }
+  }
+}

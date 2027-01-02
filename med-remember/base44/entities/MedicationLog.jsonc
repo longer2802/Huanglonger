@@ -1,0 +1,83 @@
+{
+  "name": "MedicationLog",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "event_id": {
+      "type": "string"
+    },
+    "item_id": {
+      "type": "string"
+    },
+    "medication_id": {
+      "type": "string"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "taken",
+        "partial",
+        "skipped",
+        "uncertain",
+        "snooze",
+        "help",
+        "correct",
+        "family_confirm",
+        "prn_taken"
+      ]
+    },
+    "before_status": {
+      "type": "string"
+    },
+    "after_status": {
+      "type": "string"
+    },
+    "note": {
+      "type": "string"
+    },
+    "actor_id": {
+      "type": "string"
+    },
+    "actor_name": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "client_action_id": {
+      "type": "string"
+    },
+    "offline": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "owner_id",
+    "action",
+    "at"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

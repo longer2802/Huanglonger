@@ -1,0 +1,94 @@
+{
+  "name": "CareAlert",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string",
+      "description": "被照護者"
+    },
+    "owner_name": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "missed",
+        "uncertain",
+        "help",
+        "low_stock",
+        "appointment"
+      ]
+    },
+    "event_id": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "recipients": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "ack",
+        "resolved"
+      ],
+      "default": "open",
+      "enumColors": [
+        "red",
+        "yellow",
+        "green"
+      ]
+    },
+    "ack_by": {
+      "type": "string"
+    },
+    "ack_by_name": {
+      "type": "string"
+    },
+    "ack_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "dedupe_key": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner_id",
+    "type",
+    "message"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_id": "{{user.id}}"
+        },
+        {
+          "data.recipients": "{{user.id}}"
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

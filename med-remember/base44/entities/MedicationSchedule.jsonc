@@ -1,0 +1,120 @@
+{
+  "name": "MedicationSchedule",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "medication_id": {
+      "type": "string"
+    },
+    "pattern": {
+      "type": "string",
+      "enum": [
+        "daily",
+        "weekdays",
+        "interval",
+        "dates",
+        "prn"
+      ],
+      "default": "daily"
+    },
+    "weekdays": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "interval_days": {
+      "type": "number"
+    },
+    "dates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "times": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "time_labels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "long_term": {
+      "type": "boolean",
+      "default": false
+    },
+    "dose_amount": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "paused",
+        "ended"
+      ],
+      "default": "active",
+      "enumColors": [
+        "green",
+        "yellow",
+        "gray"
+      ]
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "activated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "materialized_until": {
+      "type": "string",
+      "format": "date"
+    },
+    "version": {
+      "type": "number",
+      "default": 1
+    }
+  },
+  "required": [
+    "owner_id",
+    "medication_id",
+    "pattern"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

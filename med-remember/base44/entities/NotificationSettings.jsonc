@@ -1,0 +1,70 @@
+{
+  "name": "NotificationSettings",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "stage_offsets": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "family_after_min": {
+      "type": "number",
+      "default": 30
+    },
+    "snooze_min": {
+      "type": "number",
+      "default": 10
+    },
+    "hide_details_on_lock": {
+      "type": "boolean",
+      "default": true
+    },
+    "require_interaction": {
+      "type": "boolean",
+      "default": true
+    },
+    "family_alerts": {
+      "type": "boolean",
+      "default": true
+    },
+    "inventory_alerts": {
+      "type": "boolean",
+      "default": true
+    },
+    "appointment_alerts": {
+      "type": "boolean",
+      "default": true
+    },
+    "line_enabled": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "owner_id"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "name": "MediaFile",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "bag",
+        "pill",
+        "avatar"
+      ]
+    },
+    "data_url": {
+      "type": "string",
+      "description": "壓縮後 JPEG（約 60KB 以內）"
+    },
+    "width": {
+      "type": "number"
+    },
+    "height": {
+      "type": "number"
+    },
+    "bytes": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "owner_id",
+    "kind",
+    "data_url"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

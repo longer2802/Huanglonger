@@ -1,0 +1,78 @@
+{
+  "name": "PushSubscription",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "endpoint": {
+      "type": "string"
+    },
+    "p256dh": {
+      "type": "string"
+    },
+    "auth": {
+      "type": "string"
+    },
+    "device_label": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "standalone": {
+      "type": "boolean",
+      "default": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "dead"
+      ],
+      "default": "active",
+      "enumColors": [
+        "green",
+        "gray"
+      ]
+    },
+    "fail_count": {
+      "type": "number",
+      "default": 0
+    },
+    "last_success_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "last_error": {
+      "type": "string"
+    },
+    "last_status": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "owner_id",
+    "endpoint"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

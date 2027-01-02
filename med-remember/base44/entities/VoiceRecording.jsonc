@@ -1,0 +1,76 @@
+{
+  "name": "VoiceRecording",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string",
+      "description": "被照護者"
+    },
+    "recorder_id": {
+      "type": "string"
+    },
+    "recorder_name": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "zh-TW",
+        "nan-TW",
+        "tts"
+      ],
+      "default": "zh-TW"
+    },
+    "slot": {
+      "type": "string",
+      "description": "指定播放時段，如 08:00 或 all"
+    },
+    "audio_data": {
+      "type": "string",
+      "description": "壓縮後音檔 data URL（限 45 秒）"
+    },
+    "tts_text": {
+      "type": "string"
+    },
+    "duration_sec": {
+      "type": "number"
+    },
+    "mime": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner_id",
+    "title"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_id": "{{user.id}}"
+        },
+        {
+          "data.recorder_id": "{{user.id}}"
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

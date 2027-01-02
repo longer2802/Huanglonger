@@ -1,0 +1,96 @@
+{
+  "name": "Appointment",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "visit",
+        "pickup"
+      ],
+      "default": "visit"
+    },
+    "hospital": {
+      "type": "string"
+    },
+    "department": {
+      "type": "string"
+    },
+    "doctor": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "time": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ticket_no": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "pickup_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "remind_day_before_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "remind_same_day_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "reminded_day_before": {
+      "type": "boolean",
+      "default": false
+    },
+    "reminded_same_day": {
+      "type": "boolean",
+      "default": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "scheduled",
+        "done",
+        "cancelled"
+      ],
+      "default": "scheduled"
+    }
+  },
+  "required": [
+    "owner_id",
+    "date"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

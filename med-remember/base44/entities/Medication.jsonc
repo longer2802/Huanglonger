@@ -1,0 +1,145 @@
+{
+  "name": "Medication",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "description": "中文藥名"
+    },
+    "english_name": {
+      "type": "string"
+    },
+    "strength": {
+      "type": "string",
+      "description": "規格"
+    },
+    "hospital": {
+      "type": "string"
+    },
+    "prescribed_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "dose_amount": {
+      "type": "number"
+    },
+    "dose_unit": {
+      "type": "string",
+      "default": "顆"
+    },
+    "frequency_text": {
+      "type": "string"
+    },
+    "meal_relation": {
+      "type": "string",
+      "enum": [
+        "before",
+        "after",
+        "with",
+        "bedtime",
+        "any",
+        "unknown"
+      ],
+      "default": "unknown"
+    },
+    "days": {
+      "type": "number"
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "total_quantity": {
+      "type": "number"
+    },
+    "instructions": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "string"
+    },
+    "family_note": {
+      "type": "string"
+    },
+    "bag_photo_id": {
+      "type": "string"
+    },
+    "pill_photo_id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "ocr"
+      ],
+      "default": "manual"
+    },
+    "uncertain_fields": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "confirmed": {
+      "type": "boolean",
+      "default": false
+    },
+    "confirmed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "prn": {
+      "type": "boolean",
+      "default": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "paused",
+        "ended"
+      ],
+      "default": "active",
+      "enumColors": [
+        "green",
+        "yellow",
+        "gray"
+      ]
+    },
+    "created_by_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "owner_id",
+    "name"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

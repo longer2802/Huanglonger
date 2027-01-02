@@ -1,0 +1,67 @@
+{
+  "name": "InventoryTransaction",
+  "type": "object",
+  "properties": {
+    "owner_id": {
+      "type": "string"
+    },
+    "inventory_id": {
+      "type": "string"
+    },
+    "medication_id": {
+      "type": "string"
+    },
+    "change": {
+      "type": "number"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "initial",
+        "taken",
+        "refill",
+        "count",
+        "correct"
+      ]
+    },
+    "note": {
+      "type": "string"
+    },
+    "ref_key": {
+      "type": "string",
+      "description": "冪等鍵"
+    },
+    "actor_name": {
+      "type": "string"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "required": [
+    "owner_id",
+    "inventory_id",
+    "change"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "data.owner_id": "{{user.id}}"
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
