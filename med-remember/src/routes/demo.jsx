@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { CheckCircle2, Clock3, FlaskConical, HelpCircle, Pill } from "lucide-react";
+import { CheckCircle2, Clock3, FlaskConical, HelpCircle, Phone, Pill } from "lucide-react";
 import BigButton from "@/components/BigButton";
-import StatusPill from "@/components/StatusPill";
+import Avatar from "@/components/Avatar";
+import { Card } from "@/components/Page";
+import { ActionTile, NextDoseHero, Timeline } from "@/components/HomeParts";
 
 export const Route = createFileRoute("/demo")({ head: () => ({ meta: [{ title: "示範模式｜藥記得" }] }), component: Demo });
 
@@ -22,26 +24,28 @@ function Demo() {
   const all = evs.flatMap((e) => e.items);
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 pb-16 pt-4">
-      <p className="flex items-center gap-2 rounded-2xl bg-warn px-4 py-3 text-lg font-bold text-foreground"><FlaskConical className="h-6 w-6" />示範模式：全部是虛構資料，不會儲存、不會發送推播</p>
-      <p className="text-3xl font-bold">午安，王爸爸！</p>
-      <section className="rounded-2xl border border-border/80 bg-card shadow-card p-5">
-        <p className="text-lg text-muted-foreground">現在要確認的用藥</p>
-        <div className="flex items-end gap-3"><span className="text-[44px] font-black text-primary">{ev.time}</span><span className="pb-1 text-xl font-semibold">{ev.label}</span><StatusPill status={ev.status} big /></div>
-        <ul className="mt-2 space-y-1 text-xl">{ev.items.map((i) => <li key={i.n} className="flex items-center gap-2"><Pill className="h-6 w-6 text-primary" />{i.n} <span className="text-muted-foreground">{i.d}</span></li>)}</ul>
-        <p className="mt-3 text-lg">今日進度 {all.filter((i) => i.s === "taken").length} / {all.length} 項</p>
-      </section>
+      <p className="flex items-center gap-2 rounded-xl border border-warn/40 bg-warn-soft px-4 py-3 text-base font-semibold text-warn-strong"><FlaskConical className="h-5 w-5 shrink-0" />示範模式：全部是虛構資料，不會儲存、不會發送推播</p>
+      <header className="flex items-center gap-3.5">
+        <Avatar id="grandpa" size={56} />
+        <div><p className="text-[28px] font-bold leading-tight">午安，王爸爸！</p><p className="mt-0.5 text-lg text-muted-foreground">這是示範用的一天</p></div>
+      </header>
+      <NextDoseHero time={ev.time} label={ev.label} status={ev.status} countdown={ev.status === "confirmed" ? "這次已記錄服用" : "示範：點下方按鈕試試看"}
+        meds={ev.items.filter((i) => i.s !== "taken").map((i) => ({ id: i.n, name: i.n, dose: i.d }))}
+        done={all.filter((i) => i.s === "taken").length} total={all.length} />
       <div className="grid gap-3">
-        <BigButton icon={CheckCircle2} tone="ok" onClick={() => set("confirmed", "taken")} disabled={ev.status === "confirmed"}>我已經吃好了</BigButton>
+        <BigButton icon={CheckCircle2} tone="ok" className="min-h-[68px] text-xl" onClick={() => set("confirmed", "taken")} disabled={ev.status === "confirmed"}>我已經吃好了</BigButton>
         <div className="grid grid-cols-2 gap-3">
-          <BigButton icon={Clock3} tone="soft" onClick={() => set("waiting")}>稍後再提醒</BigButton>
-          <BigButton icon={HelpCircle} tone="care" onClick={() => set("uncertain", "uncertain")}>我不確定有沒有吃</BigButton>
+          <ActionTile icon={Pill} onClick={() => {}}>查看現在要吃的藥</ActionTile>
+          <ActionTile icon={Clock3} accent="gold" onClick={() => set("waiting")}>稍後再提醒</ActionTile>
+          <ActionTile icon={HelpCircle} accent="care" onClick={() => set("uncertain", "uncertain")}>我不確定有沒有吃</ActionTile>
+          <ActionTile icon={Phone} onClick={() => {}}>聯絡家人</ActionTile>
         </div>
       </div>
-      <section className="rounded-2xl border border-border/80 bg-card shadow-card p-5">
-        <h2 className="mb-2 text-xl font-bold">今日用藥時間軸（點選切換）</h2>
-        <ol className="space-y-2">{evs.map((e) => <li key={e.id}><button type="button" onClick={() => setCur(e.id)} className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left ${e.id === cur ? "ring-2 ring-primary" : ""}`}><span className="w-16 text-2xl font-bold">{e.time}</span><span className="flex-1 text-lg">{e.label}</span><StatusPill status={e.status} /></button></li>)}</ol>
-      </section>
-      <Link to="/" className="block text-center text-lg font-bold text-primary underline">離開示範，回到首頁</Link>
+      <Card>
+        <h2 className="mb-4 text-xl font-bold">今日用藥時間軸（點選切換）</h2>
+        <Timeline events={evs} currentId={cur} onSelect={setCur} />
+      </Card>
+      <Link to="/" className="block text-center text-lg font-semibold text-primary underline">離開示範，回到首頁</Link>
     </main>
   );
 }
