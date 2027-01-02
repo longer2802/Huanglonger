@@ -8,6 +8,7 @@ import BigButton from "@/components/BigButton";
 import StatusPill from "@/components/StatusPill";
 import { Card } from "@/components/Page";
 import ConfirmTaken from "@/components/ConfirmTaken";
+import Avatar from "@/components/Avatar";
 import { confirmEvent, getToday, requestHelp } from "@/lib/server-fns";
 import { actionId, useFn, useNow, useProfile } from "@/lib/hooks";
 import { fmtDate, minutesLabel, taipeiParts } from "@/lib/time";
@@ -43,7 +44,7 @@ function HomePage() {
   return (
     <main className="mx-auto max-w-2xl space-y-4 px-4 pb-28 pt-4">
       <header>
-        <p className="text-3xl font-bold">{greet}，{profile?.family_title || profile?.display_name || ""}！</p>
+        <div className="flex items-center gap-3"><Avatar id={profile?.avatar} name={profile?.display_name} size={52} /><p className="text-3xl font-bold">{greet}，{profile?.family_title || profile?.display_name || ""}！</p></div>
         {p && <p className="mt-1 text-xl text-muted-foreground">今天是 {fmtDate(p.date)}，現在 <span className="tabular font-bold text-foreground">{p.time}</span></p>}
       </header>
 

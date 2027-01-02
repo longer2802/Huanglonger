@@ -12,7 +12,7 @@ export default function Page({ title, subtitle, back, actions, children }) {
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold leading-tight">{title}</h1>
+          <h1 className="text-2xl font-bold leading-tight text-foreground">{title}</h1>
           {subtitle && <p className="mt-1 text-base text-muted-foreground">{subtitle}</p>}
         </div>
         {actions}
@@ -23,5 +23,5 @@ export default function Page({ title, subtitle, back, actions, children }) {
 }
 
 export function Card({ className = "", children, ...rest }) {
-  return <section className={`rounded-3xl border bg-card p-5 shadow-sm ${className}`} {...rest}>{children}</section>;
+  return <section className={`rounded-2xl border border-border/80 bg-card p-5 shadow-card ${className}`} {...rest}>{children}</section>;
 }

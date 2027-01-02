@@ -33,7 +33,7 @@ function MedsPage() {
           const [label, cls] = STATUS[m.status] || STATUS.active;
           return (
             <li key={m.id}>
-              <Link to="/meds/$id" params={{ id: m.id }} search={{ as }} className="block rounded-3xl border bg-card p-4 shadow-sm">
+              <Link to="/meds/$id" params={{ id: m.id }} search={{ as }} className="block rounded-2xl border border-border/80 bg-card shadow-card p-4">
                 <div className="flex items-start gap-3">
                   <Pill className="mt-1 h-8 w-8 text-primary" />
                   <div className="flex-1">

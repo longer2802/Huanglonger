@@ -4,6 +4,7 @@ import { BellOff, CalendarDays, Mic, Package, Pill, ClipboardList } from "lucide
 import { toast } from "sonner";
 import { Card } from "@/components/Page";
 import StatusPill from "@/components/StatusPill";
+import Avatar from "@/components/Avatar";
 import { ackAlert, removeMember } from "@/lib/server-fns";
 import { fmtTime } from "@/lib/time";
 
@@ -14,7 +15,7 @@ export default function RecipientCard({ r, onChange }) {
   return (
     <Card>
       <div className="flex items-center gap-3">
-        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-secondary text-3xl" aria-hidden="true">{r.avatar || "🙂"}</span>
+        <Avatar id={r.avatar} name={r.name} size={56} />
         <div className="flex-1"><p className="text-xl font-bold">{r.name}</p><p className="text-base text-muted-foreground">你是{r.relation}</p></div>
       </div>
       {!r.perms.view ? <p className="mt-3 text-lg">對方尚未授權你查看用藥資料。</p> : (

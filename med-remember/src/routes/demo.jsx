@@ -24,7 +24,7 @@ function Demo() {
     <main className="mx-auto max-w-2xl space-y-4 px-4 pb-16 pt-4">
       <p className="flex items-center gap-2 rounded-2xl bg-warn px-4 py-3 text-lg font-bold text-foreground"><FlaskConical className="h-6 w-6" />示範模式：全部是虛構資料，不會儲存、不會發送推播</p>
       <p className="text-3xl font-bold">午安，王爸爸！</p>
-      <section className="rounded-3xl border bg-card p-5">
+      <section className="rounded-2xl border border-border/80 bg-card shadow-card p-5">
         <p className="text-lg text-muted-foreground">現在要確認的用藥</p>
         <div className="flex items-end gap-3"><span className="text-[44px] font-black text-primary">{ev.time}</span><span className="pb-1 text-xl font-semibold">{ev.label}</span><StatusPill status={ev.status} big /></div>
         <ul className="mt-2 space-y-1 text-xl">{ev.items.map((i) => <li key={i.n} className="flex items-center gap-2"><Pill className="h-6 w-6 text-primary" />{i.n} <span className="text-muted-foreground">{i.d}</span></li>)}</ul>
@@ -37,7 +37,7 @@ function Demo() {
           <BigButton icon={HelpCircle} tone="care" onClick={() => set("uncertain", "uncertain")}>我不確定有沒有吃</BigButton>
         </div>
       </div>
-      <section className="rounded-3xl border bg-card p-5">
+      <section className="rounded-2xl border border-border/80 bg-card shadow-card p-5">
         <h2 className="mb-2 text-xl font-bold">今日用藥時間軸（點選切換）</h2>
         <ol className="space-y-2">{evs.map((e) => <li key={e.id}><button type="button" onClick={() => setCur(e.id)} className={`flex w-full items-center gap-3 rounded-2xl border p-3 text-left ${e.id === cur ? "ring-2 ring-primary" : ""}`}><span className="w-16 text-2xl font-bold">{e.time}</span><span className="flex-1 text-lg">{e.label}</span><StatusPill status={e.status} /></button></li>)}</ol>
       </section>

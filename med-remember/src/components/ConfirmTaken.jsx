@@ -3,7 +3,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 export default function ConfirmTaken({ open, onOpenChange, onConfirm, partial }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className="rounded-3xl">
+      <AlertDialogContent className="rounded-2xl">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-2xl">{partial ? "確定記錄勾選的藥物嗎？" : "您確定已經完成本次用藥嗎？"}</AlertDialogTitle>
           <AlertDialogDescription className="text-lg">確認後會同步到所有已授權的裝置與家人。如果按錯，可以在用藥紀錄中更正。</AlertDialogDescription>

@@ -37,7 +37,7 @@ function Landing() {
       </div>
       <ul className="mt-10 grid gap-3 sm:grid-cols-2">
         {FEATURES.map(([Icon, t, d]) => (
-          <li key={t} className="rounded-3xl border bg-card p-5">
+          <li key={t} className="rounded-2xl border border-border/80 bg-card shadow-card p-5">
             <Icon className="h-8 w-8 text-primary" aria-hidden="true" />
             <p className="mt-2 text-xl font-bold">{t}</p>
             <p className="mt-1 text-base text-muted-foreground">{d}</p>

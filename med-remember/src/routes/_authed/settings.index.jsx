@@ -45,8 +45,8 @@ function Settings() {
   return (
     <Page title="設定">
       <div className="space-y-4">
-        <Link to="/settings/push" className="flex min-h-[64px] items-center gap-3 rounded-3xl border bg-card px-5 text-lg font-bold"><Bell className="h-7 w-7 text-primary" /><span className="flex-1">推播提醒與測試通知</span><ChevronRight /></Link>
-        <Link to="/diagnostics" className="flex min-h-[64px] items-center gap-3 rounded-3xl border bg-card px-5 text-lg font-bold"><Activity className="h-7 w-7 text-primary" /><span className="flex-1">系統診斷中心</span><ChevronRight /></Link>
+        <Link to="/settings/push" className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border/80 bg-card shadow-card px-5 text-lg font-bold"><Bell className="h-7 w-7 text-primary" /><span className="flex-1">推播提醒與測試通知</span><ChevronRight /></Link>
+        <Link to="/diagnostics" className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border/80 bg-card shadow-card px-5 text-lg font-bold"><Activity className="h-7 w-7 text-primary" /><span className="flex-1">系統診斷中心</span><ChevronRight /></Link>
         <Card>
           <h2 className="mb-1 text-xl font-bold">外觀</h2>
           <Toggle label="長輩模式" sub="字更大、只留首頁、紀錄、聯絡家人三個按鈕" checked={profile?.elder_mode} onChange={p("elder_mode")} />

@@ -8,8 +8,8 @@
   "id": "/home",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#FAF8F3",
-  "theme_color": "#287D68",
+  "background_color": "#F6F4EF",
+  "theme_color": "#1D5446",
   "categories": ["health", "medical", "lifestyle"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

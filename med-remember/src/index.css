@@ -4,51 +4,52 @@
 
 @layer base {
   :root {
-    --background: 43 45% 96%;
-    --foreground: 166 23% 18%;
+    --gold: 34 43% 51%;
+    --background: 43 27% 95%;
+    --foreground: 163 19% 13%;
     --card: 0 0% 100%;
-    --card-foreground: 166 23% 18%;
+    --card-foreground: 163 19% 13%;
     --popover: 0 0% 100%;
-    --popover-foreground: 166 23% 18%;
-    --primary: 165 52% 32%;
-    --primary-foreground: 43 45% 98%;
-    --secondary: 152 43% 93%;
-    --secondary-foreground: 165 52% 22%;
-    --muted: 40 20% 92%;
-    --muted-foreground: 166 12% 34%;
-    --accent: 152 43% 93%;
-    --accent-foreground: 165 52% 22%;
-    --destructive: 0 54% 54%;
+    --popover-foreground: 163 19% 13%;
+    --primary: 164 49% 22%;
+    --primary-foreground: 43 33% 97%;
+    --secondary: 141 17% 93%;
+    --secondary-foreground: 164 49% 20%;
+    --muted: 40 18% 92%;
+    --muted-foreground: 158 6% 38%;
+    --accent: 141 17% 93%;
+    --accent-foreground: 164 49% 20%;
+    --destructive: 5 49% 44%;
     --destructive-foreground: 0 0% 100%;
-    --border: 40 18% 84%;
-    --input: 40 18% 78%;
-    --ring: 165 52% 32%;
-    --ok: 152 55% 30%;
-    --ok-soft: 152 43% 91%;
-    --warn: 27 87% 67%;
-    --warn-strong: 24 75% 36%;
-    --warn-soft: 30 90% 92%;
-    --danger: 0 54% 54%;
-    --danger-strong: 0 56% 40%;
-    --danger-soft: 0 70% 95%;
-    --care: 268 38% 50%;
-    --care-strong: 268 40% 38%;
-    --care-soft: 268 60% 95%;
-    --idle: 166 8% 45%;
-    --idle-soft: 40 14% 91%;
-    --chart-1: 165 52% 32%;
-    --chart-2: 27 87% 60%;
-    --chart-3: 0 54% 54%;
-    --chart-4: 268 38% 50%;
-    --chart-5: 166 8% 60%;
-    --radius: 1.25rem;
+    --border: 42 18% 86%;
+    --input: 42 14% 80%;
+    --ring: 164 49% 30%;
+    --ok: 155 44% 31%;
+    --ok-soft: 150 28% 93%;
+    --warn: 33 56% 56%;
+    --warn-strong: 33 71% 30%;
+    --warn-soft: 36 70% 94%;
+    --danger: 5 49% 44%;
+    --danger-strong: 5 51% 35%;
+    --danger-soft: 6 55% 95%;
+    --care: 256 24% 47%;
+    --care-strong: 256 27% 37%;
+    --care-soft: 260 33% 95%;
+    --idle: 155 4% 46%;
+    --idle-soft: 45 10% 92%;
+    --chart-1: 164 49% 26%;
+    --chart-2: 34 43% 51%;
+    --chart-3: 5 49% 44%;
+    --chart-4: 256 24% 47%;
+    --chart-5: 155 4% 60%;
+    --radius: 1rem;
     --font-heading: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif;
     --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", ui-sans-serif, system-ui, sans-serif;
     --font-display: "Noto Sans TC", "PingFang TC", ui-sans-serif, system-ui, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-    --sidebar-background: 43 45% 96%;
+    --sidebar-background: 43 27% 95%;
     --sidebar-foreground: 166 23% 18%;
-    --sidebar-primary: 165 52% 32%;
+    --sidebar-primary: 164 49% 22%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 152 43% 93%;
     --sidebar-accent-foreground: 165 52% 22%;
@@ -56,36 +57,36 @@
     --sidebar-ring: 165 52% 32%;
   }
   .dark {
-    --background: 166 22% 9%;
-    --foreground: 43 30% 94%;
-    --card: 166 20% 13%;
-    --card-foreground: 43 30% 94%;
-    --popover: 166 20% 13%;
-    --popover-foreground: 43 30% 94%;
-    --primary: 160 45% 52%;
-    --primary-foreground: 166 30% 8%;
-    --secondary: 165 25% 20%;
-    --secondary-foreground: 152 43% 90%;
-    --muted: 166 14% 18%;
-    --muted-foreground: 160 10% 72%;
-    --accent: 165 25% 20%;
-    --accent-foreground: 152 43% 90%;
+    --background: 157 21% 7%;
+    --foreground: 43 25% 93%;
+    --card: 158 18% 11%;
+    --card-foreground: 43 25% 93%;
+    --popover: 158 18% 11%;
+    --popover-foreground: 43 25% 93%;
+    --primary: 156 33% 58%;
+    --primary-foreground: 157 30% 7%;
+    --secondary: 158 16% 17%;
+    --secondary-foreground: 150 25% 88%;
+    --muted: 158 12% 16%;
+    --muted-foreground: 150 8% 68%;
+    --accent: 158 16% 17%;
+    --accent-foreground: 150 25% 88%;
     --destructive: 0 62% 62%;
     --destructive-foreground: 0 0% 100%;
-    --border: 166 12% 26%;
-    --input: 166 12% 32%;
-    --ring: 160 45% 52%;
-    --ok: 152 50% 58%;
-    --ok-soft: 152 30% 17%;
-    --warn: 27 87% 67%;
-    --warn-strong: 30 90% 72%;
-    --warn-soft: 27 35% 18%;
-    --danger: 0 62% 62%;
-    --danger-strong: 0 75% 74%;
-    --danger-soft: 0 30% 18%;
-    --care: 268 45% 70%;
-    --care-strong: 268 60% 80%;
-    --care-soft: 268 20% 20%;
+    --border: 158 10% 22%;
+    --input: 158 10% 28%;
+    --ring: 156 33% 58%;
+    --ok: 152 40% 56%;
+    --ok-soft: 152 24% 15%;
+    --warn: 34 60% 62%;
+    --warn-strong: 36 70% 72%;
+    --warn-soft: 34 30% 15%;
+    --danger: 5 55% 62%;
+    --danger-strong: 5 70% 74%;
+    --danger-soft: 5 25% 16%;
+    --care: 256 35% 70%;
+    --care-strong: 256 45% 80%;
+    --care-soft: 256 18% 18%;
     --idle: 160 6% 62%;
     --idle-soft: 166 10% 17%;
     --chart-1: 160 45% 52%;
@@ -106,7 +107,8 @@
   html { -webkit-text-size-adjust: 100%; }
   html.elder { font-size: 20px; }
   body { @apply bg-background text-foreground font-body antialiased; }
-  h1, h2, h3 { @apply font-heading; }
+  h1, h2, h3 { @apply font-heading tracking-tight; }
+  body { font-feature-settings: "palt" 1; }
   :focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 2px; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 }
@@ -115,4 +117,6 @@
   .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom) + 0.5rem); }
   .pt-safe { padding-top: env(safe-area-inset-top); }
   .tabular { font-variant-numeric: tabular-nums; }
+  .shadow-card { box-shadow: 0 1px 2px rgb(16 24 20 / 0.04), 0 12px 32px -16px rgb(16 24 20 / 0.18); }
+  .dark .shadow-card { box-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset; }
 }
